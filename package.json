@@ -39,16 +39,16 @@
     "@testing-library/react": "^16.3.0",
     "@testing-library/user-event": "^14.6.1",
     "@types/node": "^22.10.0",
-    "@vitest/browser": "^3.2.7",
-    "concurrently": "^10.0.3",
+    "@vitest/browser": "^5.1.2",
+    "concurrently": "^10.1.0",
     "eslint": "^9.19.0",
     "eslint-import-resolver-typescript": "^4.4.5",
-    "eslint-plugin-boundaries": "^7.0.2",
+    "eslint-plugin-boundaries": "^7.4.5",
     "fast-check": "^4.9.0",
     "prettier": "^3.4.2",
     "tsx": "^4.23.0",
     "typescript": "^5.7.3",
-    "typescript-eslint": "^8.21.0",
-    "vitest": "^3.0.4"
+    "typescript-eslint": "^8.77.0",
+    "vitest": "^5.1.2"
   }
 }
