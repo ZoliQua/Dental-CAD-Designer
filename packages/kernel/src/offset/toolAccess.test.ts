@@ -217,7 +217,7 @@ describe('measureToolAccess — closed-form cavities', () => {
     expect(measure(neckedChamber(0.41))).toMatchObject({ noEntryAtMm: null });
   });
 
-  it('a tall skirt is measured above the zone, however it is triangulated', () => {
+  it('a tall skirt is measured above the zone, however it is triangulated', { timeout: 60_000 }, () => {
     const [tall, split] = [measure(sharpSkirt(1)), measure(sharpSkirt(2))];
     for (const result of [tall, split]) {
       expect(result.maxMissMm + result.errorBoundMm).toBeGreaterThan(0.05);

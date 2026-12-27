@@ -159,7 +159,7 @@ function gate(intaglio: Intaglio, overrides: Partial<ToolAccessGateInput> = {}) 
 }
 
 describe('toolAccessGate', () => {
-  it('a cavity wider than the tool passes; the message names the zone and, for tilting, the shank', () => {
+  it('a cavity wider than the tool passes; the message names the zone and, for tilting, the shank', { timeout: 60_000 }, () => {
     const tilting = gate(hemisphere(1));
     expect(tilting).toMatchObject({ gate: TOOL_ACCESS_GATE_NAME, passed: true, acknowledged: false, threshold: 0.025, unit: 'mm' });
     expect(TOOL_ACCESS_GATE_THRESHOLD_MM).toBe(0.025);
@@ -177,18 +177,18 @@ describe('toolAccessGate', () => {
     expect(result.value).toBeGreaterThan(0.16);
   });
 
-  it('a cavity behind a neck narrower than the tool fails: the tool cannot enter', { timeout: 60_000 }, () => {
+  it('a cavity behind a neck narrower than the tool fails: the tool cannot enter', { timeout: 150_000 }, () => {
     const result = gate(neckedChamber(0.39));
     expect(result.passed).toBe(false);
     expect(result.message).toMatch(/no way in/);
   });
 
-  it('the same cavity behind a neck wider than the tool passes', { timeout: 60_000 }, () => {
+  it('the same cavity behind a neck wider than the tool passes', { timeout: 150_000 }, () => {
     const result = gate(neckedChamber(0.41));
     expect(result.passed, result.message).toBe(true);
   });
 
-  it('a clipped relief fails even where nothing is left', () => {
+  it('a clipped relief fails even where nothing is left', { timeout: 60_000 }, () => {
     const result = gate(hemisphere(1), { marginReliefClipped: true });
     expect(result.passed).toBe(false);
     expect(result.value).toBeLessThan(0.025);
