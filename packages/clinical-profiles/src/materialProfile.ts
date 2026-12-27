@@ -47,6 +47,12 @@ export interface ConnectorAreaTargets {
   anteriorMm2: number;
 }
 
+/** Limits of the linear enlargement factor of a blank (no unit). */
+export interface EnlargementFactorRange {
+  min: number;
+  max: number;
+}
+
 /** A single versioned, checksum-verified material profile. */
 export interface MaterialProfile {
   /** Matches `CaseSettings.materialProfileId` (shared-types) once a case
@@ -264,6 +270,22 @@ export interface MaterialProfile {
    * veneering space is by definition NOT uniform in that near-margin band.
    */
   veneeringSpaceMm: number;
+  /**
+   * Phase 15 Task 5 (ADR-028 section 5): is the material milled enlarged, before
+   * it is sintered and shrinks to its final size? If true, a milled case must
+   * carry a confirmed enlargement factor. If false, it is milled at final size.
+   */
+  milledPresintered: boolean;
+  /**
+   * Phase 15 Task 5: the LINEAR enlargement factors a case may carry (final size
+   * × factor = milled size). Exactly 1–1 if `milledPresintered` is false.
+   *
+   * Source: PLACEHOLDER. Zirconia's 1.10–1.40 has no cited source; it is a
+   * plausibility limit against a typing error and is still to be checked against
+   * the labels of the blanks in use. The factor itself is never taken from here:
+   * it is read from the blank's label and confirmed per case.
+   */
+  enlargementFactorRange: EnlargementFactorRange;
   /** SHA-256 hex of `canonicalStringify` over every OTHER field of this
    * object — see this module's top doc. */
   checksum: string;
@@ -322,6 +344,23 @@ function requireObject(value: unknown, fieldPath: string): Record<string, unknow
     fail(`${fieldPath} must be an object, got ${JSON.stringify(value)}`);
   }
   return value as Record<string, unknown>;
+}
+
+/** A guard against a corrupt value, not a clinical limit. */
+const MAX_ENLARGEMENT_FACTOR = 2;
+
+function requireEnlargementFactorRange(value: unknown, milledPresintered: boolean): EnlargementFactorRange {
+  const path = 'profile.enlargementFactorRange';
+  const range = requireObject(value, path);
+  const min = requireFiniteNumber(range['min'], `${path}.min`);
+  const max = requireFiniteNumber(range['max'], `${path}.max`);
+  if (!milledPresintered && (min !== 1 || max !== 1)) {
+    fail(`${path} must be 1–1 for a material that is milled at final size, got ${min}–${max}`);
+  }
+  if (min < 1 || max > MAX_ENLARGEMENT_FACTOR || min > max) {
+    fail(`${path} must satisfy 1 ≤ min ≤ max ≤ ${MAX_ENLARGEMENT_FACTOR}, got ${min}–${max}`);
+  }
+  return { min, max };
 }
 
 /**
@@ -559,6 +598,13 @@ export function validateMaterialProfileShape(raw: unknown): MaterialProfile {
     'documented clinical placeholder (hand-layering veneering space 0.8–1.5 mm)',
   );
 
+  // Phase 15 Task 5: how the material is milled (see the fields' TSDoc).
+  const milledPresintered = root['milledPresintered'];
+  if (typeof milledPresintered !== 'boolean') {
+    fail(`profile.milledPresintered must be a boolean, got ${JSON.stringify(milledPresintered)}`);
+  }
+  const enlargementFactorRange = requireEnlargementFactorRange(root['enlargementFactorRange'], milledPresintered);
+
   const allowedKeys = new Set([
     'id',
     'version',
@@ -579,6 +625,8 @@ export function validateMaterialProfileShape(raw: unknown): MaterialProfile {
     'ponticRidgeLapReliefMm',
     'ponticOvateDepthMm',
     'veneeringSpaceMm',
+    'milledPresintered',
+    'enlargementFactorRange',
     'checksum',
   ]);
   for (const key of Object.keys(root)) {
@@ -607,6 +655,8 @@ export function validateMaterialProfileShape(raw: unknown): MaterialProfile {
     ponticRidgeLapReliefMm,
     ponticOvateDepthMm,
     veneeringSpaceMm,
+    milledPresintered,
+    enlargementFactorRange,
     checksum,
   };
 }
@@ -642,5 +692,6 @@ export function loadMaterialProfile(raw: unknown): MaterialProfile {
     ...profile,
     restorationParams: Object.freeze({ ...profile.restorationParams }),
     connectorAreaMm2: Object.freeze({ ...profile.connectorAreaMm2 }),
+    enlargementFactorRange: Object.freeze({ ...profile.enlargementFactorRange }),
   });
 }

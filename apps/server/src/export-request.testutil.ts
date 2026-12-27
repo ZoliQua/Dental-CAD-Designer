@@ -99,6 +99,9 @@ export interface ExportHarnessOptions {
    * inlay/onlay fixtures use the e.max profile (their 1.0/1.5 mm minimums
    * are the e.max IFU values). */
   profile?: MaterialProfile;
+  /** The settings the case is saved with, if they are not `profile`'s: a case
+   * from before a profile bump. */
+  savedSettings?: CaseDocument['settings'];
   restorationId?: string;
   /** Tamper knob: transforms the serialized bytes BEFORE any hashing/op
    * construction, so every derived field stays consistent with the
@@ -416,7 +419,7 @@ export async function buildExportHarness(options: ExportHarnessOptions): Promise
     restorations: [restoration],
     measurements: [],
     history: persistedHistory,
-    settings: { materialProfileId: profile.id, profileVersion: profile.version },
+    settings: options.savedSettings ?? { materialProfileId: profile.id, profileVersion: profile.version },
   };
   const put = await app.inject({ method: 'PUT', url: `/api/cases/${caseId}`, payload: persistedDocument });
   if (put.statusCode !== 200) {

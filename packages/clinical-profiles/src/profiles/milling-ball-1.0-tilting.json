@@ -1,0 +1,10 @@
+{
+  "id": "milling-ball-1.0-tilting",
+  "version": "1.0.0",
+  "label": "Generic 1.0 mm ball, tilting tool (5-axis)",
+  "toolDiameterMm": 1.0,
+  "tipShape": "ball",
+  "allowanceMm": 0.0,
+  "approach": "tilting",
+  "checksum": "5f32558dfeaa4b6b203265bde49a2e071a8f32ad1bfa78bfe64a3168e797a1aa"
+}

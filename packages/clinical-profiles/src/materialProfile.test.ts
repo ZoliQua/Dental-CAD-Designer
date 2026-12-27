@@ -185,6 +185,55 @@ describe('validateMaterialProfileShape', () => {
   });
 });
 
+// Phase 15 Task 5: how the material is milled.
+describe('milledPresintered / enlargementFactorRange', () => {
+  function withMilling(milledPresintered: unknown, enlargementFactorRange: unknown): Record<string, unknown> {
+    return { ...validRawProfile(), milledPresintered, enlargementFactorRange };
+  }
+
+  it('zirconia 1.5.0 is milled enlarged, e.max 1.4.0 at final size', async () => {
+    const { EMAX_LITHIUM_DISILICATE_PROFILE, STANDARD_ZIRCONIA_PROFILE } = await import('./profiles.ts');
+    expect(STANDARD_ZIRCONIA_PROFILE).toMatchObject({
+      version: '1.5.0',
+      milledPresintered: true,
+      enlargementFactorRange: { min: 1.1, max: 1.4 },
+    });
+    expect(EMAX_LITHIUM_DISILICATE_PROFILE).toMatchObject({
+      version: '1.4.0',
+      milledPresintered: false,
+      enlargementFactorRange: { min: 1, max: 1 },
+    });
+  });
+
+  it.each(['milledPresintered', 'enlargementFactorRange'])('rejects a missing %s', (field) => {
+    const raw = validRawProfile();
+    delete raw[field];
+    expect(() => validateMaterialProfileShape(raw)).toThrow(new RegExp(field));
+  });
+
+  it.each([
+    ['an inverted range', true, { min: 1.4, max: 1.1 }],
+    ['a factor below 1', true, { min: 0.9, max: 1.4 }],
+    ['a factor above 2', true, { min: 1.1, max: 2.1 }],
+    ['a missing limit', true, { min: 1.1 }],
+    ['a limit that is no number', true, { min: '1.1', max: 1.4 }],
+    ['a range for a material milled at final size', false, { min: 1, max: 1.4 }],
+    ['a fixed factor other than 1 for such a material', false, { min: 1.2, max: 1.2 }],
+  ])('rejects %s', (_name, milledPresintered, range) => {
+    const validate = () => validateMaterialProfileShape(withMilling(milledPresintered, range));
+    expect(validate).toThrow(MaterialProfileValidationError);
+    expect(validate).toThrow(/enlargementFactorRange/);
+  });
+
+  it('rejects a milledPresintered that is not a boolean', () => {
+    expect(() => validateMaterialProfileShape(withMilling('yes', { min: 1.1, max: 1.4 }))).toThrow(/milledPresintered/);
+  });
+
+  it('accepts 1–1 for a material milled at final size', () => {
+    expect(validateMaterialProfileShape(withMilling(false, { min: 1, max: 1 })).enlargementFactorRange).toEqual({ min: 1, max: 1 });
+  });
+});
+
 describe('EMAX_LITHIUM_DISILICATE_PROFILE — Phase 5 inlay/onlay IFU values', () => {
   it('carries the e.max IFU inlay/onlay thickness minimums', async () => {
     const { EMAX_LITHIUM_DISILICATE_PROFILE } = await import('./profiles.ts');
@@ -273,6 +322,7 @@ describe('loadMaterialProfile — checksum verification', () => {
     expect(Object.isFrozen(profile)).toBe(true);
     expect(Object.isFrozen(profile.restorationParams)).toBe(true);
     expect(Object.isFrozen(profile.connectorAreaMm2)).toBe(true);
+    expect(Object.isFrozen(profile.enlargementFactorRange)).toBe(true);
   });
 });
 

@@ -1,0 +1,10 @@
+{
+  "id": "milling-ball-1.0-axis-parallel",
+  "version": "1.0.0",
+  "label": "Generic 1.0 mm ball, axis-parallel tool (3- and 4-axis)",
+  "toolDiameterMm": 1.0,
+  "tipShape": "ball",
+  "allowanceMm": 0.0,
+  "approach": "axisParallel",
+  "checksum": "49203dc3ce1c6f84eaf81237c9c37b27663ab803879d7d4538f97fac8b816425"
+}

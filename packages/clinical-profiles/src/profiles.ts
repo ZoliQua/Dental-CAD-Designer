@@ -13,7 +13,10 @@
 // its locale JSON files.
 import standardZirconiaJson from './profiles/standard-zirconia.json';
 import emaxLithiumDisilicateJson from './profiles/emax-lithium-disilicate.json';
+import millingBallAxisParallelJson from './profiles/milling-ball-1.0-axis-parallel.json';
+import millingBallTiltingJson from './profiles/milling-ball-1.0-tilting.json';
 import { loadMaterialProfile, type MaterialProfile } from './materialProfile.ts';
+import { loadMillingProfile, type MillingProfile } from './millingProfile.ts';
 
 /**
  * The first real material profile (Phase 3 Task 2's brief) — PLAN.md §3's
@@ -38,7 +41,10 @@ import { loadMaterialProfile, type MaterialProfile } from './materialProfile.ts'
  * constant); checksum bumped accordingly. Version 1.4.0 (Phase 6 Task 5): gained
  * `veneeringSpaceMm` (1.0 — the framework-cutback depth, a documented
  * hand-layering placeholder; see materialProfile.ts's TSDoc); checksum bumped
- * accordingly.
+ * accordingly. Version 1.5.0 (Phase 15 Task 5): gained `milledPresintered`
+ * (true) and `enlargementFactorRange` (1.10–1.40, a PLACEHOLDER still to be
+ * checked against blank labels); checksum bumped accordingly, no other value
+ * changed.
  */
 export const STANDARD_ZIRCONIA_PROFILE: MaterialProfile = loadMaterialProfile(standardZirconiaJson);
 
@@ -71,8 +77,22 @@ export const STANDARD_ZIRCONIA_PROFILE: MaterialProfile = loadMaterialProfile(st
  * zirconia); checksum bumped accordingly. Version 1.3.0 (Phase 6 Task 5): gained
  * `veneeringSpaceMm` (1.0 — same documented hand-layering placeholder as
  * zirconia; e.max is predominantly monolithic so this is a placeholder pending a
- * genuine layered-e.max figure); checksum bumped accordingly.
+ * genuine layered-e.max figure); checksum bumped accordingly. Version 1.4.0
+ * (Phase 15 Task 5): gained `milledPresintered` (false) and
+ * `enlargementFactorRange` (1–1: milled at final size); checksum bumped
+ * accordingly, no other value changed.
  */
 export const EMAX_LITHIUM_DISILICATE_PROFILE: MaterialProfile = loadMaterialProfile(
   emaxLithiumDisilicateJson,
 );
+
+/**
+ * Every shipped milling tool, in the order of the tool list. The client offers
+ * them and the server checks an export against them. None is a default: the user
+ * must choose (ADR-028). Both are generic 1.0 mm balls; a real machine gets its
+ * own file when its data is known.
+ */
+export const KNOWN_MILLING_PROFILES: readonly MillingProfile[] = Object.freeze([
+  loadMillingProfile(millingBallTiltingJson),
+  loadMillingProfile(millingBallAxisParallelJson),
+]);

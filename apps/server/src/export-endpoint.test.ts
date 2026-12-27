@@ -579,6 +579,46 @@ describe('POST /api/restorations/:id/export — crown fixture (pass loop + falsi
       expect((res.json() as { error: string }).error).toBe('export-material-profile-unknown');
     }, 120_000);
 
+    // Phase 15 Task 5 bumped zirconia from 1.4.0 to 1.5.0. As after every earlier
+    // bump, the server knows the current version only.
+    describe('a case saved with zirconia 1.4.0', () => {
+      const SAVED = {
+        id: 'standard-zirconia',
+        version: '1.4.0',
+        checksum: '746ce09b5fc519ea243098ffdcf16e692aa11cfd198c35b36fda9357fdcaf279',
+      };
+      const savedSettings = { materialProfileId: SAVED.id, profileVersion: SAVED.version };
+
+      it('is released once QC has run on the current profile', async () => {
+        const harness = await standinHarness({ savedSettings });
+        expect(harness.persistedDocument.settings).toEqual(savedSettings);
+        const res = await post(harness);
+        expect(res.statusCode, res.body).toBe(200);
+        expect((res.json() as ExportOkBody).qcReport.profileVersion).toBe(STANDARD_ZIRCONIA_PROFILE.version);
+      }, 120_000);
+
+      it('with its old QC report → 409 export-qc-mismatch, on the profile version alone', async () => {
+        const harness = await standinHarness({ savedSettings });
+        const body = cloneBody(harness.body);
+        body.request.qcReport = { ...body.request.qcReport, profileVersion: SAVED.version };
+        const res = await post(harness, body);
+        expect(res.statusCode).toBe(409);
+        expect(res.json()).toMatchObject({
+          error: 'export-qc-mismatch',
+          differences: [{ path: 'profileVersion', server: STANDARD_ZIRCONIA_PROFILE.version, client: SAVED.version }],
+        });
+      }, 120_000);
+
+      it('a request that names 1.4.0 itself → 409 export-material-profile-unknown', async () => {
+        const harness = await standinHarness({ savedSettings });
+        const body = cloneBody(harness.body);
+        body.request.materialProfile = SAVED;
+        const res = await post(harness, body);
+        expect(res.statusCode).toBe(409);
+        expect((res.json() as { error: string }).error).toBe('export-material-profile-unknown');
+      }, 120_000);
+    });
+
     it('an UNKNOWN profile id → 409 export-material-profile-unknown', async () => {
       const harness = await standinHarness();
       const body = cloneBody(harness.body);

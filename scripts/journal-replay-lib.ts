@@ -649,6 +649,7 @@ const CROWN_MORPH_PROFILE: PipelineMaterialProfile = {
   ponticHygienicClearanceMm: 2.0,
   ponticRidgeLapReliefMm: 0.05,
   ponticOvateDepthMm: 1.0, veneeringSpaceMm: 1.0,
+  milledPresintered: true, enlargementFactorRange: { min: 1.1, max: 1.4 },
 };
 
 function crownMorphHash(mesh: IndexedMesh): string {

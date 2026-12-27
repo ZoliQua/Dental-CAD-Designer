@@ -52,6 +52,7 @@ function makeContext(restorationType: PipelineContext['restorationType']): Pipel
       ponticHygienicClearanceMm: 2.0,
       ponticRidgeLapReliefMm: 0.05,
       ponticOvateDepthMm: 1.0, veneeringSpaceMm: 1.0,
+      milledPresintered: true, enlargementFactorRange: { min: 1.1, max: 1.4 },
     },
     insertionAxis: axis,
     targetMesh: { contentHash: 'h', mesh: { positions: new Float64Array(), indices: new Uint32Array() } },

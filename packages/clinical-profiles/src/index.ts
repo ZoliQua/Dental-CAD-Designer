@@ -20,9 +20,16 @@ export {
   DEFAULT_RESTORATION_PARAMS,
   DEFAULT_UNDERCUT_BLOCKOUT_THRESHOLD_MM,
 } from './constants.ts';
-export { STANDARD_ZIRCONIA_PROFILE, EMAX_LITHIUM_DISILICATE_PROFILE } from './profiles.ts';
+export { STANDARD_ZIRCONIA_PROFILE, EMAX_LITHIUM_DISILICATE_PROFILE, KNOWN_MILLING_PROFILES } from './profiles.ts';
+export type { MillingProfile } from './millingProfile.ts';
+export {
+  MillingProfileValidationError,
+  computeMillingProfileChecksum,
+  loadMillingProfile,
+} from './millingProfile.ts';
 export type {
   ConnectorAreaTargets,
+  EnlargementFactorRange,
   MaterialProfile,
   RawMaterialProfileJson,
 } from './materialProfile.ts';

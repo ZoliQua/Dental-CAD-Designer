@@ -1,6 +1,6 @@
 {
   "id": "standard-zirconia",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "label": "Standard Zirconia (monolithic)",
   "restorationParams": {
     "cementGapMm": 0.05,
@@ -28,5 +28,7 @@
   "ponticRidgeLapReliefMm": 0.05,
   "ponticOvateDepthMm": 1.0,
   "veneeringSpaceMm": 1.0,
-  "checksum": "746ce09b5fc519ea243098ffdcf16e692aa11cfd198c35b36fda9357fdcaf279"
+  "milledPresintered": true,
+  "enlargementFactorRange": { "min": 1.1, "max": 1.4 },
+  "checksum": "143d815dce89af9928ecd6b023b77dec05bb6ecbb591659b4a202ca4306e8a56"
 }

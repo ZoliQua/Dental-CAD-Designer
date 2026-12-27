@@ -14,7 +14,9 @@ import type { IntakeReport, MeshStats } from '@dqcad/kernel-workers';
 import type { CaseDocument, Measurement, Operation, Restoration } from '@dqcad/shared-types';
 import { useCaseStore } from '../state/caseStore';
 import { usePersistenceStore } from '../state/persistenceStore';
+import { STANDARD_ZIRCONIA_PROFILE } from '@dqcad/clinical-profiles';
 import { caseStore } from './caseStore';
+import { resolveMaterialProfile } from './materialProfile';
 import {
   __setFinalMeshSourceForTests,
   createCase,
@@ -948,6 +950,61 @@ describe('CaseDocument schemaVersion-2 restoration-field backfill (Phase 3 Task 
     expect(reloadedDocument).toEqual(savedDocument);
     expect(reloadedDocument.restorations).toEqual(savedDocument.restorations);
     expect(reloadedDocument.history.map((op) => op.id)).toEqual(savedDocument.history.map((op) => op.id));
+  });
+});
+
+describe('a case saved with an earlier material profile version', () => {
+  it('opens unchanged, without a journal entry or a re-save; QC and export then use the current version', async () => {
+    const document: CaseDocument = {
+      id: 'old-profile-case',
+      schemaVersion: 2,
+      createdAt: '2026-11-20T00:00:00.000Z',
+      meshes: [],
+      scene: [],
+      restorations: [
+        {
+          id: 'restoration-1',
+          type: 'crown',
+          teeth: [26],
+          pontics: [],
+          targetNodeId: null,
+          marginLines: {},
+          insertionAxis: [0, 0, 1],
+          params: {
+            cementGapMm: 0.05,
+            marginalGapMm: 0.02,
+            spacerStartMm: 0.8,
+            minWallThicknessMm: 0.5,
+            proximalContactPenetrationMm: 0.02,
+            occlusalContactMm: 0,
+          },
+          stages: { finalMesh: 'final-hash' },
+          qc: { gates: [], passed: true, kernelVersion: '0.45.0', profileVersion: '1.4.0', journalHash: 'final-hash' },
+        },
+      ],
+      measurements: [],
+      history: [],
+      settings: { materialProfileId: 'standard-zirconia', profileVersion: '1.4.0' },
+    };
+    server.cases.set(document.id, {
+      id: document.id,
+      name: 'Old profile',
+      createdAt: document.createdAt,
+      updatedAt: document.createdAt,
+      schemaVersion: 2,
+      document,
+    });
+
+    await openCase(document.id, 'Old profile');
+
+    expect(useCaseStore.getState().document).toEqual(document);
+    expect(vi.mocked(fetch).mock.calls.filter(([, init]) => init?.method === 'PUT')).toHaveLength(0);
+    expect(resolveMaterialProfile(useCaseStore.getState().document)).toEqual({
+      id: 'standard-zirconia',
+      version: STANDARD_ZIRCONIA_PROFILE.version,
+      checksum: STANDARD_ZIRCONIA_PROFILE.checksum,
+    });
+    expect(STANDARD_ZIRCONIA_PROFILE.version).not.toBe('1.4.0');
   });
 });
 

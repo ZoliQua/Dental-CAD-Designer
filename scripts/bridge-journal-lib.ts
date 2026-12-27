@@ -177,6 +177,7 @@ export const PROFILE: PipelineMaterialProfile = {
   ponticRidgeLapReliefMm: 0.05,
   ponticOvateDepthMm: 1.0,
   veneeringSpaceMm: VENEERING_MM,
+  milledPresintered: true, enlargementFactorRange: { min: 1.1, max: 1.4 },
 };
 
 // The T3 pontic-relief instrument constants — the fine ridge the T6 golden uses.

@@ -738,8 +738,14 @@ describe('QC traceability document — server generation, storage, routes', () =
     // (verified: the server lane passes at 0.45.0 with the new code).
     // Previous (0.45.0):
     // 0e12775a3d79c6c961266fc92137387f6e899fd134aeb814a577dcb10d1007ac.
+    //
+    // MOVED at standard-zirconia 1.4.0 → 1.5.0 (Phase 15 Task 5): PROFILE
+    // IDENTITY ONLY (proof: the document with its two "1.5.0" strings and the
+    // profile checksum replaced by those of 1.4.0 hashes to the previous pin).
+    // Previous (1.4.0):
+    // 782d069b19d7fe87ed341dd086bc5df985eb26f5d8ead24c2f9b6395b56b7eaa.
     expect(sha256Hex(json)).toBe(
-      '782d069b19d7fe87ed341dd086bc5df985eb26f5d8ead24c2f9b6395b56b7eaa',
+      '7a4d8a8b6683a1cc41d594e93fb804a367abc575361cffe1fbbc0db33e512084',
     );
   });
 });

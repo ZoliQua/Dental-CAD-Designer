@@ -86,6 +86,12 @@ export interface PipelineMaterialProfile {
   /** See `MaterialProfile.veneeringSpaceMm` — the framework-cutback depth the
    * outer anatomy is offset inward by in framework mode (Phase 6 Task 5). */
   readonly veneeringSpaceMm: number;
+  /** See `MaterialProfile.milledPresintered` — milled enlarged, then sintered
+   * (Phase 15). */
+  readonly milledPresintered: boolean;
+  /** See `MaterialProfile.enlargementFactorRange` — the linear enlargement
+   * factors a case may carry (Phase 15). */
+  readonly enlargementFactorRange: { readonly min: number; readonly max: number };
 }
 
 /** A mesh handle a pipeline stage operates on — content-addressed (mirrors

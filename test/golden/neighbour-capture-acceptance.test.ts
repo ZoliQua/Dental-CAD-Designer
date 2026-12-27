@@ -75,6 +75,7 @@ const PROFILE: PipelineMaterialProfile = {
   ponticRidgeLapReliefMm: 0.05,
   ponticOvateDepthMm: 1.0,
   veneeringSpaceMm: 1.0,
+  milledPresintered: true, enlargementFactorRange: { min: 1.1, max: 1.4 },
 };
 
 interface Reference {

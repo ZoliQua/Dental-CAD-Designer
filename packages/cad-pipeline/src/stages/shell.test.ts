@@ -105,6 +105,7 @@ const PROFILE: PipelineMaterialProfile = {
   ponticHygienicClearanceMm: 2.0,
   ponticRidgeLapReliefMm: 0.05,
   ponticOvateDepthMm: 1.0, veneeringSpaceMm: 1.0,
+  milledPresintered: true, enlargementFactorRange: { min: 1.1, max: 1.4 },
 };
 
 const outerDome = (out: number): IndexedMesh => buildFrustum(MARGIN_R + out, TOP_R + out, MARGIN_Z, TOP_Z + out, 96, true, false);

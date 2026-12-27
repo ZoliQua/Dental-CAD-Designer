@@ -96,7 +96,7 @@ file with a schema and a SHA-256 checksum, and it is selected per case. Its
 id, version and checksum are journaled and written into the traceability
 document.
 
-| Parameter | Standard zirconia 1.4.0 | e.max lithium disilicate 1.3.0 |
+| Parameter | Standard zirconia 1.5.0 | e.max lithium disilicate 1.4.0 |
 |---|---|---|
 | Cement gap | 50 µm | 50 µm |
 | Marginal gap | 20 µm | 20 µm |
@@ -114,9 +114,26 @@ document.
 | Pontic: modified ridge-lap relief | 50 µm | 50 µm |
 | Pontic: ovate depth | 1.0 mm | 1.0 mm |
 | Export maximum chord deviation | 5 µm | 5 µm |
+| Milled enlarged, before sintering | yes | no |
+| Linear enlargement factor, allowed range | 1.10–1.40 (placeholder) | 1 |
 
 These are documented defaults. They must be checked against the material
-manufacturer's instructions for use before clinical work. Other constants in
+manufacturer's instructions for use before clinical work. The zirconia factor
+range has no cited source; check it against the labels of the blanks in use.
+
+**Milling tools** are profiles too (`KNOWN_MILLING_PROFILES`): diameter, tip
+shape (ball only), allowance and approach, with a version and a checksum. Two
+generic 1.0 mm balls ship, one `tilting` and one `axisParallel`. No tool is a
+default.
+
+**Cases saved before a profile bump** open unchanged. QC and export always use
+the current version of the case's material, and the server knows no earlier one
+(`export-material-profile-unknown`). A QC report from the earlier version is
+refused at export (`export-qc-mismatch`, field `profileVersion`), so QC must be
+run again before the export. Files that were already released, and their
+traceability documents, keep the version they were released with.
+
+Other constants in
 `constants.ts`:
 
 - the default offset voxel pitch, 20 µm;
