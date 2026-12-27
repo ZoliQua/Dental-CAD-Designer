@@ -72,7 +72,7 @@ const bytesOf = (a: Float64Array | Uint32Array): Buffer =>
 // is a DELIBERATE golden change (bump + changelog + regenerate), never a
 // silent regen — same mechanics as crown-acceptance.test.ts.
 // ---------------------------------------------------------------------------
-const EXPECTED_KERNEL_VERSION = '0.45.0';
+const EXPECTED_KERNEL_VERSION = '0.46.0';
 const EXPECTED_MANIFOLD_VERSION = '3.5.1';
 
 function installedManifoldVersion(): string {

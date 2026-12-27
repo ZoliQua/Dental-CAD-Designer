@@ -59,6 +59,37 @@ flag — investigate, don't regenerate").
    see that script's module doc), review the diff, then commit the refreshed
    file together with the `KERNEL_VERSION` bump and this changelog entry.
 
+## [0.46.0] — Phase 15 Task 3: the intaglio is compensated for the milling tool
+
+**A deliberate, opt-in intaglio change (ADR-028, sections 1–3). No geometry
+pin moved: every lane is BYTE-IDENTICAL, verified at `0.45.0` with the new
+code (golden suite and server traceability). The crown, cavity and
+synthetic-bridge `*-qc` pins, `kernel-ops.json`, the open-arch and bridge-case
+files and the server traceability golden advance by their version string only.**
+
+- **The defect.** The intaglio followed every sharp edge of the preparation. A
+  ball-end tool cannot cut a sharp inner corner, so material stays there and the
+  milled crown does not seat.
+- **The change.** `buildInnerSurface` takes `milling { tool, marginExclusionMm }`.
+  Between the draft close and marching cubes, `applyToolRelief` opens the
+  cavity where a ball of `(toolDiameterMm + allowanceMm) / 2 / enlargementFactor`
+  cannot reach.
+  - The result carries `toolRelief`: radius, largest overcut, added volume,
+    `marginReliefClipped` and its own error bound. The offset's bounds are
+    unchanged.
+  - The patch's boundary ring, the skirt and the margin loop are those of the
+    uncompensated surface, to the last bit. For that, a grown grid keeps its
+    lattice: `ScalarGrid` gains an optional `firstIndex`.
+  - No sample changes within `marginExclusionMm` of the margin. A relief that
+    needs one is clipped and reported. What a clip would leave open (a hole
+    beside the footprint, a bubble cut off from the cavity) is closed again.
+  - A preparation narrower than the tool is refused: `ToolReliefTooLargeError`
+    with the place in the mesh's own frame, or `ToolCannotEnterError`. A die
+    that is no valid solid is `InconsistentCavityFieldError`.
+- **When it applies.** Only with `milling`. No caller passes it yet.
+- **`@errorBound`** in `offset/toolRelief.ts`; 0.018–0.020 mm at a 0.02 mm pitch
+  and a 0.40 mm radius.
+
 ## Unversioned — `detHypot` replaces `Math.hypot` (2026-12-27)
 
 **No version bump: every output on V8 (Node, Chromium) is byte-identical and

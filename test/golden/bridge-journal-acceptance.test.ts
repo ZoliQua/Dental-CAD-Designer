@@ -55,7 +55,7 @@ const µm = (mm: number): string => `${(mm * 1000).toFixed(3)} µm`;
 // change (bump + changelog), never a silent regen (the WASM union is
 // manifoldVersion-guarded, the crown/cavity-acceptance precedent).
 // ---------------------------------------------------------------------------
-const EXPECTED_KERNEL_VERSION = '0.45.0';
+const EXPECTED_KERNEL_VERSION = '0.46.0';
 const EXPECTED_MANIFOLD_VERSION = '3.5.1';
 function installedManifoldVersion(): string {
   const pkg = JSON.parse(
@@ -175,7 +175,10 @@ const PINNED_STAGE_HASHES: Readonly<Record<string, string>> = {
   // Advanced 0.44.0 → 0.45.0 (Phase 14 Task 2): MECHANICAL, metadata-only — every geometry
   // stage is byte-identical (verified at 0.44.0 with the new code); the QC report embeds
   // kernelVersion. Old hash: eb869399bdc1005db4bc32f0dc48985e8540c82dd170361ab5cb5f8f249558a9. See docs/CHANGELOG-kernel.md's [0.45.0] entry.
-  'bridge-fullContour-qc': '7ca96ebf4138f6228bbde99125e71d462e887a01ddc56cd427dea1f1f4f89382',
+  // Advanced 0.45.0 → 0.46.0 (Phase 15 Task 3): MECHANICAL, metadata-only — every geometry
+  // stage is byte-identical (verified at 0.45.0 with the new code); the QC report embeds
+  // kernelVersion. Old hash: 7ca96ebf4138f6228bbde99125e71d462e887a01ddc56cd427dea1f1f4f89382. See docs/CHANGELOG-kernel.md's [0.46.0] entry.
+  'bridge-fullContour-qc': '2aad87194e80c4e80892c5a3b7c4b5c8f26fe91cda610ba78ebbb6d9172682a0',
   // --- framework chain (bridge.framework outputs the cut-back unit hashes) ---
   'bridge-framework-abutmentSurfaces':
     '1e1565f6e650bf24b7c54ca7456abfd9e535ffd11b41561278f3c392cf9bfda2|781ac6db8a515739137d04dc7a05418f8a7e78978e0d413de29f9dd8b619f36f',
@@ -265,7 +268,10 @@ const PINNED_STAGE_HASHES: Readonly<Record<string, string>> = {
   // Advanced 0.44.0 → 0.45.0 (Phase 14 Task 2): MECHANICAL, metadata-only — every geometry
   // stage is byte-identical (verified at 0.44.0 with the new code); the QC report embeds
   // kernelVersion. Old hash: a6ccfc8a8e0b51e261a2ebeb1c546db57c43fb9fba9d0d0e0ef50e46474e279e. See docs/CHANGELOG-kernel.md's [0.45.0] entry.
-  'bridge-framework-qc': 'f030f4ee14fbe086200898532486bc0043c0f8844c6c460a3512897cf4c5b60e',
+  // Advanced 0.45.0 → 0.46.0 (Phase 15 Task 3): MECHANICAL, metadata-only — every geometry
+  // stage is byte-identical (verified at 0.45.0 with the new code); the QC report embeds
+  // kernelVersion. Old hash: f030f4ee14fbe086200898532486bc0043c0f8844c6c460a3512897cf4c5b60e. See docs/CHANGELOG-kernel.md's [0.46.0] entry.
+  'bridge-framework-qc': 'b266ee0eb4d30fe441d5cf27052594711dfc251fa846821ceb7d9941c925e02b',
 };
 
 const FULL_GATE_ORDER = [

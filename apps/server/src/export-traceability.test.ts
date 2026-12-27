@@ -550,7 +550,7 @@ describe('QC traceability document — server generation, storage, routes', () =
     // Pin preconditions — the pinned values are kernel-derived; a bump moves
     // them ONLY with a deliberate KERNEL_VERSION change + changelog entry
     // (the golden discipline).
-    expect(KERNEL_VERSION).toBe('0.45.0');
+    expect(KERNEL_VERSION).toBe('0.46.0');
     expect(installedManifoldVersion()).toBe('3.5.1');
 
     // Fixed identity/journal constants isolate the pin to the DETERMINISTIC
@@ -733,8 +733,13 @@ describe('QC traceability document — server generation, storage, routes', () =
     // (verified: the server lane passes at 0.44.0 with the new code).
     // Previous (0.44.0):
     // 0080cd6896e2da11b57404ef4ae98cce3243f7e8ff6f0b3f2ddfff43df698fb3.
+    //
+    // MOVED at KERNEL_VERSION 0.45.0 → 0.46.0 (Phase 15 Task 3): VERSION-ONLY
+    // (verified: the server lane passes at 0.45.0 with the new code).
+    // Previous (0.45.0):
+    // 0e12775a3d79c6c961266fc92137387f6e899fd134aeb814a577dcb10d1007ac.
     expect(sha256Hex(json)).toBe(
-      '0e12775a3d79c6c961266fc92137387f6e899fd134aeb814a577dcb10d1007ac',
+      '782d069b19d7fe87ed341dd086bc5df985eb26f5d8ead24c2f9b6395b56b7eaa',
     );
   });
 });

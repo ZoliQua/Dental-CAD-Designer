@@ -10,7 +10,7 @@
 // larger overcut would hide the edge's.
 import { createHash } from 'node:crypto';
 import fc from 'fast-check';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { buildBvh } from '../bvh/build.ts';
 import { closestPoint } from '../bvh/closestPoint.ts';
 import type { Vec3 } from '../bvh/geometry.ts';
@@ -23,6 +23,7 @@ import {
   extractCavitySurface,
   extractReachableCentres,
   findReliefAxes,
+  InconsistentCavityFieldError,
   nearestCentre,
   ToolCannotEnterError,
   ToolReliefTooLargeError,
@@ -30,6 +31,14 @@ import {
   type Surface,
   type ToolReliefInput,
 } from './toolRelief.ts';
+
+// Up to 6 s each on an idle machine, and three times that in the full suite.
+vi.setConfig({ testTimeout: 60_000 });
+
+/** The relief is synchronous. Without a turn of the event loop between tests, a
+ * loaded machine keeps Vitest's worker from reporting for over a minute, which
+ * it counts as an error. */
+afterEach(() => new Promise<void>((resolve) => setTimeout(resolve, 0)));
 
 /** Cement gap the design tables assume: it rounds the cavity's corners. */
 const GAP_MM = 0.05;
@@ -145,7 +154,9 @@ function forEachInputSample(
   after: ScalarGrid,
   visit: (oldValue: number, newValue: number, position: Vec3, iz: number) => void,
 ): void {
-  const shift = [0, 1, 2].map((a) => Math.round((before.origin[a]! - after.origin[a]!) / before.pitchMm));
+  // Same lattice: a grown field keeps the origin and starts at another index.
+  expect(after.origin).toEqual(before.origin);
+  const shift = [0, 1, 2].map((a) => (before.firstIndex?.[a] ?? 0) - (after.firstIndex?.[a] ?? 0));
   const [nx, ny, nz] = before.dims;
   const [mx, my] = after.dims;
   for (let iz = 0; iz < nz; iz++) {
@@ -324,6 +335,14 @@ describe('applyToolRelief — where nothing is needed, or nothing is possible', 
     expect(error.pointMm[2]).toBeGreaterThan(2);
   });
 
+  it('a field that jumps from deep inside to outside: a typed refusal', () => {
+    // A closed box whose half x > 0.3 has the wrong sign, as beside an inverted
+    // part of a die: the wall between the halves is 0.05 mm from "1 mm deep".
+    const inverted: Field = (x, y, z) => (x > 0.3 ? 1 : Math.min(-1, boxCavity(3, 3, 2, GAP_MM)(x, y, z)));
+    const input = reliefInput(sampleCavity(inverted, 1.2, 1.2, 1.5, 0.05), 0.4);
+    expect(() => applyToolRelief(input)).toThrow(InconsistentCavityFieldError);
+  });
+
   it.each([
     ['radiusMm', { radiusMm: 0 }],
     ['radiusMm below two pitches', { radiusMm: 0.09 }],
@@ -469,6 +488,9 @@ describe('reachable centres', () => {
       uncovered = Math.max(uncovered, nearest - radiusMm);
     }
     expect(uncovered).toBeLessThanOrEqual(pitchMm / 4);
+    // Two triangles share each added midpoint: it is relieved, and counted, once.
+    const distinct = new Set(Array.from({ length: axes.length / 6 }, (_, i) => axes.slice(i * 6, i * 6 + 6).join()));
+    expect(distinct.size).toBe(axes.length / 6);
   });
 });
 

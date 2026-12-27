@@ -65,6 +65,15 @@
 // compact die at a coarse pitch to stay fast; a clinical-pitch run is gated
 // (`RUN_INNER_SURFACE_ACCEPTANCE`), same convention as Task 3.
 //
+// ## Milling-tool compensation (ADR-028, optional)
+//
+// With `milling`, toolRelief.ts opens the draft-closed field where the tool's
+// ball cannot reach, before marching cubes. The slices next to the crop plane
+// never change, so the patch's boundary ring and the skirt are those of the
+// uncompensated surface, bit for bit. For a `tilting` tool the reliefs are local
+// grooves and the patch is no longer draft-closed; the crown still seats, since
+// the compensated cavity contains the draft-closed one.
+//
 // ## Skirt-to-margin (the ≤10 µm construction-fidelity target)
 //
 // After the blocked intaglio patch is extracted and rotated back to world, it
@@ -96,6 +105,7 @@
 // approximation to the margin fit: the boundary vertices are the margin points
 // themselves. The MARGIN-FIT and SELF-CONSISTENCY residuals are MEASURED, not
 // bounded a priori, and reported by the caller/gate (see this module's tests).
+// The milling-tool compensation has its own bound, `toolRelief.errorBoundMm`.
 import type { Vec3 } from '../bvh/geometry.ts';
 import type { IndexedMesh } from '../mesh/types.ts';
 import { buildBvh } from '../bvh/build.ts';
@@ -121,6 +131,14 @@ import {
   computeTwoZoneSdfGridSlice,
   type InnerSurfaceGapParams,
 } from './innerSurfaceOffset.ts';
+import {
+  applyToolRelief,
+  effectiveToolRadiusMm,
+  ToolReliefTooLargeError,
+  type MillingToolParams,
+  type ToolReliefInput,
+  type ToolReliefResult,
+} from './toolRelief.ts';
 import { detAtan2, detHypot } from '../math/detMath.ts';
 
 /** Slices computed between event-loop yields (pure scheduling — see
@@ -159,6 +177,28 @@ export interface InnerSurfaceSolidParams extends InnerSurfaceGapParams {
   /** Insertion axis (crown draw/withdrawal direction) — normalized internally.
    * The blockout draft-closes the cement-gap cavity along this axis. */
   readonly insertionAxis: Vec3;
+  /** The tool that will mill the crown (ADR-028): the cavity is widened where
+   * its ball cannot reach. Omitted = no compensation, byte-identical output. */
+  readonly milling?: {
+    readonly tool: MillingToolParams;
+    /** Nothing changes within this distance of the margin, mm. */
+    readonly marginExclusionMm: number;
+  };
+}
+
+/** What the milling-tool compensation did (ADR-028, toolRelief.ts). */
+export interface InnerSurfaceToolRelief {
+  /** Effective tool radius in the finished crown, mm. */
+  readonly radiusMm: number;
+  /** Largest distance from the compensated surface to the uncompensated one. */
+  readonly maxOvercutMm: number;
+  readonly addedVolumeMm3: number;
+  /** The tool needs a relief in the protected zone, which was not cut: material
+   * the tool cannot remove, or a ledge it cannot pass, may remain. */
+  readonly marginReliefClipped: boolean;
+  /** Upper bound on the material the tool still leaves, mm, where nothing was
+   * clipped. Separate from the offset's own bounds. */
+  readonly errorBoundMm: number;
 }
 
 /** Optional progress/cancellation hooks — a WORKER (kernel-workers) passes
@@ -197,10 +237,12 @@ export interface InnerSurfaceSolidResult {
   readonly spacerStartMm: number;
   readonly blendWidthMm: number;
   readonly pitchMm: number;
+  /** Present only when `milling` was given. */
+  readonly toolRelief?: InnerSurfaceToolRelief;
 }
 
 function validateParams(params: InnerSurfaceSolidParams): void {
-  const { pitchMm, marginalGapMm, cementGapMm, spacerStartMm, blendWidthMm, marginLoop, insertionAxis } = params;
+  const { pitchMm, marginalGapMm, cementGapMm, spacerStartMm, blendWidthMm, marginLoop, insertionAxis, milling } = params;
   if (!(Number.isFinite(pitchMm) && pitchMm > 0)) {
     throw new TypeError(`innerSurfaceSolid: pitchMm must be finite and > 0, got ${pitchMm}`);
   }
@@ -229,6 +271,12 @@ function validateParams(params: InnerSurfaceSolidParams): void {
   const len = detHypot(insertionAxis[0], insertionAxis[1], insertionAxis[2]);
   if (!(len > 0)) {
     throw new TypeError('innerSurfaceSolid: insertionAxis must be a non-zero vector');
+  }
+  if (milling) {
+    effectiveToolRadiusMm(milling.tool); // throws on an invalid tool
+    if (!(Number.isFinite(milling.marginExclusionMm) && milling.marginExclusionMm >= 0)) {
+      throw new RangeError(`innerSurfaceSolid: marginExclusionMm must be finite and >= 0, got ${milling.marginExclusionMm}`);
+    }
   }
 }
 
@@ -397,6 +445,18 @@ interface BuiltFieldPatch {
   patch: IndexedMesh; // rotated (axis) frame
   flatZoneErrorBoundMm: number;
   errorBoundMm: number;
+  toolRelief?: InnerSurfaceToolRelief;
+}
+
+/** The milling-tool compensation of the draft-closed field, with a refused
+ * point reported in the world frame rather than the axis frame. */
+function relieveForTool(input: ToolReliefInput, frame: AxisFrame): ToolReliefResult {
+  try {
+    return applyToolRelief(input);
+  } catch (error) {
+    if (!(error instanceof ToolReliefTooLargeError)) throw error;
+    throw new ToolReliefTooLargeError(applyRT(frame, error.pointMm), error.shiftMm, error.radiusMm);
+  }
 }
 
 /** Offset + draft-close blockout in the rotated frame, returning the extracted
@@ -407,6 +467,8 @@ async function buildBlockedPatch(
   pitchMm: number,
   marginLoopRot: readonly Vec3[],
   roi: { min: Vec3; max: Vec3; centroidZ: number },
+  frame: AxisFrame,
+  milling: InnerSurfaceSolidParams['milling'],
   hooks?: InnerSurfaceSolidHooks,
 ): Promise<BuiltFieldPatch> {
   const bvh = buildBvh(prepRot);
@@ -487,7 +549,30 @@ async function buildBlockedPatch(
     }
   }
 
-  const fieldGrid: ScalarGrid = { grid, dims, origin, pitchMm };
+  const lgap = blendZoneLipschitz(gapParams);
+  let fieldGrid: ScalarGrid = { grid, dims, origin, pitchMm };
+  let toolRelief: InnerSurfaceToolRelief | undefined;
+  if (milling) {
+    if (hooks?.checkCancel) await hooks.checkCancel();
+    const radiusMm = effectiveToolRadiusMm(milling.tool);
+    const relief = relieveForTool(
+      {
+        field: fieldGrid,
+        fieldLipschitz: 1 + lgap,
+        zCutIndex: marginZIndex,
+        marginLoop: marginLoopRot,
+        protectMm: milling.marginExclusionMm,
+        radiusMm,
+        approach: milling.tool.approach,
+      },
+      frame,
+    );
+    fieldGrid = relief.field;
+    const { maxOvercutMm, addedVolumeMm3, marginReliefClipped, errorBoundMm } = relief;
+    toolRelief = { radiusMm, maxOvercutMm, addedVolumeMm3, marginReliefClipped, errorBoundMm };
+    if (hooks?.checkCancel) await hooks.checkCancel();
+  }
+
   const soup = marchingCubes(fieldGrid, 0);
   if (soup.triangleCount === 0) {
     throw new EmptyOffsetResultError(0);
@@ -497,10 +582,9 @@ async function buildBlockedPatch(
   const maxAbs = maxAbsCoordOf({ min: roi.min, max: roi.max }, spec.padding);
   const flatZoneErrorBoundMm = offsetErrorBoundMm(pitchMm, maxAbs);
   const f32Terms = flatZoneErrorBoundMm - pitchMm / 2;
-  const lgap = blendZoneLipschitz(gapParams);
   const errorBoundMm = ((1 + lgap) / (1 - lgap)) * (pitchMm / 2) + f32Terms;
 
-  return { patch: welded, flatZoneErrorBoundMm, errorBoundMm };
+  return { patch: welded, flatZoneErrorBoundMm, errorBoundMm, ...(toolRelief ? { toolRelief } : {}) };
 }
 
 /**
@@ -772,6 +856,10 @@ export class NoBoundaryLoopError extends Error {
  * @throws {TypeError} for invalid pitch/gaps/spacer/loop/axis.
  * @throws {PitchTooSmallError} / {BlendWidthTooNarrowError} / {NonWatertightMeshError}
  * / {SdfGridTooLargeError} / {EmptyOffsetResultError} / {NoBoundaryLoopError}.
+ * @throws {RangeError} for an invalid `milling`, {ToolCannotEnterError} /
+ * {ToolReliefTooLargeError} (its `pointMm` in the frame of `mesh`) when the
+ * preparation is narrower than the tool, {InconsistentCavityFieldError} when the
+ * die is no valid solid.
  */
 export async function buildInnerSurface(
   mesh: IndexedMesh,
@@ -795,7 +883,7 @@ export async function buildInnerSurface(
   const roi = prepRoiBboxAxisFrame(prepRot, marginLoopRot);
   hooks?.onProgress?.(0.05);
 
-  const built = await buildBlockedPatch(prepRot, gapParams, pitchMm, marginLoopRot, roi, hooks);
+  const built = await buildBlockedPatch(prepRot, gapParams, pitchMm, marginLoopRot, roi, frame, params.milling, hooks);
   if (hooks?.checkCancel) await hooks.checkCancel();
   hooks?.onProgress?.(0.9); // blockout MC done; skirt + orient next
 
@@ -838,5 +926,6 @@ export async function buildInnerSurface(
     spacerStartMm,
     blendWidthMm,
     pitchMm,
+    ...(built.toolRelief ? { toolRelief: built.toolRelief } : {}),
   };
 }

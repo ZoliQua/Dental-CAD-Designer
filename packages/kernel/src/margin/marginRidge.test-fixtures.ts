@@ -373,3 +373,148 @@ export function shoulderPrepMesh(opts: ShoulderPrepMeshOptions = {}): ShoulderPr
   const mesh = revolveProfile(profile, segments);
   return { mesh, marginRadiusMm, marginHeightMm, filletRadiusMm };
 }
+
+export interface TaperedBoxPrepMeshOptions {
+  /** Every convex edge above the chamfer is rounded with this radius; 0 keeps
+   * all of them sharp. Default 0. */
+  edgeRadiusMm?: number;
+  /** Horizontal width of the 45° chamfer between wall and margin; 0 = no
+   * chamfer: the walls, and their vertical edges, run into the margin.
+   * Default 1. */
+  chamferWidthMm?: number;
+  /** Angle of each wall to the axis. Default 6. */
+  taperDeg?: number;
+  /** Occlusal table along x and y, before rounding. Default 3 × 3. */
+  widthMm?: number;
+  depthMm?: number;
+  /** Margin to occlusal table. Default 3. */
+  heightMm?: number;
+}
+
+export interface TaperedBoxPrepMesh {
+  mesh: IndexedMesh;
+  /** The margin line, z = 0: points on the mesh, evenly spaced along every
+   * straight piece and never more than 0.05 mm apart. */
+  marginLoop: Vec3[];
+}
+
+/** Segments per rounded corner arc: 2° each, so a facet of a 1 mm arc is
+ * 0.15 µm off it. */
+const BOX_ARC_SEGMENTS = 45;
+const BOX_LOOP_SPACING_MM = 0.05;
+
+/**
+ * A box-shaped crown preparation, axis +Z, margin at z = 0, with a closed
+ * block below it: tapered walls, flat top, and a 45° chamfer of constant width
+ * around the foot of the walls.
+ *
+ * The rounded shape is the sharp box, inset by the edge radius and grown back
+ * by a ball of that radius, so edges and corners are cylinders and spheres and
+ * the faces stay where the sharp box has them.
+ *
+ * The chamfer's outline is offset from the walls, so its corners are arcs of
+ * `chamferWidthMm`. That matters for a milling tool: with mitred corners a
+ * sharp edge would run down to the margin even with a chamfer. Here a sharp
+ * vertical edge ends at the foot of the wall.
+ */
+export function taperedBoxPrepMesh(opts: TaperedBoxPrepMeshOptions = {}): TaperedBoxPrepMesh {
+  const { edgeRadiusMm = 0, chamferWidthMm = 1, taperDeg = 6, widthMm = 3, depthMm = 3, heightMm = 3 } = opts;
+  const cos = detCos((taperDeg * Math.PI) / 180);
+  const sin = detSin((taperDeg * Math.PI) / 180);
+  if (!(edgeRadiusMm >= 0 && chamferWidthMm >= 0 && taperDeg >= 0)) {
+    throw new RangeError('taperedBoxPrepMesh: edgeRadiusMm, chamferWidthMm and taperDeg must be >= 0');
+  }
+  if (!(heightMm > chamferWidthMm + edgeRadiusMm)) {
+    throw new RangeError('taperedBoxPrepMesh: heightMm must leave a wall between the chamfer and the edge');
+  }
+
+  const signs = [[1, 1], [-1, 1], [-1, -1], [1, -1]] as const;
+  const faces: readonly Vec3[] = [[cos, 0, sin], [0, cos, sin], [-cos, 0, sin], [0, -cos, sin]];
+  /** The inset box's vertical edge `corner` at height z. */
+  const insetCorner = (corner: number, z: number): Vec3 => {
+    const beyondTop = ((heightMm - z) * sin - edgeRadiusMm) / cos;
+    return [signs[corner]![0] * (widthMm / 2 + beyondTop), signs[corner]![1] * (depthMm / 2 + beyondTop), z];
+  };
+  /** Unit normal: `i` runs round the corner, `t` from the walls to the top. */
+  const cornerNormal = (corner: number, i: number, t: number): Vec3 => {
+    const a = faces[corner]!;
+    const b = faces[(corner + 1) % 4]!;
+    const s = i / BOX_ARC_SEGMENTS;
+    const wall: Vec3 = [a[0] + s * (b[0] - a[0]), a[1] + s * (b[1] - a[1]), a[2] + s * (b[2] - a[2])];
+    const wallLength = detHypot(wall[0], wall[1], wall[2]);
+    const n: Vec3 = [
+      ((1 - t) * wall[0]) / wallLength,
+      ((1 - t) * wall[1]) / wallLength,
+      ((1 - t) * wall[2]) / wallLength + t,
+    ];
+    const length = detHypot(n[0], n[1], n[2]);
+    return [n[0] / length, n[1] / length, n[2] / length];
+  };
+  const ring = (pointAt: (corner: number, i: number) => Vec3): Vec3[] =>
+    [0, 1, 2, 3].flatMap((corner) => Array.from({ length: BOX_ARC_SEGMENTS + 1 }, (_, i) => pointAt(corner, i)));
+
+  const foot = ring((corner, i) => {
+    const n = cornerNormal(corner, i, 0);
+    const v = insetCorner(corner, chamferWidthMm - edgeRadiusMm * n[2]);
+    return [v[0] + edgeRadiusMm * n[0], v[1] + edgeRadiusMm * n[1], chamferWidthMm];
+  });
+  const margin = foot.map((p, k): Vec3 => {
+    const n = cornerNormal(Math.floor(k / (BOX_ARC_SEGMENTS + 1)), k % (BOX_ARC_SEGMENTS + 1), 0);
+    const horizontal = detHypot(n[0], n[1]);
+    return [p[0] + (chamferWidthMm * n[0]) / horizontal, p[1] + (chamferWidthMm * n[1]) / horizontal, 0];
+  });
+  const rings: Vec3[][] = [margin.map(([x, y]): Vec3 => [x, y, -1]), margin];
+  if (chamferWidthMm > 0) rings.push(foot);
+  for (let j = 0; j <= BOX_ARC_SEGMENTS; j++) {
+    rings.push(
+      ring((corner, i) => {
+        const n = cornerNormal(corner, i, j / BOX_ARC_SEGMENTS);
+        const v = insetCorner(corner, heightMm - edgeRadiusMm);
+        return [v[0] + edgeRadiusMm * n[0], v[1] + edgeRadiusMm * n[1], v[2] + edgeRadiusMm * n[2]];
+      }),
+    );
+    if (edgeRadiusMm === 0) break; // the corner is a point
+  }
+
+  // Points that coincide (sharp corners) share a vertex; the triangles between
+  // them vanish.
+  const positions: Vec3[] = [];
+  const indexOfPoint = new Map<string, number>();
+  const vertex = (p: Vec3): number => {
+    const key = p.map((c) => Math.round(c * 1e9)).join(',');
+    let index = indexOfPoint.get(key);
+    if (index === undefined) {
+      index = positions.push(p) - 1;
+      indexOfPoint.set(key, index);
+    }
+    return index;
+  };
+  const triangles: (readonly [number, number, number])[] = [];
+  const add = (a: number, b: number, c: number): void => {
+    if (a !== b && b !== c && c !== a) triangles.push([a, b, c]);
+  };
+  const ringVertices = rings.map((points) => points.map(vertex));
+  const bottom = vertex([0, 0, -1]);
+  const top = vertex([0, 0, heightMm]);
+  const count = foot.length;
+  for (let k = 0; k < count; k++) {
+    const next = (k + 1) % count;
+    for (let r = 0; r + 1 < ringVertices.length; r++) {
+      const [low, high] = [ringVertices[r]!, ringVertices[r + 1]!];
+      add(low[k]!, low[next]!, high[next]!);
+      add(low[k]!, high[next]!, high[k]!);
+    }
+    add(bottom, ringVertices[0]![next]!, ringVertices[0]![k]!);
+    add(top, ringVertices[ringVertices.length - 1]![k]!, ringVertices[ringVertices.length - 1]![next]!);
+  }
+
+  const marginLoop: Vec3[] = [];
+  for (let k = 0; k < count; k++) {
+    const [a, b] = [margin[k]!, margin[(k + 1) % count]!];
+    const pieces = Math.ceil(detHypot(b[0] - a[0], b[1] - a[1]) / BOX_LOOP_SPACING_MM - 1e-6);
+    for (let i = 0; i < pieces; i++) {
+      marginLoop.push([a[0] + (i / pieces) * (b[0] - a[0]), a[1] + (i / pieces) * (b[1] - a[1]), 0]);
+    }
+  }
+  return { mesh: meshFromLists(positions, ensureOutwardWinding(positions, triangles)), marginLoop };
+}

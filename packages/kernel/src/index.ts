@@ -459,8 +459,13 @@
  * (opt-in): the contact vertex is the nearest one whose fractional height
  * above the margin lies in the profile's proximal contact band; an empty band
  * is `MorphEmptyContactBandError`. Without the band every path is unchanged.
- * See docs/CHANGELOG-kernel.md's `[0.45.0]` entry. */
-export const KERNEL_VERSION = '0.45.0';
+ * See docs/CHANGELOG-kernel.md's `[0.45.0]` entry.
+ *
+ * 0.46.0 (Phase 15 Task 3, ADR-028): `buildInnerSurface` takes an opt-in
+ * `milling` tool and widens the intaglio where the tool's ball cannot reach.
+ * Without it every path is unchanged. See docs/CHANGELOG-kernel.md's `[0.46.0]`
+ * entry. */
+export const KERNEL_VERSION = '0.46.0';
 
 export type { IndexedMesh } from './mesh/types.ts';
 export { detSin, detCos, detAtan, detAtan2, detAsin, detAcos, detExp, detPow, detHypot } from './math/detMath.ts';
@@ -633,6 +638,16 @@ export {
   type InnerSurfaceSolidParams,
   type InnerSurfaceSolidResult,
   type InnerSurfaceSolidHooks,
+  type InnerSurfaceToolRelief,
+  applyToolRelief,
+  effectiveToolRadiusMm,
+  InconsistentCavityFieldError,
+  ToolCannotEnterError,
+  ToolReliefTooLargeError,
+  type MillingToolParams,
+  type ToolApproach,
+  type ToolReliefInput,
+  type ToolReliefResult,
 } from './offset/index.ts';
 
 export {

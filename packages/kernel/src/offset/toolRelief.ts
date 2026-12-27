@@ -23,6 +23,8 @@
 //     different parts of P (`findReliefAxes`).
 //  4. Relief of q = the capsule of radius r from c = q + r(p - q)/|p - q| to p.
 //  5. New field = min(field, distance to the nearest capsule axis - r).
+//     Protected samples keep their value: the relief is clipped there, and what
+//     that would leave open is closed again (`closeClippedReliefs`).
 //
 // ### Below the crop plane
 //
@@ -78,12 +80,16 @@
 //
 // TOO MUCH: the relief is larger than the smallest one. The marching-cubes chord
 // adds at most L p/2, where two balls, or a ball and the old wall, meet in a
-// crease. `nearestCentre` converges to the nearest centre of the part of P that
-// it starts in, so the total is within `errorBoundMm` where one part serves q.
-// There is no such bound where parts of P compete within P's own mesh error, or
-// where P is thinner than a pitch (a cavity barely wider than the tool): the
-// relief can then come from a farther centre, or the cavity be refused. This
-// never leaves more material, and `maxOvercutMm` reports the result as it is.
+// crease. Where `nearestCentre` reaches the nearest centre, the total is within
+// `errorBoundMm`. It need not reach it, and then there is NO bound on the excess:
+//  * parts of P compete within P's own mesh error, or P is thinner than a pitch
+//    (a cavity barely wider than the tool): the start is in the wrong part;
+//  * in a tight niche (a post near a wall) the search can end early, at its step
+//    limit or on tangent planes that contradict each other. It then returns the
+//    best centre found so far, at worst its start on P's mesh.
+// The relief then comes from a farther centre, or a cavity that could have been
+// relieved is refused. This never leaves more material, and `maxOvercutMm`
+// reports the result as it is.
 import type { Bvh } from '../bvh/types.ts';
 import type { Vec3 } from '../bvh/geometry.ts';
 import type { IndexedMesh } from '../mesh/types.ts';
@@ -125,14 +131,16 @@ export interface ToolReliefInput {
 
 export interface ToolReliefResult {
   /** The compensated field — the INPUT OBJECT itself when nothing changed.
-   * May cover a larger box than the input, by whole pitches. */
+   * May cover a larger box of the same lattice: same `origin`, another
+   * `firstIndex`. Marching cubes then places every vertex away from the
+   * reliefs exactly where it placed it on the input. */
   readonly field: ScalarGrid;
   /** Largest distance from the new surface to the old one, mm. */
   readonly maxOvercutMm: number;
   /** Volume added to the cavity, mm³ (sampled; for reporting). */
   readonly addedVolumeMm3: number;
-  /** Surface points that were relieved: vertices the tool could not reach, and
-   * points added between them at a watershed. */
+  /** Surface points that were relieved, each counted once: vertices the tool
+   * could not reach, and points added between them at a watershed. */
   readonly residualCount: number;
   /** True if a relief would have reached the protected zone. */
   readonly marginReliefClipped: boolean;
@@ -167,6 +175,19 @@ export class ToolCannotEnterError extends Error {
     super(`toolRelief: a tool of effective radius ${radiusMm} mm does not fit into the cavity`);
     this.name = 'ToolCannotEnterError';
     this.radiusMm = radiusMm;
+  }
+}
+
+/** The field is no distance field: a centre "at least r from the wall" lies on
+ * the wall, or nearly. A die with crossing or inverted parts does this, because
+ * the sign of the distance then jumps from deep inside to outside. */
+export class InconsistentCavityFieldError extends Error {
+  constructor() {
+    super(
+      'toolRelief: the cavity field jumps from deep inside to outside — the die is not a valid solid ' +
+        '(crossing or inverted surfaces), so the tool cannot be checked against it',
+    );
+    this.name = 'InconsistentCavityFieldError';
   }
 }
 
@@ -319,10 +340,11 @@ function cavityValue(cavity: OpenCavity, ix: number, iy: number, iz: number): nu
 }
 
 function samplePosition(field: ScalarGrid, ix: number, iy: number, iz: number): Vec3 {
+  const { origin, pitchMm, firstIndex = [0, 0, 0] } = field;
   return [
-    field.origin[0] + ix * field.pitchMm,
-    field.origin[1] + iy * field.pitchMm,
-    field.origin[2] + iz * field.pitchMm,
+    origin[0] + (firstIndex[0] + ix) * pitchMm,
+    origin[1] + (firstIndex[1] + iy) * pitchMm,
+    origin[2] + (firstIndex[2] + iz) * pitchMm,
   ];
 }
 
@@ -495,13 +517,17 @@ function projectToHalfSpaces(
   return best;
 }
 
-/** The point nearest to `q` that is at least r from the wall, from a start near
- * it (P's mesh, see module doc). Each step projects q onto the tangent planes of
- * the wall points that hold the ball. A point too close to the wall adds a
- * plane there; a point with clearance renews the planes from its own contacts,
- * which matters beside a bulge of material, where a tangent plane cuts valid
- * centres off. Ends when renewal no longer moves the point. Iterates stay
- * within r of a point with full clearance, hence inside the cavity. */
+/** Searches the point nearest to `q` that is at least r from the wall, from a
+ * start near it (P's mesh, see module doc). Each step projects q onto the
+ * tangent planes of the wall points that hold the ball. A point too close to the
+ * wall adds a plane there; a point with clearance renews the planes from its own
+ * contacts, which matters beside a bulge of material, where a tangent plane cuts
+ * valid centres off. Ends when renewal no longer moves the point. Iterates stay
+ * within r of a point with full clearance, hence inside the cavity.
+ *
+ * Not guaranteed to converge: in a tight niche it can stop at the step limit or
+ * on contradictory planes. The result is then the nearest clear point it saw,
+ * or `start`: a valid centre up to P's mesh error, but not the nearest one. */
 export function nearestCentre(q: Vec3, start: Vec3, wall: Surface, radiusMm: number, pitchMm: number): Vec3 {
   const tolerance = CENTRE_TOLERANCE_PITCHES * pitchMm;
   const maxStep = 0.9 * radiusMm;
@@ -570,6 +596,8 @@ export function findReliefAxes(
   const serve = (q: Vec3): ServedPoint => {
     let p: Vec3 = closestPoint(centres.mesh, centres.bvh, q).point;
     let d = distance(p, q);
+    // Every point of P's mesh is within a cell of a sample more than r deep.
+    if (!(d > radiusMm - 2 * pitchMm)) throw new InconsistentCavityFieldError();
     if (d - radiusMm > deadBand) {
       p = nearestCentre(q, p, wall, radiusMm, pitchMm);
       d = distance(p, q);
@@ -587,6 +615,19 @@ export function findReliefAxes(
     return { q, direction };
   };
 
+  // Two triangles share an edge, hence its midpoint: it is served once.
+  const servedMidpoints = new Map<string, ServedPoint>();
+  const midpoint = (s: ServedPoint, t: ServedPoint): ServedPoint => {
+    const q: Vec3 = [(s.q[0] + t.q[0]) / 2, (s.q[1] + t.q[1]) / 2, (s.q[2] + t.q[2]) / 2];
+    const key = q.join(',');
+    let point = servedMidpoints.get(key);
+    if (point === undefined) {
+      point = serve(q);
+      servedMidpoints.set(key, point);
+    }
+    return point;
+  };
+
   const coverTriangle = (a: ServedPoint, b: ServedPoint, c: ServedPoint): void => {
     const mean: Vec3 = [
       (a.direction[0] + b.direction[0] + c.direction[0]) / 3,
@@ -596,8 +637,6 @@ export function findReliefAxes(
     const spread = Math.max(distance(a.direction, mean), distance(b.direction, mean), distance(c.direction, mean));
     const size = Math.max(distance(a.q, b.q), distance(b.q, c.q), distance(c.q, a.q));
     if (spread * size <= WATERSHED_ALLOWANCE_PITCHES * pitchMm) return;
-    const midpoint = (s: ServedPoint, t: ServedPoint): ServedPoint =>
-      serve([(s.q[0] + t.q[0]) / 2, (s.q[1] + t.q[1]) / 2, (s.q[2] + t.q[2]) / 2]);
     const ab = midpoint(a, b);
     const bc = midpoint(b, c);
     const ca = midpoint(c, a);
@@ -623,13 +662,14 @@ export function findReliefAxes(
 }
 
 /** A copy of `field`, grown by whole pitches (never downwards) until `marginMm`
- * around every axis fits. `shift` = index of the old origin in the new grid. */
+ * around every axis fits. `shift` = index of the old first sample in the new grid. */
 function growField(field: ScalarGrid, axes: Float64Array, marginMm: number): { field: ScalarGrid; shift: Index3 } {
+  const first = field.firstIndex ?? [0, 0, 0];
   const before = [0, 0, 0];
   const after = [0, 0, 0];
   for (let i = 0; i < axes.length; i++) {
     const a = i % 3;
-    const index = (axes[i]! - field.origin[a]!) / field.pitchMm;
+    const index = (axes[i]! - field.origin[a]!) / field.pitchMm - first[a]!;
     const margin = marginMm / field.pitchMm;
     if (a !== 2) before[a] = Math.max(before[a]!, Math.ceil(margin - index));
     after[a] = Math.max(after[a]!, Math.ceil(index + margin) - (field.dims[a]! - 1));
@@ -648,8 +688,16 @@ function growField(field: ScalarGrid, axes: Float64Array, marginMm: number): { f
       grid.set(field.grid.subarray(from, from + nx), (iz * my + iy + shift[1]) * mx + shift[0]);
     }
   }
-  const origin = samplePosition(field, -shift[0], -shift[1], 0);
-  return { field: { grid, dims: [mx, my, mz], origin, pitchMm: field.pitchMm }, shift };
+  const firstIndex: Index3 = [first[0] - shift[0], first[1] - shift[1], first[2]];
+  return { field: { ...field, grid, dims: [mx, my, mz], firstIndex }, shift };
+}
+
+/** The value of `before` at a sample of the grown grid; no data outside it. */
+function valueBefore(before: ScalarGrid, shift: Index3, ix: number, iy: number, iz: number): number {
+  const [nx, ny, nz] = before.dims;
+  const x = ix - shift[0];
+  const y = iy - shift[1];
+  return x < 0 || y < 0 || x >= nx || y >= ny || iz >= nz ? Infinity : before.grid[(iz * ny + y) * nx + x]!;
 }
 
 /** Lowers `field` in place (the caller's own copy, from `growField`) to the
@@ -719,6 +767,69 @@ function writeReliefs(
   return { touched, clipped };
 }
 
+/** Takes back what a clipped relief must not leave open. An opened sample goes
+ * back to its old value, or just outside if it had none, when it is
+ *  - next to a no-data sample. Marching cubes skips every cell with a no-data
+ *    corner, and protected no-data samples (outside the footprint, near the
+ *    margin) stay no-data, so the surface would have a hole there;
+ *  - cut off from the cavity by the protected zone: a bubble inside the crown.
+ * An unclipped relief has neither. Returns whether anything was taken back. */
+function closeClippedReliefs(
+  before: ScalarGrid,
+  after: ScalarGrid,
+  shift: Index3,
+  touched: Uint8Array,
+  zCutIndex: number,
+): boolean {
+  const [nx, ny, nz] = after.dims;
+  const { grid, pitchMm } = after;
+  const slice = nx * ny;
+  const besideNoData = (ix: number, iy: number, iz: number): boolean => {
+    for (let z = Math.max(iz - 1, zCutIndex); z <= iz + 1; z++) {
+      for (let y = iy - 1; y <= iy + 1; y++) {
+        for (let x = ix - 1; x <= ix + 1; x++) {
+          if (x < 0 || y < 0 || x >= nx || y >= ny || z >= nz || grid[z * slice + y * nx + x] === Infinity) return true;
+        }
+      }
+    }
+    return false;
+  };
+  let takenBack = false;
+  const close = (flat: number, old: number): void => {
+    grid[flat] = old === Infinity ? pitchMm : old;
+    takenBack = true;
+  };
+
+  /** Opened samples not yet known to be connected to the cavity, by old value. */
+  const loose = new Map<number, number>();
+  for (let iy = 0; iy < ny; iy++) {
+    for (let ix = 0; ix < nx; ix++) {
+      if (touched[iy * nx + ix] === 0) continue;
+      for (let iz = zCutIndex; iz < nz; iz++) {
+        const flat = iz * slice + iy * nx + ix;
+        if (!(grid[flat]! < 0)) continue;
+        const old = valueBefore(before, shift, ix, iy, iz);
+        if (old < 0) continue;
+        if (besideNoData(ix, iy, iz)) close(flat, old);
+        else loose.set(flat, old);
+      }
+    }
+  }
+  // No sample beside the grid's own faces is loose, so plain offsets are safe.
+  const steps = [-1, 1, -nx, nx, -slice, slice];
+  const connected: number[] = [];
+  for (const flat of loose.keys()) {
+    if (steps.some((step) => grid[flat + step]! < 0 && !loose.has(flat + step))) connected.push(flat);
+  }
+  for (const flat of connected) loose.delete(flat);
+  while (connected.length > 0) {
+    const flat = connected.pop()!;
+    for (const step of steps) if (loose.delete(flat + step)) connected.push(flat + step);
+  }
+  for (const [flat, old] of loose) close(flat, old);
+  return takenBack;
+}
+
 /** The share of a sample's voxel that is inside, for a locally flat surface. */
 function coverage(value: number, pitchMm: number): number {
   return Math.min(1, Math.max(0, 0.5 - value / pitchMm));
@@ -735,14 +846,8 @@ function measureRelief(
   wall: Surface,
 ): { maxOvercutMm: number; addedVolumeMm3: number } {
   const [nx, ny, nz] = after.dims;
-  const [ox, oy, oz] = before.dims;
   const { grid, pitchMm } = after;
   const muEps = muClampEpsilon(pitchMm);
-  const oldValue = (ix: number, iy: number, iz: number): number => {
-    const x = ix - shift[0];
-    const y = iy - shift[1];
-    return x < 0 || y < 0 || x >= ox || y >= oy || iz >= oz ? Infinity : before.grid[(iz * oy + y) * ox + x]!;
-  };
   let maxOvercutMm = 0;
   let voxels = 0;
   /** The new surface's vertex, if any, on the edge from a changed sample to a
@@ -763,7 +868,7 @@ function measureRelief(
       if (touched[iy * nx + ix] === 0) continue;
       for (let iz = zCutIndex; iz < nz; iz++) {
         const value = grid[(iz * ny + iy) * nx + ix]!;
-        const old = oldValue(ix, iy, iz);
+        const old = valueBefore(before, shift, ix, iy, iz);
         if (value === old) continue;
         voxels += coverage(value, pitchMm) - coverage(old, pitchMm);
         for (const axis of [0, 1, 2] as const) {
@@ -788,6 +893,7 @@ function measureRelief(
  * @throws {ToolCannotEnterError} if the ball fits nowhere above the crop plane.
  * @throws {ToolReliefTooLargeError} if a wall point needs a relief deeper than
  * the tool's radius.
+ * @throws {InconsistentCavityFieldError} if the field is no distance field.
  */
 export function applyToolRelief(input: ToolReliefInput): ToolReliefResult {
   validateInput(input);
@@ -795,7 +901,7 @@ export function applyToolRelief(input: ToolReliefInput): ToolReliefResult {
   const { pitchMm } = field;
 
   let maxAbsCoordMm = 0;
-  for (const corner of [field.origin, samplePosition(field, ...field.dims)]) {
+  for (const corner of [samplePosition(field, 0, 0, 0), samplePosition(field, ...field.dims)]) {
     for (const c of corner) maxAbsCoordMm = Math.max(maxAbsCoordMm, Math.abs(c));
   }
   const errorBoundMm =
@@ -816,11 +922,12 @@ export function applyToolRelief(input: ToolReliefInput): ToolReliefResult {
   const grown = growField(field, axes, radiusMm + WRITE_MARGIN_PITCHES * pitchMm);
   const { touched, clipped } = writeReliefs(grown.field, axes, input);
   if (!touched.includes(1)) return { ...unchanged, marginReliefClipped: clipped };
+  const takenBack = closeClippedReliefs(field, grown.field, grown.shift, touched, zCutIndex);
   return {
     field: grown.field,
     ...measureRelief(field, grown.field, grown.shift, touched, zCutIndex, wall),
     residualCount,
-    marginReliefClipped: clipped,
+    marginReliefClipped: clipped || takenBack,
     errorBoundMm,
   };
 }

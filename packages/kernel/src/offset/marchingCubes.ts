@@ -140,6 +140,11 @@ export interface ScalarGrid {
   readonly dims: readonly [number, number, number];
   readonly origin: Vec3;
   readonly pitchMm: number;
+  /** Lattice index of the first sample, default [0, 0, 0]: sample `i` lies at
+   * `origin + (firstIndex + i) * pitchMm`. A grid that covers a larger box of
+   * the same lattice keeps `origin` and sets this, so a vertex they share has
+   * the same coordinates to the last bit. */
+  readonly firstIndex?: readonly [number, number, number];
 }
 
 /** Triangle soup produced by `marchingCubes`/`marchingCubesSlab`:
@@ -162,8 +167,9 @@ export interface MarchingCubesSoup {
  * rationale, sentinel policy, winding, and determinism guarantees.
  */
 export function marchingCubesSlab(scalarGrid: ScalarGrid, isoMm: number, z: number): MarchingCubesSoup {
-  const { grid, dims, origin, pitchMm } = scalarGrid;
+  const { grid, dims, origin, pitchMm, firstIndex = [0, 0, 0] } = scalarGrid;
   const [nx, ny, nz] = dims;
+  const [fx, fy, fz] = firstIndex;
   if (!(Number.isInteger(z) && z >= 0 && z <= nz - 2)) {
     throw new RangeError(`marchingCubesSlab: z must be an integer in [0, ${nz - 2}], got ${z}`);
   }
@@ -231,9 +237,9 @@ export function marchingCubesSlab(scalarGrid: ScalarGrid, isoMm: number, z: numb
         else if (mu > 1 - muEps) mu = 1 - muEps;
         const [ax, ay, az] = CORNER_OFFSETS[cA]!;
         const [bx, by, bz] = CORNER_OFFSETS[cB]!;
-        edgeVertices[e * 3] = origin[0] + ((ix + ax) + mu * (bx - ax)) * pitchMm;
-        edgeVertices[e * 3 + 1] = origin[1] + ((iy + ay) + mu * (by - ay)) * pitchMm;
-        edgeVertices[e * 3 + 2] = origin[2] + ((z + az) + mu * (bz - az)) * pitchMm;
+        edgeVertices[e * 3] = origin[0] + ((fx + ix + ax) + mu * (bx - ax)) * pitchMm;
+        edgeVertices[e * 3 + 1] = origin[1] + ((fy + iy + ay) + mu * (by - ay)) * pitchMm;
+        edgeVertices[e * 3 + 2] = origin[2] + ((fz + z + az) + mu * (bz - az)) * pitchMm;
       }
 
       // Emit triangles, REVERSED relative to the table's listed order so

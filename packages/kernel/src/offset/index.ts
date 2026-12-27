@@ -46,10 +46,12 @@ export {
   type InnerSurfaceSolidParams,
   type InnerSurfaceSolidResult,
   type InnerSurfaceSolidHooks,
+  type InnerSurfaceToolRelief,
 } from './innerSurfaceSolid.ts';
 export {
   applyToolRelief,
   effectiveToolRadiusMm,
+  InconsistentCavityFieldError,
   ToolCannotEnterError,
   ToolReliefTooLargeError,
   type MillingToolParams,
