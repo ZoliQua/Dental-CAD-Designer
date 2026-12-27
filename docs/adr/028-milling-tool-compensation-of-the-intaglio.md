@@ -147,8 +147,10 @@ edge, choose a smaller tool, or acknowledge the failure.
   on a wavy margin the skirt is as tall as the margin's drop and could hide a
   real miss.)
 - **The way in:** the ball must be shown to reach every position from the
-  opening, or the gate fails. The zone is an obstacle on that way. For
-  `axisParallel` the shank's path is checked too.
+  opening, or the gate fails. The zone is an obstacle on that way. A neck that
+  is narrower than the tool by less than 1 µm in radius passes, because the way
+  is checked with a ball 1 µm smaller. For `axisParallel` the shank's path is
+  checked too.
 - **Pass:** no clipped relief, and at most 0.025 mm, half of the 0.05 mm cement gap. This is a QC
   tolerance, set on engineering judgement. The gate's own error bound is added
   to the measured value.

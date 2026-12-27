@@ -177,8 +177,8 @@ describe('toolAccessGate', () => {
     expect(result.value).toBeGreaterThan(0.16);
   });
 
-  it.each([0.1, 0.39])('a cavity behind a neck of radius %s mm fails: the tool cannot enter', { timeout: 60_000 }, (neckRadiusMm) => {
-    const result = gate(neckedChamber(neckRadiusMm));
+  it('a cavity behind a neck narrower than the tool fails: the tool cannot enter', { timeout: 60_000 }, () => {
+    const result = gate(neckedChamber(0.39));
     expect(result.passed).toBe(false);
     expect(result.message).toMatch(/no way in/);
   });

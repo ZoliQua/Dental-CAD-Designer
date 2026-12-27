@@ -61,7 +61,9 @@
 // chamber behind a narrow neck would read as millable. toolEntry.ts looks for
 // free ways between the positions and out of the cavity. If it does not find one
 // for some position, `noEntryAtMm` names the place. That is not a proof that
-// there is none, so a caller must treat it as a failure, never as a pass.
+// there is none, so a caller must treat it as a failure, never as a pass. The
+// ways are checked with a ball 1 µm smaller than the tool (`SWEEP_TOLERANCE_MM`),
+// so a neck that is narrower than the tool by less than 1 µm in radius passes.
 //
 // ## Scope
 //
@@ -77,6 +79,8 @@
 // every point of the surface that is not a centroid, by (2). The second covers
 // Float64 rounding (< 1e-9 mm) and the ledges `shankBlocked` ignores (≤ 1 µm over
 // 10 mm of wall). So the true miss never exceeds `maxMissMm + errorBoundMm`.
+// The bound does not cover the way in: there a neck narrower than the tool by
+// less than 1 µm in radius counts as passable.
 import type { Vec3 } from '../bvh/geometry.ts';
 import type { Bvh } from '../bvh/types.ts';
 import type { IndexedMesh } from '../mesh/types.ts';
