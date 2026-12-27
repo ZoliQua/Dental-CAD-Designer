@@ -22,6 +22,7 @@
     "test": "vitest run",
     "test:kernel": "vitest run --project kernel",
     "test:golden": "vitest run --project golden",
+    "test:real-scan": "RUN_CROWN_REAL=1 RUN_CROWN_REAL_DIE=1 RUN_ANATOMY_MORPH_REAL=1 RUN_ANATOMY_PLACEMENT_REAL=1 RUN_NEIGHBOUR_CAPTURE_REAL=1 RUN_PREP_DIE_REAL=1 RUN_QC_REAL=1 RUN_INNER_SURFACE_ACCEPTANCE=1 vitest run --project golden crown-acceptance crown-open-arch anatomy- neighbour-capture prep-die qc-gates inner-surface",
     "test:fuzz": "vitest run --config vitest.fuzz.config.ts",
     "test:e2e": "playwright test",
     "test:perf-large": "npm run fixtures:generate-large && RUN_LARGE_FIXTURE=1 vitest run --project io src/stl/large-fixture.perf.test.ts",

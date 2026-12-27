@@ -10,8 +10,8 @@
 //     [0.12.0]); pinned inline like the anatomy-placement golden.
 //
 //  2. REAL CASE (env-gated RUN_ANATOMY_MORPH_REAL=1): arch-case-01 tooth 11
-//     placed via Task 5, then morphed against neighbour submeshes (12/21,
-//     extracted from the upper arch) + the lower-jaw antagonist. REPORTS the
+//     placed via Task 5, then morphed against neighbours 12/21 and the
+//     lower-jaw antagonist, captured as closed solids. REPORTS the
 //     morph timing (< 5 s), a slider re-solve timing (< 500 ms), and the
 //     measured contact residuals + margin-seal deviation.
 import { createHash } from 'node:crypto';
@@ -23,16 +23,13 @@ import {
   AXIS_DEFAULT_ROI_RADIUS_MM,
   buildBvh,
   buildHalfedge,
-  extractLocalSubmesh,
   extractMarginRegion,
   intake,
-  marginLoopPolyline,
   solveAnatomyMorph,
   suggestInsertionAxis,
   type IndexedMesh,
   detCos,
   detSin,
-  detHypot,
 } from '@dqcad/kernel';
 import { parseStl } from '@dqcad/io';
 import { loadToothAssetInProcess } from '@dqcad/tooth-library';
@@ -45,6 +42,7 @@ import {
   type PipelineToothAsset,
 } from '@dqcad/cad-pipeline';
 import { repoRoot } from '../../scripts/kernel-ops-lib.ts';
+import { captureTooth11Neighbours } from './arch-case-neighbours.ts';
 import { loadUpperjawMesh } from './upperjaw-mesh.ts';
 
 function outwardBox(min: Vec3, max: Vec3): IndexedMesh {
@@ -174,46 +172,16 @@ function loadLowerjaw(): IndexedMesh {
   const { soup } = parseStl(new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength));
   return intake({ kind: 'soup', soup }).mesh;
 }
-function centroidOf(loop: readonly Vec3[]): Vec3 {
-  let x = 0, y = 0, z = 0;
-  for (const p of loop) { x += p[0]; y += p[1]; z += p[2]; }
-  return [x / loop.length, y / loop.length, z / loop.length];
-}
 
 /** Keep only the triangles of `mesh` whose centroid lies on the +`normal` side
  * of the plane through `planePoint` — used to isolate a neighbour's proximal
  * wall from the tooth-11 site when both are in the same arch-ball submesh (no
  * clean crown segmentation exists yet — the Task-5-documented limitation). */
-function keepHalfSpace(mesh: IndexedMesh, planePoint: Vec3, normal: Vec3): IndexedMesh {
-  const tris = mesh.indices.length / 3;
-  const keptIdx: number[] = [];
-  for (let t = 0; t < tris; t++) {
-    let cx = 0, cy = 0, cz = 0;
-    for (let k = 0; k < 3; k++) {
-      const vi = mesh.indices[t * 3 + k]!;
-      cx += mesh.positions[vi * 3]!;
-      cy += mesh.positions[vi * 3 + 1]!;
-      cz += mesh.positions[vi * 3 + 2]!;
-    }
-    cx /= 3; cy /= 3; cz /= 3;
-    if ((cx - planePoint[0]) * normal[0] + (cy - planePoint[1]) * normal[1] + (cz - planePoint[2]) * normal[2] >= 0) {
-      keptIdx.push(mesh.indices[t * 3]!, mesh.indices[t * 3 + 1]!, mesh.indices[t * 3 + 2]!);
-    }
-  }
-  return { positions: mesh.positions, indices: Uint32Array.from(keptIdx) };
-}
-function bisector(a: Vec3, b: Vec3): { point: Vec3; normal: Vec3 } {
-  const point: Vec3 = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2];
-  const nx = b[0] - a[0], ny = b[1] - a[1], nz = b[2] - a[2];
-  const l = detHypot(nx, ny, nz) || 1;
-  return { point, normal: [nx / l, ny / l, nz / l] };
-}
 
 describe.skipIf(!RUN_REAL)('anatomy morph — REAL arch-case-01 tooth 11 [RUN_ANATOMY_MORPH_REAL=1]', () => {
   it('morphs the placed FDI-11 tooth to contacts; REPORTS timings + residuals', { timeout: 600_000 }, () => {
     const upper = loadUpperjawMesh();
     const ref11 = loadReference(11);
-    const loop11 = marginLoopPolyline({ closed: ref11.closed, resampledPoints: ref11.resampledPoints });
 
     // Insertion axis (kernel auto-suggestion over the tooth-11 margin ROI).
     const hm = buildHalfedge(upper);
@@ -222,24 +190,8 @@ describe.skipIf(!RUN_REAL)('anatomy morph — REAL arch-case-01 tooth 11 [RUN_AN
     const bvh = buildBvh(upper);
     const insertionAxis = suggestInsertionAxis(upper, bvh, region).best.direction;
 
-    // Neighbour submeshes (12/21): triangulated local patches of the upper arch
-    // around each neighbour's margin centroid (outward-wound post-intake).
-    const ref12 = loadReference(12);
-    const ref21 = loadReference(21);
-    const c11 = centroidOf(loop11);
-    const c12 = centroidOf(ref12.resampledPoints.map((p) => [p[0], p[1], p[2]] as Vec3));
-    const c21 = centroidOf(ref21.resampledPoints.map((p) => [p[0], p[1], p[2]] as Vec3));
-    // Isolate each neighbour's proximal wall from the tooth-11 site by cutting
-    // the arch-ball submesh at the perpendicular bisector between the site and
-    // the neighbour (no clean crown segmentation yet — Task-5's limitation).
-    const b12 = bisector(c11, c12);
-    const b21 = bisector(c11, c21);
-    const nb12 = keepHalfSpace(extractLocalSubmesh(upper, c12, 4), b12.point, b12.normal);
-    const nb21 = keepHalfSpace(extractLocalSubmesh(upper, c21, 4), b21.point, b21.normal);
-    expect(nb12.indices.length).toBeGreaterThan(0);
-    expect(nb21.indices.length).toBeGreaterThan(0);
-
-    const lower = loadLowerjaw();
+    // Neighbours 12/21 + antagonist, captured from the scans as closed solids.
+    const { nb12, nb21, antagonist } = captureTooth11Neighbours(upper, bvh, loadLowerjaw(), ref11.resampledPoints, insertionAxis);
 
     // Place the library tooth (Task 5).
     const starter = loadToothAssetInProcess(11 as FdiTooth);
@@ -267,8 +219,8 @@ describe.skipIf(!RUN_REAL)('anatomy morph — REAL arch-case-01 tooth 11 [RUN_AN
       insertionAxis,
       targetMesh: handle('upper', upper),
       marginLoops: { [11 as FdiTooth]: { closed: ref11.closed, resampledPoints: ref11.resampledPoints } },
-      neighbors: { [12 as FdiTooth]: handle('nb12', nb12), [21 as FdiTooth]: handle('nb21', nb21) },
-      antagonist: handle('lower', lower),
+      neighbors: { [12 as FdiTooth]: handle('nb12', nb12.mesh), [21 as FdiTooth]: handle('nb21', nb21.mesh) },
+      antagonist: handle('antagonist', antagonist.mesh),
       stages: {},
     };
     const placed = runAnatomyPlacementStage(placeCtx, 11 as FdiTooth, { asset, hashMesh });
@@ -300,9 +252,8 @@ describe.skipIf(!RUN_REAL)('anatomy morph — REAL arch-case-01 tooth 11 [RUN_AN
     // HONEST real-case finding: the seal metric is now a GENUINE measurement
     // (non-anchor cervical surface + finish-line field), NOT the pinned-anchor
     // tautology. On this real case it is NOT sub-10µm — the coarse Task-5
-    // placement leaves the tooth cervical off the finish line AND the CLAMPED
-    // distal contact's large forced deformation leaks into the cervical region
-    // (note clampedContacts above). The metric correctly SURFACES this rather
+    // placement leaves the tooth cervical off the finish line (~1.41 mm between
+    // the pins, although every contact reaches its target). The metric SURFACES this rather
     // than hiding it; the ≤10µm seal property is asserted on the clean synthetic
     // case (where cervical == finish line + contacts converge). Here we only
     // assert the measurement is real (many non-control cervical vertices exist).

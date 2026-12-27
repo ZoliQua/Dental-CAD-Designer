@@ -25,9 +25,7 @@ import {
   analyzeMesh,
   buildBvh,
   buildHalfedge,
-  closestPoint,
   extractMarginRegion,
-  extractNeighbourRegion,
   intake,
   suggestInsertionAxis,
   type IndexedMesh,
@@ -46,6 +44,7 @@ import {
 } from '@dqcad/cad-pipeline';
 import { createHash } from 'node:crypto';
 import { repoRoot } from '../../scripts/kernel-ops-lib.ts';
+import { captureTooth11Neighbours } from './arch-case-neighbours.ts';
 import { loadUpperjawMesh } from './upperjaw-mesh.ts';
 
 const RUN = process.env['RUN_NEIGHBOUR_CAPTURE_REAL'] === '1';
@@ -106,17 +105,6 @@ function hashMesh(mesh: IndexedMesh): string {
   h.update(Buffer.from(mesh.indices.buffer, mesh.indices.byteOffset, mesh.indices.byteLength));
   return h.digest('hex');
 }
-function centroidOf(points: readonly (readonly [number, number, number])[]): Vec3 {
-  let x = 0,
-    y = 0,
-    z = 0;
-  for (const p of points) {
-    x += p[0];
-    y += p[1];
-    z += p[2];
-  }
-  return [x / points.length, y / points.length, z / points.length];
-}
 function report(label: string, r: NeighbourRegionResult): void {
   console.log(
     `[NEIGHBOUR-CAPTURE REAL #11] ${label}: captured=${r.capturedTriangleCount} tris, ` +
@@ -136,7 +124,6 @@ describe.skipIf(!RUN)(
         const TOOTH = 11 as FdiTooth;
         const upper = loadUpperjawMesh();
         const ref11 = loadReference(11);
-        const loop11: Vec3[] = ref11.resampledPoints.map((p) => [p[0], p[1], p[2]]);
         const hm = buildHalfedge(upper);
         const seeds = ref11.anchors.map((a) => ({
           triangleIndex: a.triangleIndex,
@@ -149,32 +136,16 @@ describe.skipIf(!RUN)(
           extractMarginRegion(upper, hm, seeds, AXIS_DEFAULT_ROI_RADIUS_MM),
         ).best.direction;
 
-        const pick = (tooth: number): Vec3 => {
-          const c = centroidOf(loadReference(tooth).resampledPoints);
-          const p = closestPoint(upper, bvh, [
-            c[0] + insertionAxis[0] * 3,
-            c[1] + insertionAxis[1] * 3,
-            c[2] + insertionAxis[2] * 3,
-          ]).point;
-          return [p[0], p[1], p[2]];
-        };
-        const nb12 = extractNeighbourRegion(upper, bvh, pick(12), loop11, insertionAxis);
-        const nb21 = extractNeighbourRegion(upper, bvh, pick(21), loop11, insertionAxis);
+        const { nb12, nb21, antagonist } = captureTooth11Neighbours(
+          upper,
+          bvh,
+          loadLowerjaw(),
+          ref11.resampledPoints,
+          insertionAxis,
+        );
         report('12 (distal)', nb12);
         report('21 (mesial)', nb21);
 
-        const lower = loadLowerjaw();
-        const c11 = centroidOf(ref11.resampledPoints);
-        // The antagonist seed is the margin centroid itself (the op snaps it to
-        // its closest point on the lower arch) — engine/neighbourCapture.ts.
-        const antagonist = extractNeighbourRegion(
-          lower,
-          buildBvh(lower),
-          c11,
-          loop11,
-          insertionAxis,
-          { approach: 'occlusal' },
-        );
         report('antagonist (lower arch)', antagonist);
 
         for (const region of [nb12, nb21, antagonist]) {

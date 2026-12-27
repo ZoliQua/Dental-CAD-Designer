@@ -36,8 +36,9 @@
 //     but now attributable to SCAN QUALITY, not the coupling: the heal + robust
 //     trim make CLEAN morphs build (proven by the flipped diagnostic + the
 //     standin), while the real morph is degraded BEYOND healing (P3 gingiva-
-//     obscured margin → coarse placement → ~1.64 mm margin-seal + CLAMPED
-//     ~2.47 mm distal contact — a torn morph the SDF re-mesh cannot rescue). The
+//     obscured margin → coarse placement → ~1.41 mm margin-seal deviation — a
+//     torn morph the SDF re-mesh cannot rescue; the contacts themselves reach
+//     target against the captured neighbours). The
 //     inner marginFit still holds ≤10 µm (the T4 lock). SAME tracked-pending
 //     pattern as Phase 3: better input (retraction-cord / segmented scan) is the
 //     unblock, not a code change.
@@ -46,6 +47,7 @@ import { join } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { FdiTooth, Vec3 } from '@dqcad/shared-types';
 import {
+  detHypot,
   AXIS_DEFAULT_ROI_RADIUS_MM,
   analyzeMesh,
   buildBvh,
@@ -53,7 +55,6 @@ import {
   buildInnerSurface,
   destinationVertex,
   distanceToClosedPolyline,
-  extractLocalSubmesh,
   extractMarginRegion,
   findBoundaryLoops,
   intake,
@@ -61,7 +62,6 @@ import {
   suggestInsertionAxis,
   KERNEL_VERSION,
   type IndexedMesh,
-  detHypot,
 } from '@dqcad/kernel';
 import { parseStl } from '@dqcad/io';
 import { loadToothAssetInProcess } from '@dqcad/tooth-library';
@@ -85,6 +85,7 @@ import {
   type RecordedCrownJournal,
 } from '../../scripts/crown-journal-lib.ts';
 import { repoRoot } from '../../scripts/kernel-ops-lib.ts';
+import { captureTooth11Neighbours } from './arch-case-neighbours.ts';
 import { loadUpperjawMesh } from './upperjaw-mesh.ts';
 
 const µm = (mm: number): string => `${(mm * 1000).toFixed(3)} µm`;
@@ -439,23 +440,6 @@ function centroidOf(loop: readonly Vec3[]): Vec3 {
   for (const p of loop) { x += p[0]; y += p[1]; z += p[2]; }
   return [x / loop.length, y / loop.length, z / loop.length];
 }
-function keepHalfSpace(mesh: IndexedMesh, planePoint: Vec3, normal: Vec3): IndexedMesh {
-  const tris = mesh.indices.length / 3;
-  const keptIdx: number[] = [];
-  for (let t = 0; t < tris; t++) {
-    let cx = 0, cy = 0, cz = 0;
-    for (let k = 0; k < 3; k++) { const vi = mesh.indices[t * 3 + k]!; cx += mesh.positions[vi * 3]!; cy += mesh.positions[vi * 3 + 1]!; cz += mesh.positions[vi * 3 + 2]!; }
-    cx /= 3; cy /= 3; cz /= 3;
-    if ((cx - planePoint[0]) * normal[0] + (cy - planePoint[1]) * normal[1] + (cz - planePoint[2]) * normal[2] >= 0) keptIdx.push(mesh.indices[t * 3]!, mesh.indices[t * 3 + 1]!, mesh.indices[t * 3 + 2]!);
-  }
-  return { positions: mesh.positions, indices: Uint32Array.from(keptIdx) };
-}
-function bisector(a: Vec3, b: Vec3): { point: Vec3; normal: Vec3 } {
-  const point: Vec3 = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2];
-  const nx = b[0] - a[0], ny = b[1] - a[1], nz = b[2] - a[2];
-  const l = detHypot(nx, ny, nz) || 1;
-  return { point, normal: [nx / l, ny / l, nz / l] };
-}
 /** Extract + cap a watertight tooth-11 prep die from the open arch scan. */
 function extractCappedPrep(mesh: IndexedMesh, centroid: Vec3, radiusMm: number): IndexedMesh {
   const r2 = radiusMm * radiusMm;
@@ -507,14 +491,9 @@ describe.skipIf(!RUN_REAL)('crown acceptance — REAL arch-case-01 tooth 11 [RUN
     const bvh = buildBvh(upper);
     const insertionAxis = suggestInsertionAxis(upper, bvh, region).best.direction;
 
-    const ref12 = loadReference(12), ref21 = loadReference(21);
     const c11 = centroidOf(loop11);
-    const c12 = centroidOf(ref12.resampledPoints.map((p) => [p[0], p[1], p[2]] as Vec3));
-    const c21 = centroidOf(ref21.resampledPoints.map((p) => [p[0], p[1], p[2]] as Vec3));
-    const b12 = bisector(c11, c12), b21 = bisector(c11, c21);
-    const nb12 = keepHalfSpace(extractLocalSubmesh(upper, c12, 4), b12.point, b12.normal);
-    const nb21 = keepHalfSpace(extractLocalSubmesh(upper, c21, 4), b21.point, b21.normal);
-    const lower = loadLowerjaw();
+    // Neighbours 12/21 + antagonist, captured from the scans as closed solids.
+    const { nb12, nb21, antagonist } = captureTooth11Neighbours(upper, bvh, loadLowerjaw(), ref11.resampledPoints, insertionAxis);
 
     // Stage 1 — inner surface (T4). Margin fit re-measured (the T4 ≤10µm lock).
     let maxMarginR = 0;
@@ -539,8 +518,8 @@ describe.skipIf(!RUN_REAL)('crown acceptance — REAL arch-case-01 tooth 11 [RUN
       restorationId: 'crown-real-11', restorationType: 'crown', materialProfile: PROFILE, insertionAxis,
       targetMesh: handle('upper', upper),
       marginLoops: { [TOOTH]: { closed: ref11.closed, resampledPoints: ref11.resampledPoints } },
-      neighbors: { [12 as FdiTooth]: handle('nb12', nb12), [21 as FdiTooth]: handle('nb21', nb21) },
-      antagonist: handle('lower', lower), stages: {},
+      neighbors: { [12 as FdiTooth]: handle('nb12', nb12.mesh), [21 as FdiTooth]: handle('nb21', nb21.mesh) },
+      antagonist: handle('antagonist', antagonist.mesh), stages: {},
     };
     const placed = runAnatomyPlacementStage(baseCtx, TOOTH, { asset, hashMesh });
     const morphCtx: PipelineContext = { ...baseCtx, stages: { anatomyPlacement: placed.meshContentHash! } };
@@ -553,7 +532,7 @@ describe.skipIf(!RUN_REAL)('crown acceptance — REAL arch-case-01 tooth 11 [RUN
     // morphed outer, then trim+stitch). Reported HONESTLY: the heal + robust
     // trim make a CLEAN morph build (proven in the diagnostic + standin), but
     // the REAL tooth-11 morph is severely degraded (gingiva-obscured margin →
-    // coarse placement → ~1.64 mm seal, clamped ~2.47 mm distal contact). So
+    // coarse placement → ~1.41 mm seal deviation). So
     // this may now BUILD (then the QC gates fail on the poor geometry) OR still
     // BLOCK (degraded beyond healing) — either way it is now attributable to
     // SCAN QUALITY, not the coupling. Not forced to pass, nothing weakened.

@@ -16,6 +16,7 @@ npm run build            # production build (all workspaces)
 npm test                 # full Vitest suite (kernel, io, pipeline, server)
 npm run test:kernel      # kernel-only, fastest loop for geometry work
 npm run test:golden      # golden-file regression (requires test-fixtures via Git LFS)
+npm run test:real-scan   # crown pipeline on the real scans (minutes; weekly in CI)
 npm run test:e2e         # Playwright design-flow tests
 npm run lint && npm run typecheck
 ```
