@@ -8,7 +8,7 @@
 // ## The gate set + order (runner.ts's documented Task-9 order)
 //
 //   watertight → manifold → selfIntersection → minWallThickness → marginFit →
-//   seating → connectorCrossSection → contact
+//   seating → connectorCrossSection → contact (→ toolAccess, for a milled crown)
 //
 // ## Async measure, sync gates (determinism preserved)
 //
@@ -41,7 +41,7 @@
 //
 // DOM/Three-free (invariant 6) — callable identically from the client worker
 // (`kernel-workers` runQc job) and the Node server's export re-validation.
-import { analyzeMesh, IntaglioBindingError, measureIntaglioBinding, type IndexedMesh, type Vec3 } from '@dqcad/kernel';
+import { analyzeMesh, IntaglioBindingError, measureIntaglioBinding, type IndexedMesh, type ToolApproach, type Vec3 } from '@dqcad/kernel';
 import type { QcReport } from '@dqcad/shared-types';
 import { runQcGates, type QcGate } from './runner.ts';
 import { watertightGate, manifoldGate } from './watertight.ts';
@@ -51,6 +51,7 @@ import { marginFitGate } from './marginFit.ts';
 import { measureSeating, seatingGate, type SeatingMeasurement } from './seating.ts';
 import { connectorCrossSectionGate, type ConnectorCrossSection } from './connectorCrossSection.ts';
 import { contactGate, type ContactResidualInput } from './contact.ts';
+import { toolAccessGate } from './toolAccess.ts';
 
 export interface RunCrownQcInput {
   /** The finished watertight crown solid (T7 shell / T8 sculpt output). */
@@ -81,6 +82,15 @@ export interface RunCrownQcInput {
    * gate (the consumer summation the kernel doc requires — see `contact.ts`'s
    * `outerShiftBoundMm`). Omit ⇒ 0 ⇒ byte-identical to the pre-heal report. */
   readonly healErrorBoundMm?: number;
+  /** The milling tool the intaglio was built for (ADR-028) — adds the toolAccess
+   * gate, last. Absent (not milled, or a case from before Phase 15) ⇒ no such
+   * gate, and a report byte-identical to before. */
+  readonly toolAccess?: {
+    /** Effective tool radius in the finished crown, mm. */
+    readonly radiusMm: number;
+    readonly approach: ToolApproach;
+    readonly marginReliefClipped: boolean;
+  };
 
   // --- optional gate-tolerance / measurement overrides ---
   readonly marginExclusionMm?: number;
@@ -133,6 +143,7 @@ export async function runCrownQc(input: RunCrownQcInput, onProgress?: (fraction:
   const selfIntersection = await measureSelfIntersection(input.crownSolid);
   onProgress?.(0.6);
 
+  const { toolAccess } = input;
   const baseGates: readonly QcGate<CrownQcContext>[] = [
     (c) => watertightGate({ stats: c.stats }),
     (c) => manifoldGate({ stats: c.stats }),
@@ -162,6 +173,18 @@ export async function runCrownQc(input: RunCrownQcInput, onProgress?: (fraction:
         toleranceMm: c.input.contactToleranceMm,
         outerShiftBoundMm: c.input.healErrorBoundMm,
       }),
+    ...(toolAccess
+      ? [
+          (c: CrownQcContext) =>
+            toolAccessGate({
+              innerSurfaceMesh: c.input.innerSurfaceMesh,
+              marginResampledPoints: c.input.marginResampledPoints,
+              insertionAxis: c.input.insertionAxis,
+              marginExclusionMm: c.input.marginExclusionMm,
+              ...toolAccess,
+            }),
+        ]
+      : []),
   ];
 
   // Per-gate progress over the [0.6..1.0] band — pure wrapping, no effect on the

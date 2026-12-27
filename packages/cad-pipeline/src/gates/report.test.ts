@@ -226,3 +226,38 @@ describe('runCrownQc — the intaglio must be the crown\'s own (Phase 15 Task 1)
     expect(progress).toEqual([0]);
   }, 180000);
 });
+
+describe('runCrownQc — toolAccess (ADR-028)', () => {
+  const TOOL_ACCESS = { radiusMm: 0.4, approach: 'tilting', marginReliefClipped: false } as const;
+
+  it('absent unless asked for: gates, keys and progress are those of before', async () => {
+    const progress: number[] = [];
+    const report = await runCrownQc(await buildQcInput(outerDome(1.0)), (f) => progress.push(f));
+    expect(report.gates.map((g) => g.gate)).toEqual(GATE_ORDER);
+    expect(progress).toEqual([0, 0.1, 0.4, 0.6, ...GATE_ORDER.map((_, i) => 0.6 + (0.4 * (i + 1)) / 8), 1]);
+    const explicit = await runCrownQc(await buildQcInput(outerDome(1.0), { toolAccess: undefined }));
+    expect(JSON.stringify(explicit)).toBe(JSON.stringify(report));
+  }, 180000);
+
+  it('given: the last gate, all others unchanged; the sharp frustum fails it, which can be acknowledged', async () => {
+    const input = await buildQcInput(outerDome(1.0));
+    const without = await runCrownQc(input);
+    const progress: number[] = [];
+    const report = await runCrownQc({ ...input, toolAccess: TOOL_ACCESS }, (f) => progress.push(f));
+    expect(report.gates.map((g) => g.gate)).toEqual([...GATE_ORDER, 'toolAccess']);
+    expect(report.gates.slice(0, -1)).toEqual(without.gates);
+    expect(progress).toEqual([...progress].sort((a, b) => a - b));
+    expect(report.gates.at(-1)).toMatchObject({ passed: false, threshold: 0.025, unit: 'mm' });
+    expect(report.passed).toBe(false);
+
+    const acknowledged = await runCrownQc({ ...input, toolAccess: TOOL_ACCESS, acknowledgedGates: ['toolAccess'] });
+    expect(acknowledged.gates.at(-1)).toMatchObject({ passed: false, acknowledged: true });
+    expect(acknowledged.passed).toBe(true);
+  }, 180000);
+
+  it('uses the margin exclusion of the other gates', async () => {
+    const input = await buildQcInput(outerDome(1.0), { toolAccess: TOOL_ACCESS, marginExclusionMm: 0.2 });
+    const gate = (await runCrownQc(input)).gates.at(-1)!;
+    expect(gate.message).toContain('200 µm');
+  }, 180000);
+});

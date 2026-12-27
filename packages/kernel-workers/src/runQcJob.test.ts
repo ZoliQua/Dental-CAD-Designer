@@ -99,6 +99,15 @@ describe('runQcJob', () => {
     expect(c2.passed).toBe(true);
   }, 120000);
 
+  it('passes toolAccess on to the gate', async () => {
+    const payload = await buildPayload();
+    const ctx: JobContext = { progress: () => {}, cancelled: () => false };
+    const { report } = await runQcJob({ ...payload, toolAccess: { radiusMm: 0.4, approach: 'tilting', marginReliefClipped: true } }, ctx);
+    expect(report.gates).toHaveLength(9);
+    expect(report.gates.at(-1)).toMatchObject({ gate: 'toolAccess', passed: false });
+    expect(report.gates.at(-1)!.message).toContain('clipped');
+  }, 120000);
+
   it('throws JobCancelledError when cancelled up front', async () => {
     const payload = await buildPayload();
     const ctx: JobContext = { progress: () => {}, cancelled: () => true };

@@ -55,7 +55,13 @@ export {
   ToolCannotEnterError,
   ToolReliefTooLargeError,
   type MillingToolParams,
-  type ToolApproach,
   type ToolReliefInput,
   type ToolReliefResult,
 } from './toolRelief.ts';
+export type { ToolApproach } from './toolApproach.ts';
+export {
+  measureToolAccess,
+  TOOL_ACCESS_RESOLUTION_MM,
+  type ToolAccessMeasurement,
+  type ToolAccessParams,
+} from './toolAccess.ts';

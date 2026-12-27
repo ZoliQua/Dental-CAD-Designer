@@ -648,6 +648,10 @@ export {
   type ToolApproach,
   type ToolReliefInput,
   type ToolReliefResult,
+  measureToolAccess,
+  TOOL_ACCESS_RESOLUTION_MM,
+  type ToolAccessMeasurement,
+  type ToolAccessParams,
 } from './offset/index.ts';
 
 export {

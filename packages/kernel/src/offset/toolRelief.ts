@@ -99,9 +99,7 @@ import { weldVertices } from '../intake/weld.ts';
 import { detHypot } from '../math/detMath.ts';
 import { marchingCubesSlab, muClampEpsilon, type MarchingCubesSoup, type ScalarGrid } from './marchingCubes.ts';
 import { offsetErrorBoundMm } from './offsetMesh.ts';
-
-/** How the machine presents the tool — ADR-028 section 1. */
-export type ToolApproach = 'tilting' | 'axisParallel';
+import type { ToolApproach } from './toolApproach.ts';
 
 export interface MillingToolParams {
   /** Diameter of the smallest ball-end tool that finishes the intaglio, mm. */

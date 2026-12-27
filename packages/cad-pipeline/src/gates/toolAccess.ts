@@ -1,0 +1,97 @@
+// packages/cad-pipeline/src/gates/toolAccess.ts
+//
+// ADR-028 section 4: the toolAccess gate. How deep is the material the milling
+// tool would leave on the finished intaglio? The measurement is the kernel's
+// `measureToolAccess`: from the intaglio mesh and the tool radius, independent
+// of the compensation in `buildInnerSurface`.
+//
+// ## Fails if
+//
+// - the measured depth PLUS the measurement's own error bound is above the
+//   threshold, or some place has no position for the tool at all;
+// - the relief was clipped at the margin zone (`marginReliefClipped`): the
+//   cavity may then hold a ledge that the measured region does not show;
+// - a ledge blocks the shank of an `axisParallel` tool;
+// - nothing was measured. "No sample" is a failed measurement, not a pass.
+//
+// A soft gate: it may be acknowledged (runner.ts).
+import { measureToolAccess, type IndexedMesh, type ToolApproach, type Vec3 } from '@dqcad/kernel';
+import type { QcGateResult } from '@dqcad/shared-types';
+
+/** The gate name (stable — used in the QcReport, acknowledgment lookup, UI). */
+export const TOOL_ACCESS_GATE_NAME = 'toolAccess';
+
+/** Largest depth of material left, mm: half of the 0.05 mm cement gap. A QC gate
+ * tolerance set on engineering judgement (ADR-028), not a clinical design value.
+ * Not overridable. */
+export const TOOL_ACCESS_GATE_THRESHOLD_MM = 0.025;
+
+export interface ToolAccessGateInput {
+  /** The crown's inner (intaglio) surface. */
+  readonly innerSurfaceMesh: IndexedMesh;
+  /** The confirmed margin's dense on-surface polyline (`resampledPoints`). */
+  readonly marginResampledPoints: readonly Vec3[];
+  readonly insertionAxis: Vec3;
+  /** Nothing within this distance of the margin is measured, mm. Default 0. */
+  readonly marginExclusionMm?: number;
+  /** Effective tool radius in the finished crown, mm. */
+  readonly radiusMm: number;
+  readonly approach: ToolApproach;
+  /** The compensation was cut off at the margin zone (`InnerSurfaceToolRelief`). */
+  readonly marginReliefClipped: boolean;
+}
+
+/**
+ * The toolAccess QC gate. `value` is the measured depth plus the error bound,
+ * null if nothing could be measured. Pure and deterministic; Node- and
+ * worker-callable.
+ *
+ * @throws {RangeError} for an invalid radius, exclusion, axis or margin loop.
+ */
+export function toolAccessGate(input: ToolAccessGateInput): QcGateResult {
+  const { radiusMm, approach, marginReliefClipped, marginExclusionMm = 0 } = input;
+  const m = measureToolAccess(input.innerSurfaceMesh, {
+    radiusMm,
+    approach,
+    insertionAxis: input.insertionAxis,
+    marginLoop: input.marginResampledPoints,
+    marginExclusionMm,
+  });
+  const measured = m.sampleCount > 0;
+  // Without a position the miss reads r or more, also for a tiny r.
+  const positionEverywhere = m.maxMissMm < radiusMm;
+  const depthMm = m.maxMissMm + m.errorBoundMm;
+  const withinThreshold = positionEverywhere && depthMm <= TOOL_ACCESS_GATE_THRESHOLD_MM;
+
+  const um = (mm: number, digits = 1): string => `${(mm * 1000).toFixed(digits)} µm`;
+  const reasons: string[] = [];
+  if (!measured) {
+    reasons.push('MEASUREMENT FAILED — no part of the intaglio lies outside the excluded zone');
+  } else if (!withinThreshold) {
+    const place = m.worstPointMm ? ` at (${m.worstPointMm.map((c) => c.toFixed(2)).join(', ')})` : '';
+    reasons.push(
+      `the tool leaves up to ${um(depthMm)} of material${place}, more than ${um(TOOL_ACCESS_GATE_THRESHOLD_MM)}` +
+        (positionEverywhere ? '' : ' (the preparation is narrower than the tool there)'),
+    );
+  }
+  if (m.shankBlocked) reasons.push('a ledge blocks the shank of an axis-parallel tool');
+  if (marginReliefClipped) reasons.push('the relief for the tool was clipped at the margin zone');
+  const passed = reasons.length === 0;
+
+  const scope =
+    `ball radius ${radiusMm.toFixed(3)} mm, error bound ${um(m.errorBoundMm)} included; not checked: the skirt and ` +
+    `the zone within ${um(marginExclusionMm, 0)} of the margin` +
+    (approach === 'tilting' ? '; shank clearance is left to the CAM' : '');
+  const message = passed
+    ? `the tool leaves at most ${um(depthMm)} of material <= ${um(TOOL_ACCESS_GATE_THRESHOLD_MM)} (${scope})`
+    : `${reasons.join('; ')} — round the preparation's edge, choose a smaller tool, or acknowledge (${scope})`;
+  return {
+    gate: TOOL_ACCESS_GATE_NAME,
+    passed,
+    acknowledged: false,
+    value: measured ? depthMm : null,
+    threshold: TOOL_ACCESS_GATE_THRESHOLD_MM,
+    unit: 'mm',
+    message,
+  };
+}

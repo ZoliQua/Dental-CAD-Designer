@@ -62,6 +62,7 @@ const en = {
   'gate.seamDihedral': 'Seam dihedral angle',
   'gate.cuspCoverageThickness': 'Cusp coverage thickness',
   'gate.ponticRelief': 'Pontic relief',
+  'gate.toolAccess': 'Milling tool access',
 
   ackHeading: 'Acknowledged warnings',
   ackNotice:
@@ -168,6 +169,7 @@ const hu: Record<TraceabilityStringKey, string> = {
   'gate.seamDihedral': 'Varrat kétszög',
   'gate.cuspCoverageThickness': 'Csücsökfedés vastagsága',
   'gate.ponticRelief': 'Hídtag-tehermentesítés',
+  'gate.toolAccess': 'Marófej hozzáférése',
 
   ackHeading: 'Tudomásul vett figyelmeztetések',
   ackNotice:
@@ -266,6 +268,7 @@ const de: Record<TraceabilityStringKey, string> = {
   'gate.seamDihedral': 'Naht-Diederwinkel',
   'gate.cuspCoverageThickness': 'Höckerüberdeckungsstärke',
   'gate.ponticRelief': 'Brückenglied-Entlastung',
+  'gate.toolAccess': 'Zugänglichkeit für das Fräswerkzeug',
 
   ackHeading: 'Zur Kenntnis genommene Warnungen',
   ackNotice:
@@ -363,6 +366,7 @@ const es: Record<TraceabilityStringKey, string> = {
   'gate.seamDihedral': 'Ángulo diedro de la costura',
   'gate.cuspCoverageThickness': 'Espesor de recubrimiento cuspídeo',
   'gate.ponticRelief': 'Alivio del póntico',
+  'gate.toolAccess': 'Acceso de la fresa',
 
   ackHeading: 'Advertencias reconocidas',
   ackNotice:

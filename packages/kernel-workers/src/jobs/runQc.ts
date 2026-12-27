@@ -16,6 +16,7 @@ import {
   runCrownQc,
   type ContactResidualInput,
   type ConnectorCrossSection,
+  type RunCrownQcInput,
 } from '@dqcad/cad-pipeline';
 import type { QcReport } from '@dqcad/shared-types';
 import { JobCancelledError, type JobContext } from './context.ts';
@@ -49,6 +50,9 @@ export interface RunQcPayload {
    * `contact.ts`'s `outerShiftBoundMm`). Omitted/0 when the outer was not
    * healed ⇒ byte-identical to the pre-heal report. */
   healErrorBoundMm?: number;
+  /** The milling tool the intaglio was built for — adds the toolAccess gate
+   * (ADR-028). Omitted ⇒ the report is byte-identical to before. */
+  toolAccess?: RunCrownQcInput['toolAccess'];
   // optional overrides
   marginExclusionMm?: number;
   marginFitThresholdMm?: number;
@@ -95,6 +99,7 @@ export const runQcJob = async (payload: RunQcPayload, ctx: JobContext): Promise<
       contacts: payload.contacts,
       contactClampWarning: payload.contactClampWarning,
       healErrorBoundMm: payload.healErrorBoundMm,
+      toolAccess: payload.toolAccess,
       marginExclusionMm: payload.marginExclusionMm,
       marginFitThresholdMm: payload.marginFitThresholdMm,
       seatingInterferenceVolumeToleranceMm3: payload.seatingInterferenceVolumeToleranceMm3,

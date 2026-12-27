@@ -51,6 +51,7 @@ describe('traceability locale tables', () => {
       'seamDihedral',
       'cuspCoverageThickness',
       'ponticRelief',
+      'toolAccess',
     ];
     for (const locale of TRACEABILITY_LOCALES) {
       const table = TRACEABILITY_STRINGS[locale] as Record<string, string>;
