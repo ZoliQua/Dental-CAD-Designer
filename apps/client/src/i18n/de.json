@@ -478,7 +478,8 @@
       "PrepDieRegionError": "Der Stumpf kann hier nicht ausgeschnitten werden: Prüfen Sie, ob die Präparationsgrenze auf diesem Scan liegt und der Scan nahe der Präparation kein Loch hat.",
       "PrepDieInvalidError": "Der geschlossene Stumpf hat die Prüfung nicht bestanden und wurde abgelehnt. Den Scan nahe der Präparation reparieren und erneut versuchen.",
       "PrepDieCoverageError": "Das Zertifikat des Stumpfs deckt diese Innenfläche nicht ab: einen feineren Voxelabstand verwenden.",
-      "CrownDieReplayMismatchError": "Der gespeicherte Stumpf ließ sich aus Scan, Präparationsgrenze und Achse nicht reproduzieren. Den Stumpf erneut vorbereiten."
+      "CrownDieReplayMismatchError": "Der gespeicherte Stumpf ließ sich aus Scan, Präparationsgrenze und Achse nicht reproduzieren. Den Stumpf erneut vorbereiten.",
+      "IntaglioBindingError": "Die Passfläche wurde von Hand verändert, daher kann die QC sie nicht prüfen. Zur Prüfung die Schale neu konstruieren."
     },
     "prepDieTitle": "1 · Vorbereiteter Stumpf",
     "prepDieNote": "Schneidet den geschlossenen Präparationsstumpf um die Präparationsgrenze aus dem Zielscan. Alle weiteren Schritte arbeiten auf ihm, nie auf dem ganzen Scan.",

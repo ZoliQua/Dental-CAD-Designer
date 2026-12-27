@@ -15,7 +15,7 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import type { FdiTooth, Vec3 } from '@dqcad/shared-types';
-import { buildInnerSurface, analyzeMesh, KERNEL_VERSION, type IndexedMesh } from '@dqcad/kernel';
+import { buildInnerSurface, analyzeMesh, IntaglioBindingError, KERNEL_VERSION, type IndexedMesh } from '@dqcad/kernel';
 import type { PipelineContext, PipelineMaterialProfile, PipelineMeshHandle } from '../pipeline/context.ts';
 import { runShellStage } from '../stages/shell.ts';
 import { runMorphingStage } from '../stages/morphing.ts';
@@ -211,5 +211,18 @@ describe('runCrownQc — determinism (hash-stable, no timestamp)', () => {
     expect(JSON.stringify(b)).toBe(JSON.stringify(a));
     // The report carries no timestamp (it is version/journal-addressed).
     expect(Object.keys(a)).not.toContain('timestamp');
+  }, 180000);
+});
+
+describe('runCrownQc — the intaglio must be the crown\'s own (Phase 15 Task 1)', () => {
+  it('throws IntaglioBindingError before any gate for an intaglio 0.01 mm off the crown', async () => {
+    const input = await buildQcInput(outerDome(1.0));
+    const inner = input.innerSurfaceMesh;
+    const moved = { positions: inner.positions.map((c, i) => (i % 3 === 2 ? c + 0.01 : c)), indices: inner.indices };
+    const progress: number[] = [];
+    const run = runCrownQc({ ...input, innerSurfaceMesh: moved }, (f) => progress.push(f));
+    await expect(run).rejects.toBeInstanceOf(IntaglioBindingError);
+    await expect(run).rejects.toMatchObject({ binding: { bound: false } });
+    expect(progress).toEqual([0]);
   }, 180000);
 });

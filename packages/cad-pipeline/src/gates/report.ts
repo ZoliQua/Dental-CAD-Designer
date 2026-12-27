@@ -41,7 +41,7 @@
 //
 // DOM/Three-free (invariant 6) — callable identically from the client worker
 // (`kernel-workers` runQc job) and the Node server's export re-validation.
-import { analyzeMesh, type IndexedMesh, type Vec3 } from '@dqcad/kernel';
+import { analyzeMesh, IntaglioBindingError, measureIntaglioBinding, type IndexedMesh, type Vec3 } from '@dqcad/kernel';
 import type { QcReport } from '@dqcad/shared-types';
 import { runQcGates, type QcGate } from './runner.ts';
 import { watertightGate, manifoldGate } from './watertight.ts';
@@ -55,7 +55,8 @@ import { contactGate, type ContactResidualInput } from './contact.ts';
 export interface RunCrownQcInput {
   /** The finished watertight crown solid (T7 shell / T8 sculpt output). */
   readonly crownSolid: IndexedMesh;
-  /** The crown INNER (intaglio) surface — for margin-fit + min-wall. */
+  /** The crown INNER (intaglio) surface — for margin-fit + min-wall. Must be
+   * the one inside `crownSolid` (see `runCrownQc`'s `@throws`). */
   readonly innerSurfaceMesh: IndexedMesh;
   /** The crown OUTER surface (shell's trimmed outer) — for min-wall. */
   readonly outerSurfaceMesh: IndexedMesh;
@@ -115,9 +116,15 @@ interface CrownQcContext {
  *
  * @param onProgress optional [0..1] progress callback — emitted at the two WASM
  * measurement phases and once per gate (for the worker job's progress UI).
+ *
+ * @throws {IntaglioBindingError} before any gate runs, if `innerSurfaceMesh` is
+ * not the intaglio inside `crownSolid`: the gates that measure it would then
+ * describe another crown.
  */
 export async function runCrownQc(input: RunCrownQcInput, onProgress?: (fraction: number) => void): Promise<QcReport> {
   onProgress?.(0);
+  const binding = measureIntaglioBinding(input.crownSolid, input.innerSurfaceMesh);
+  if (!binding.bound) throw new IntaglioBindingError(binding);
   const stats = analyzeMesh(input.crownSolid);
   onProgress?.(0.1);
   // Async measurements (WASM) taken once, up front.

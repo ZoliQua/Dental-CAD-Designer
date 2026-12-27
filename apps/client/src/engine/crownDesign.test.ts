@@ -7,13 +7,14 @@
 // (the real 5-stage pipeline is proven in ui/CrownDesignPanel.dom.test.tsx's
 // browser lane). Mirrors state/axisStore.test.ts's node-lane + the browser
 // lane split.
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { WorkerPool } from '@dqcad/kernel-workers';
 import { EMAX_LITHIUM_DISILICATE_PROFILE, STANDARD_ZIRCONIA_PROFILE } from '@dqcad/clinical-profiles';
 import type { MeshStats } from './repair';
 import { caseStore } from './caseStore';
 import { createRestoration } from './restorations';
 import { crownDesignEngine, CrownNoSessionError, CrownStageOrderError, type RunnablePool } from './crownDesign';
-import { builtinLibraryTooth, boxMesh, marginCircleVecs } from './crownGeometry';
+import { boxMesh, buildFrustum, builtinLibraryTooth, marginCircleVecs } from './crownGeometry';
 import { canRunStage } from './crownWorkflow';
 import { useCrownStore } from '../state/crownStore';
 import { useServerStatusStore } from '../state/serverStatusStore';
@@ -1354,4 +1355,71 @@ describe('crownDesign controller — material profile wiring (Feature #3)', () =
     // crown authority), independent of the profile.
     expect(ctx.minWallThicknessMm).toBe(currentRestoration().params.minWallThicknessMm);
   });
+});
+
+describe('crownDesign controller — QC is tied to the crown\'s own intaglio (Phase 15 Task 1)', () => {
+  // The REAL jobs on a frustum crown: the check is geometry, a fake pool has none.
+  const pool = new WorkerPool();
+  afterAll(async () => {
+    await pool.destroy();
+  });
+
+  /** A real crown up to the shell, on a closed frustum preparation. */
+  async function buildRealShell(): Promise<string> {
+    caseStore.resetForTests();
+    crownDesignEngine.resetForTests();
+    crownDesignEngine.__setPoolForTests(pool as unknown as RunnablePool);
+    const die = buildFrustum(1.2, 0.8, 0.5, 2.0, 96, true, true);
+    caseStore.registerImportedMesh({ contentHash: 'real-die', name: 'die.stl', format: 'stl', ...die, stats: STATS, report: REPORT, operations: [] });
+    const node = caseStore.addSceneNode('real-die', 'prepDie');
+    const restoration = createRestoration({ type: 'crown', teeth: [11], targetNodeId: node.id });
+    caseStore.updateRestoration(
+      { ...restoration, marginLines: { 11: { anchors: [], closed: true, resampledPoints: marginCircleVecs(0, 0, 1.2, 0.5, 96) } } },
+      { id: 'm', name: 'margin-edit', params: {}, inputHashes: [], outputHashes: [], kernelVersion: 'test', timestamp: new Date(0).toISOString() },
+    );
+    crownDesignEngine.start(restoration.id);
+    await crownDesignEngine.runPrepDie();
+    await crownDesignEngine.runInnerSurface({ pitchMm: 0.1 });
+    await crownDesignEngine.placeAnatomyAuto();
+    await crownDesignEngine.runMorph();
+    await crownDesignEngine.constructShell();
+    return restoration.id;
+  }
+
+  const qcOf = (id: string) => caseStore.getDocument().restorations.find((r) => r.id === id)!.qc;
+  /** The middle of the intaglio's occlusal cap: the die's top + the cement gap. */
+  const FIT_SURFACE_STROKE = { center: [0, 0, 2.05], radiusMm: 0.5, strength: 0.05, brush: 'add' } as const;
+
+  /** A stroke on the crown's highest point, which is on the outer surface. */
+  function outerStroke(id: string) {
+    const { positions } = crownDesignEngine.finalMeshForExport(id)!;
+    let top = 0;
+    for (let i = 0; i < positions.length; i += 3) if (positions[i + 2]! > positions[top + 2]!) top = i;
+    return { center: [positions[top]!, positions[top + 1]!, positions[top + 2]!] as [number, number, number], radiusMm: 0.5, strength: 0.05, brush: 'add' as const };
+  }
+
+  it('QC runs after a stroke on the outer surface with the fit surface locked', async () => {
+    const id = await buildRealShell();
+    await crownDesignEngine.applySculptStroke(outerStroke(id));
+    expect(useCrownStore.getState().sculpt!.movedVertexCount).toBeGreaterThan(0);
+    await crownDesignEngine.runQc();
+    expect(qcOf(id)!.gates).toHaveLength(8);
+  }, 120_000);
+
+  it('QC refuses after an unlocked fit-surface stroke; rebuilding the shell clears it', async () => {
+    const id = await buildRealShell();
+    crownDesignEngine.setOuterLock(false);
+    await crownDesignEngine.applySculptStroke(FIT_SURFACE_STROKE);
+    expect(useCrownStore.getState().sculpt!.movedVertexCount).toBeGreaterThan(0);
+
+    // The error crosses the worker boundary by name, not by class.
+    await expect(crownDesignEngine.runQc()).rejects.toMatchObject({ name: 'IntaglioBindingError' });
+    expect(useCrownStore.getState()).toMatchObject({ errorStage: 'qc', busyStage: null });
+    expect(useCrownStore.getState().error).toMatch(/^IntaglioBindingError: /);
+    expect(qcOf(id)).toBeNull();
+
+    await crownDesignEngine.constructShell();
+    await crownDesignEngine.runQc();
+    expect(qcOf(id)!.gates).toHaveLength(8);
+  }, 120_000);
 });

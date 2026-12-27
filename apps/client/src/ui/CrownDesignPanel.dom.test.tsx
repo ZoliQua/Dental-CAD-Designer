@@ -8,7 +8,7 @@
 // Task 9 finding), asserting the store + journal update at each stage and
 // that the final QcReport renders. Same no-mock philosophy + fixture-per-file
 // convention as ui/AxisPanel.dom.test.tsx.
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import '../i18n';
@@ -212,6 +212,17 @@ describe('CrownDesignPanel — browser-lane critical path (real WorkerPool, synt
     // No journal op for a live preview (the initial morph is the only crown-morph op so far).
     expect(historyNames().filter((n) => n === 'crown-morph').length).toBe(1);
   }, 180_000);
+
+  it('a QC refusal for a hand-changed fit surface is explained in the user\'s language', async () => {
+    const user = userEvent.setup();
+    const id = setupCrownCase();
+    render(<CrownDesignPanel />);
+    await user.selectOptions(screen.getByTestId('crown-restoration-select'), id);
+    await user.click(screen.getByTestId('crown-start-button'));
+    // What the engine publishes when runQc rejects (engine/crownDesign.test.ts).
+    act(() => useCrownStore.setState({ error: 'IntaglioBindingError: off the crown', errorStage: 'qc' }));
+    expect(screen.getByTestId('crown-error-hint').textContent).toContain('The fit surface was changed by hand');
+  });
 
   it('a die the scan cannot give is refused on the die step, with the cause explained in the user\'s language', async () => {
     const user = userEvent.setup();

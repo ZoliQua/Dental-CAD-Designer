@@ -885,6 +885,13 @@ export {
 } from './shell/healOuterAnatomy.ts';
 
 export {
+  INTAGLIO_BINDING_TOLERANCE_MM,
+  IntaglioBindingError,
+  measureIntaglioBinding,
+  type IntaglioBinding,
+} from './shell/intaglioBinding.ts';
+
+export {
   solveDense,
   solveDenseSingle,
   distanceVec3,

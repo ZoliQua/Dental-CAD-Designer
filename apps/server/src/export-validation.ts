@@ -84,6 +84,7 @@ export type ExportRejectionCode =
   | 'export-outer-envelope-mismatch'
   | 'export-die-not-traceable'
   | 'export-die-mismatch'
+  | 'export-intaglio-mismatch'
   | 'export-gates-failing'
   | 'export-not-found'
   | 'export-storage-integrity'

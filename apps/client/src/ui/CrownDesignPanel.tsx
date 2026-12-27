@@ -68,6 +68,7 @@ const ERROR_HINT_NAMES = new Set([
   'PrepDieInvalidError',
   'PrepDieCoverageError',
   'CrownDieReplayMismatchError',
+  'IntaglioBindingError',
 ]);
 
 /** The error name the engine prefixes to its message (`Name: message`). */

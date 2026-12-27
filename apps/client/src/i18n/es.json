@@ -478,7 +478,8 @@
       "PrepDieRegionError": "No se puede recortar el muñón aquí: compruebe que el margen está sobre este escaneo y que el escaneo no tiene agujeros cerca de la preparación.",
       "PrepDieInvalidError": "El muñón cerrado no superó la validación y fue rechazado. Repare el escaneo cerca de la preparación e inténtelo de nuevo.",
       "PrepDieCoverageError": "El certificado del muñón no cubre esta superficie interna: use un paso de vóxel más fino.",
-      "CrownDieReplayMismatchError": "El muñón guardado no se pudo reproducir a partir del escaneo, el margen y el eje. Prepare el muñón de nuevo."
+      "CrownDieReplayMismatchError": "El muñón guardado no se pudo reproducir a partir del escaneo, el margen y el eje. Prepare el muñón de nuevo.",
+      "IntaglioBindingError": "La superficie de ajuste se modificó a mano, por lo que el control de calidad no puede comprobarla. Reconstruya la carcasa para comprobarla."
     },
     "prepDieTitle": "1 · Muñón preparado",
     "prepDieNote": "Recorta el muñón cerrado del escaneo objetivo alrededor del margen. Todos los pasos siguientes diseñan sobre él, nunca sobre el escaneo completo.",

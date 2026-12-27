@@ -26,7 +26,7 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { PrismaClient } from '@prisma/client';
-import { KERNEL_VERSION } from '@dqcad/kernel';
+import { KERNEL_VERSION, type IndexedMesh } from '@dqcad/kernel';
 import { runCrownQc, type RunCrownQcInput } from '@dqcad/cad-pipeline';
 import type { QcReport } from '@dqcad/shared-types';
 import { STANDARD_ZIRCONIA_PROFILE } from '@dqcad/clinical-profiles';
@@ -323,6 +323,60 @@ describe('POST /api/restorations/:id/export — crown fixture (pass loop + falsi
 
     // Nothing released.
     expect(await prisma.export.findFirst({ where: { bytesSha256: harness.request.bytesSha256 } })).toBeNull();
+  }, 120_000);
+
+  // Phase 15 Task 1 — the riding intaglio must be the delivered crown's own.
+  async function expectIntaglioRefused(harness: ExportHarness): Promise<Record<string, unknown>> {
+    const res = await post(harness);
+    expect(res.statusCode).toBe(409);
+    const body = res.json() as { error: string; details: Record<string, unknown> };
+    expect(body.error).toBe('export-intaglio-mismatch');
+    const diagnostic = await prisma.exportDiagnostic.findUniqueOrThrow({ where: { id: body.details['diagnosticId'] as string } });
+    expect(diagnostic.reason).toBe('intaglio-mismatch');
+    expect(diagnostic.bytesSha256).toBe(harness.request.bytesSha256);
+    expect(JSON.parse(diagnostic.bundleJson)).toMatchObject({ reason: 'intaglio-mismatch', ridingIntaglioHash: body.details['ridingIntaglioHash'] });
+    expect(await prisma.export.findFirst({ where: { caseId: harness.caseId } })).toBeNull();
+    return body.details;
+  }
+
+  const contextMesh = (mesh: IndexedMesh) => ({ positions: Array.from(mesh.positions), indices: Array.from(mesh.indices) });
+
+  it('a riding intaglio moved by 0.01 mm, its hash recorded in the case → 409 export-intaglio-mismatch + persisted bundle', async () => {
+    const inner = standinInput.innerSurfaceMesh;
+    const moved = { positions: inner.positions.map((c, i) => (i % 3 === 2 ? c + 0.01 : c)), indices: inner.indices };
+    const details = await expectIntaglioRefused(
+      await standinHarness({ qcContext: { ...standinContext, innerSurfaceMesh: contextMesh(moved) } }),
+    );
+    expect(details['ridingIntaglioHash']).toBe(details['journaledIntaglioHash']);
+    // Side walls slide along themselves; the flat occlusal cap is 0.01 off.
+    expect(details['innerToCrownMm']).toBeCloseTo(0.01, 3);
+  }, 120_000);
+
+  it('a riding intaglio with its occlusal cap missing (every vertex still on the crown) is not stages.innerSurface → 409 export-intaglio-mismatch', async () => {
+    const inner = standinInput.innerSurfaceMesh;
+    const z = (v: number): number => inner.positions[v * 3 + 2]!;
+    const kept: number[] = [];
+    for (let t = 0; t < inner.indices.length; t += 3) {
+      const tri = Array.from(inner.indices.subarray(t, t + 3));
+      if (tri.some((v) => z(v) < 1.9)) kept.push(...tri);
+    }
+    expect(kept.length).toBeLessThan(inner.indices.length);
+    const details = await expectIntaglioRefused(
+      await standinHarness({
+        qcContext: { ...standinContext, innerSurfaceMesh: contextMesh({ positions: inner.positions, indices: Uint32Array.from(kept) }) },
+        innerSurfaceStageHash: hashMesh(inner),
+      }),
+    );
+    expect(details['journaledIntaglioHash']).toBe(hashMesh(inner));
+    expect(details['ridingIntaglioHash']).not.toBe(details['journaledIntaglioHash']);
+  }, 120_000);
+
+  it('a riding intaglio with an out-of-range triangle index → 400 qc-invalid-input, never 500', async () => {
+    const inner = contextMesh(standinInput.innerSurfaceMesh);
+    inner.indices[0] = inner.positions.length;
+    const res = await post(await standinHarness({ qcContext: { ...standinContext, innerSurfaceMesh: inner } }));
+    expect(res.statusCode).toBe(400);
+    expect(res.json()).toMatchObject({ error: 'qc-invalid-input', details: { errorName: 'MeshIndexOutOfBoundsError' } });
   }, 120_000);
 
   it('(b) TRUNCATED bytes with consistent bookkeeping → parse rejection (TruncatedFileError), nothing released', async () => {

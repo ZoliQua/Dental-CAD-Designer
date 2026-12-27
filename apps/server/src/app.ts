@@ -6,7 +6,7 @@ import { PrismaClient } from '@prisma/client';
 import type { Case } from '@prisma/client';
 import Fastify from 'fastify';
 import type { FastifyInstance, onRouteHookHandler } from 'fastify';
-import { KERNEL_VERSION } from '@dqcad/kernel';
+import { IntaglioBindingError, KERNEL_VERSION } from '@dqcad/kernel';
 import type { CaseDocument, GeometryProvenance, QcReport, RestorationType } from '@dqcad/shared-types';
 import {
   runBridgeQc,
@@ -881,6 +881,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       } catch (error) {
         if (
           error instanceof BridgeQcInputError ||
+          error instanceof IntaglioBindingError ||
           error instanceof MarginFitInputError ||
           error instanceof MinWallThicknessInputError ||
           error instanceof NonCavityRestorationTypeError ||

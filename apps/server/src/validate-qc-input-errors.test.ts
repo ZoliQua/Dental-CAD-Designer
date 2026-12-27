@@ -80,6 +80,17 @@ describe('POST /api/restorations/:id/validate-qc — input-shaped errors map to 
     expect(String(json.message)).toContain('marginFitGate');
   }, 120_000);
 
+  it("crown branch: an intaglio that is not the crown's own → 400 with the IntaglioBindingError message", async () => {
+    const inner = crownBody.innerSurfaceMesh as { positions: number[]; indices: number[] };
+    const moved = { ...inner, positions: inner.positions.map((c, i) => (i % 3 === 2 ? c + 0.01 : c)) };
+    const { statusCode, json } = await post({ ...crownBody, innerSurfaceMesh: moved });
+
+    expect(statusCode).toBe(400);
+    expect(json.error).toBe('qc-invalid-input');
+    expect(json.errorName).toBe('IntaglioBindingError');
+    expect(String(json.message)).toContain('10.000 µm');
+  }, 120_000);
+
   it('inlay branch: cavityOutlineResampledPoints: [] (schema-valid) → 400 with the MarginFitInputError message', async () => {
     const { statusCode, json } = await post({ ...inlayBody, cavityOutlineResampledPoints: [] });
 

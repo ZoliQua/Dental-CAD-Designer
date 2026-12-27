@@ -141,6 +141,17 @@ export interface ExportHarnessOptions {
   /** Crown only: store the target scan's bytes (default true). `false`
    * leaves the case naming a scan the server does not hold. */
   persistCrownScan?: boolean;
+  /** Crown only: the intaglio hash the saved case records
+   * (`stages.innerSurface`). Default: the riding intaglio's own hash, so a
+   * tampered riding intaglio has CONSISTENT bookkeeping and only its geometry
+   * can give it away. */
+  innerSurfaceStageHash?: string;
+}
+
+/** The content hash of a qcContext mesh (plain number arrays). */
+function contextMeshHash(mesh: unknown): string {
+  const { positions, indices } = mesh as { positions: number[]; indices: number[] };
+  return hashMesh({ positions: Float64Array.from(positions), indices: Uint32Array.from(indices) });
 }
 
 /** The traced crown case's scan node / mesh identities (`traceCrownDie`). */
@@ -370,7 +381,11 @@ export async function buildExportHarness(options: ExportHarnessOptions): Promise
           finalMesh: finalMeshHash,
         }
       : tracedCrown
-        ? { prepDie: crownDieHash!, finalMesh: finalMeshHash }
+        ? {
+            prepDie: crownDieHash!,
+            innerSurface: options.innerSurfaceStageHash ?? contextMeshHash(qcContext['innerSurfaceMesh']),
+            finalMesh: finalMeshHash,
+          }
         : { finalMesh: finalMeshHash },
     qc: clientReport,
   };

@@ -96,6 +96,12 @@
 //     differs from stages.prepDie or the riding
 //     dieSolid → 409 export-die-mismatch
 //     (+ PERSISTED ExportDiagnostic bundle)
+// 10.7 crown only (Phase 15 Task 1, ADR-028): the riding
+//     intaglio is the delivered crown's own: it hashes to
+//     stages.innerSurface (so no part is missing) and
+//     every vertex lies on the re-imported solid
+//     → 409 export-intaglio-mismatch
+//     (+ PERSISTED ExportDiagnostic bundle)
 // 11. QC recompute on the re-imported solid;
 //     typed pipeline input errors                 → 400 qc-invalid-input
 // 12. exact diff vs request.qcReport              → 409 export-qc-mismatch
@@ -163,12 +169,13 @@
 // tamper-on-disk is a 500, corrupt bytes are never served.
 import { PrismaClient } from '@prisma/client';
 import type { FastifyInstance } from 'fastify';
-import { KERNEL_VERSION } from '@dqcad/kernel';
+import { INTAGLIO_BINDING_TOLERANCE_MM, KERNEL_VERSION, measureIntaglioBinding } from '@dqcad/kernel';
 import type {
   CaseDocument,
   GeometryProvenance,
   QcReport,
   QcTraceabilityDocument,
+  Restoration,
   RestorationExportRequest,
 } from '@dqcad/shared-types';
 import {
@@ -193,6 +200,7 @@ import {
   verifyExportJournal,
   verifyStlHeaderBytes,
   ExportRejectionError,
+  type ExportRejectionCode,
   type ReimportResult,
 } from './export-validation.js';
 import { readFinalMesh } from './final-mesh-storage.js';
@@ -474,6 +482,56 @@ async function runExportQc(
   return runCrownQc(input);
 }
 
+/**
+ * Step 10.7: refuses a riding intaglio that is not the delivered crown's own.
+ * The hash check catches a missing part, which the binding cannot see (kernel
+ * shell/intaglioBinding.ts); the binding catches a case whose recorded
+ * intaglio is not the one inside the crown.
+ *
+ * @throws {ExportRejectionError} 409 `export-intaglio-mismatch`, or 400
+ * `qc-invalid-input` for an intaglio that is not a valid mesh.
+ */
+function verifyCrownExportIntaglio(restoration: Restoration, ridingInner: MeshDataInput, crown: IndexedMesh): void {
+  let inner: IndexedMesh;
+  try {
+    inner = toIndexedMesh(ridingInner);
+  } catch (error) {
+    if (error instanceof MeshIndexOutOfBoundsError) {
+      throw new ExportRejectionError('qc-invalid-input', 400, error.message, { errorName: error.name });
+    }
+    throw error;
+  }
+  const journaledIntaglioHash = restoration.stages.innerSurface ?? null;
+  const ridingIntaglioHash = hashMesh(inner);
+  const hashes = { journaledIntaglioHash, ridingIntaglioHash };
+  if (ridingIntaglioHash !== journaledIntaglioHash) {
+    throw new ExportRejectionError(
+      'export-intaglio-mismatch',
+      409,
+      `the riding qcContext.innerSurfaceMesh (${ridingIntaglioHash}) is not the intaglio the saved case records ` +
+        `(stages.innerSurface = ${journaledIntaglioHash ?? 'none'}); nothing was released (invariant 6)`,
+      hashes,
+    );
+  }
+  const binding = measureIntaglioBinding(crown, inner);
+  if (!binding.bound) {
+    throw new ExportRejectionError(
+      'export-intaglio-mismatch',
+      409,
+      `the intaglio lies up to ${(binding.innerToCrownMm * 1000).toFixed(3)} µm off the delivered crown (tolerance ` +
+        `${INTAGLIO_BINDING_TOLERANCE_MM * 1000} µm), so the fit and wall gates would not describe this crown — ` +
+        'rebuild the shell and re-run QC; nothing was released (invariant 6)',
+      { ...hashes, innerToCrownMm: binding.innerToCrownMm },
+    );
+  }
+}
+
+/** The persisted `ExportDiagnostic.reason` of each crown-input mismatch. */
+const CROWN_INPUT_MISMATCH_REASON: Partial<Record<ExportRejectionCode, string>> = {
+  'export-die-mismatch': 'die-mismatch',
+  'export-intaglio-mismatch': 'intaglio-mismatch',
+};
+
 /** Deterministic download filename from ledger-row fields only (no
  * timestamps): `<type>-<teeth>-<hash12>.<format>`. */
 function downloadFilename(row: {
@@ -726,6 +784,10 @@ export function registerExportRoutes(app: FastifyInstance, deps: ExportRouteDeps
         // Re-derive the prepared die from the SAVED scan, margin and axis and
         // refuse a die that differs (export-die.ts) — the server never
         // trusts a client die. A mismatch persists a diagnostic bundle.
+        //
+        // 10.7 (crown — Phase 15 Task 1): the wall and margin-fit gates measure
+        // the riding intaglio, so it must be the delivered crown's own. Same
+        // refusal, same persisted bundle.
         if (exportRequest.restorationType === 'crown') {
           try {
             await verifyCrownExportDie(
@@ -734,16 +796,22 @@ export function registerExportRoutes(app: FastifyInstance, deps: ExportRouteDeps
               toIndexedMesh((qcContext as CrownExportQcContext).dieSolid),
               meshDataDir,
             );
+            verifyCrownExportIntaglio(
+              restoration,
+              (qcContext as CrownExportQcContext).innerSurfaceMesh,
+              reimport.mesh,
+            );
           } catch (error) {
-            if (error instanceof ExportRejectionError && error.code === 'export-die-mismatch') {
+            const reason = error instanceof ExportRejectionError ? CROWN_INPUT_MISMATCH_REASON[error.code] : undefined;
+            if (error instanceof ExportRejectionError && reason !== undefined) {
               const diagnostic = await prisma.exportDiagnostic.create({
                 data: {
                   caseId: exportRequest.caseId,
                   restorationId: exportRequest.restorationId,
-                  reason: 'die-mismatch',
+                  reason,
                   bytesSha256: exportRequest.bytesSha256,
                   bundleJson: JSON.stringify({
-                    reason: 'die-mismatch',
+                    reason,
                     caseId: exportRequest.caseId,
                     restorationId: exportRequest.restorationId,
                     kernelVersion: KERNEL_VERSION,

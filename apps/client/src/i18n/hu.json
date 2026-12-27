@@ -478,7 +478,8 @@
       "PrepDieRegionError": "A csonk itt nem vágható ki: ellenőrizze, hogy a perem ezen a szkenen fekszik, és hogy a szkenen nincs lyuk a preparáció közelében.",
       "PrepDieInvalidError": "A zárt csonk nem ment át az ellenőrzésen, ezért elutasítva. Javítsa a szkent a preparáció közelében, majd próbálja újra.",
       "PrepDieCoverageError": "A csonk igazolása nem fedi ezt a belső felületet: használjon finomabb voxelosztást.",
-      "CrownDieReplayMismatchError": "A mentett csonk nem állítható elő újra a szkenből, a peremből és a tengelyből. Készítse elő újra a csonkot."
+      "CrownDieReplayMismatchError": "A mentett csonk nem állítható elő újra a szkenből, a peremből és a tengelyből. Készítse elő újra a csonkot.",
+      "IntaglioBindingError": "Az illeszkedő felületet kézzel módosították, ezért a QC nem tudja ellenőrizni. Az ellenőrzéshez építse újra a héjat."
     },
     "prepDieTitle": "1 · Előkészített csonk",
     "prepDieNote": "A célszkenből a perem körül kivágja a zárt csonkot. Minden további lépés ezen tervez, sosem a teljes szkenen.",
