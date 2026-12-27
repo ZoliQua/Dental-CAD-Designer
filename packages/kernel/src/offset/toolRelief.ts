@@ -19,6 +19,8 @@
 //     as marching cubes of (r - depth).
 //  3. For each vertex q of S: p = its nearest centre, s = |p - q| - r. It is a
 //     residual if s > pitch / 2 (the dead band).
+//     Points between vertices are added where neighbours are served from
+//     different parts of P (`findReliefAxes`).
 //  4. Relief of q = the capsule of radius r from c = q + r(p - q)/|p - q| to p.
 //  5. New field = min(field, distance to the nearest capsule axis - r).
 //
@@ -51,31 +53,37 @@
 // deeper than 2 pitches inside C keep their value: they cannot be an endpoint
 // of a grid edge that crosses the new surface, so the surface is the same.
 //
-// @errorBound `errorBoundMm` = offsetErrorBoundMm + (L - 1) p / 2 + 2 p² / r,
-// where p = pitch, L = `fieldLipschitz`, and `offsetErrorBoundMm` is p/2 plus
-// the Float32 storage and marching-cubes clamp terms. It bounds, relative to
-// the cavity that S encloses (S against the exact field is the intaglio's own,
-// separately reported bound), both one-sided errors of the relief surface:
+// @errorBound `errorBoundMm` = offsetErrorBoundMm + (L - 1) p / 2 + p / 4 +
+// 3 p² / r, where p = pitch, L = `fieldLipschitz`, and `offsetErrorBoundMm` is
+// p/2 plus the Float32 storage and marching-cubes clamp terms. It is relative to
+// the cavity that S encloses; S against the exact field is the intaglio's own,
+// separately reported bound. For centres up to r below the crop plane, "the
+// cavity" means the continued walls described above: the bound says nothing
+// about how well they match the skirt that is built there later.
 //
-//  * Too little (material the ball cannot remove stays): max(p/2, 3p²/2r) +
-//    p²/2r. p/2 is the dead band. 3p²/2r covers S between its vertices: the
-//    distance to P is convex where P is, so on a triangle it is largest at a
-//    vertex q; that vertex's ball leaves at most |δ|²/2r of any other point,
-//    |δ| <= sqrt(3) p. p²/2r is the chord sag of marching cubes on a ball.
-//  * Too much: L p/2 + 2p²/r. L p/2 is the marching-cubes chord bound where two
-//    balls, or a ball and the old wall, meet in a crease. 2p²/r is the
-//    linearisation error of `nearestCentre` beside a convex bulge of material.
+// TOO LITTLE: material the ball cannot remove stays. Bounded by `errorBoundMm`
+// wherever no relief was clipped, whatever the shape of P:
+//  * p/2: the dead band.
+//  * p/4 + 3p²/2r: S between its vertices. Vertex q_i has a ball at distance
+//    r + s_i in direction d_i (s_i = 0 if relieved, else at most the dead band).
+//    For a point x of the triangle and any vector m, some vertex has
+//    (x - q_i)·m >= 0. Then x is outside that ball by at most
+//    s_i + |d_i - m| |x - q_i| + |x - q_i|²/2r. With m = the mean direction the
+//    middle term is `spread * size`; `findReliefAxes` splits the triangle until
+//    it is at most p/4. |x - q_i| <= sqrt(3) p gives the last term.
+//  * p²/2r: chord sag of marching cubes on the relief's balls. The same again
+//    for P's mesh, whose facets can lie that much too close to a bulge. The
+//    remaining p²/2r covers the running minimum's whole-pitch steps (p²/8r).
+//  * (L - 1) p/2: marching cubes between a field value and a ball's distance.
 //
-// The two have opposite signs, so they do not add up. The sum above is at least
-// each of them for p <= r; `applyToolRelief` requires 2p <= r.
-//
-// Two limits of this bound. (1) "Too little" assumes P is locally convex, which
-// holds at the inner corners that cause residuals. Where a vertex and its
-// neighbour are served by separate parts of P, a point between them can be
-// missed by up to a pitch. The `toolAccess` gate measures the finished surface
-// independently and does not rely on this. (2) A cavity that is wider than the
-// tool by less than a pitch can hold centres that no grid sample sees. It is
-// refused, or relieved more than needed, never less.
+// TOO MUCH: the relief is larger than the smallest one. The marching-cubes chord
+// adds at most L p/2, where two balls, or a ball and the old wall, meet in a
+// crease. `nearestCentre` converges to the nearest centre of the part of P that
+// it starts in, so the total is within `errorBoundMm` where one part serves q.
+// There is no such bound where parts of P compete within P's own mesh error, or
+// where P is thinner than a pitch (a cavity barely wider than the tool): the
+// relief can then come from a farther centre, or the cavity be refused. This
+// never leaves more material, and `maxOvercutMm` reports the result as it is.
 import type { Bvh } from '../bvh/types.ts';
 import type { Vec3 } from '../bvh/geometry.ts';
 import type { IndexedMesh } from '../mesh/types.ts';
@@ -123,11 +131,14 @@ export interface ToolReliefResult {
   readonly maxOvercutMm: number;
   /** Volume added to the cavity, mm³ (sampled; for reporting). */
   readonly addedVolumeMm3: number;
-  /** Surface vertices the tool could not reach. */
+  /** Surface points that were relieved: vertices the tool could not reach, and
+   * points added between them at a watershed. */
   readonly residualCount: number;
   /** True if a relief would have reached the protected zone. */
   readonly marginReliefClipped: boolean;
-  /** See this module's `@errorBound`, mm. */
+  /** Upper bound on the material the ball still leaves on the relieved
+   * surface, mm, where no relief was clipped. `maxOvercutMm` is measured, not
+   * estimated. How far it can exceed the ideal: this module's `@errorBound`. */
   readonly errorBoundMm: number;
 }
 
@@ -184,9 +195,12 @@ const SQRT3 = Math.sqrt(3);
 const WRITE_MARGIN_PITCHES = 2;
 /** `nearestCentre` stops once the depth is within this many pitches of r. */
 const CENTRE_TOLERANCE_PITCHES = 1e-3;
-const MAX_CENTRE_ITERATIONS = 32;
+const MAX_CENTRE_ITERATIONS = 64;
+/** Largest first-order gap, in pitches, left between the balls of a wall
+ * triangle's corners. Part of `errorBoundMm`. */
+const WATERSHED_ALLOWANCE_PITCHES = 0.25;
 
-interface Surface {
+export interface Surface {
   readonly mesh: IndexedMesh;
   readonly bvh: Bvh;
 }
@@ -285,7 +299,7 @@ function visitBlocks(
 }
 
 /** The cavity with its walls continued below the crop plane (module doc). */
-interface OpenCavity {
+export interface OpenCavity {
   readonly field: ScalarGrid;
   readonly zCutIndex: number;
   /** Continued slices: grid z indices from `zCutIndex - belowCount`. */
@@ -312,9 +326,11 @@ function samplePosition(field: ScalarGrid, ix: number, iy: number, iz: number): 
   ];
 }
 
-/** S, and how many of its vertices (the first ones) lie on the cavity proper
- * rather than on the continuation. */
-function extractCavitySurface(cavity: OpenCavity): Surface & { readonly ownVertexCount: number } {
+/** S, and how many of its vertices and triangles (the first ones) lie on the
+ * cavity proper rather than on the continuation. */
+export function extractCavitySurface(
+  cavity: OpenCavity,
+): Surface & { readonly ownVertexCount: number; readonly ownTriangleCount: number } {
   const { field, zCutIndex, belowCount } = cavity;
   const [nx, ny, nz] = field.dims;
   const soups: MarchingCubesSoup[] = [];
@@ -344,12 +360,13 @@ function extractCavitySurface(cavity: OpenCavity): Surface & { readonly ownVerte
   for (let i = 0; i < ownTriangleCount * 3; i++) {
     ownVertexCount = Math.max(ownVertexCount, surface.mesh.indices[i]! + 1);
   }
-  return { ...surface, ownVertexCount };
+  return { ...surface, ownVertexCount, ownTriangleCount };
 }
 
 /** P: marching cubes of (r - depth) at 0. Only samples next to the surface get
- * their real value; the others get ±1 by side, which gives the same mesh. */
-function extractReachableCentres(cavity: OpenCavity, wall: Surface, radiusMm: number, lipschitz: number): Surface {
+ * their real value; the others get ±1 by side, which gives the same mesh.
+ * Exported for tests, like the other steps below. */
+export function extractReachableCentres(cavity: OpenCavity, wall: Surface, radiusMm: number, lipschitz: number): Surface {
   const { field, zCutIndex, belowCount } = cavity;
   const { pitchMm } = field;
   const [nx, ny, nz] = field.dims;
@@ -365,9 +382,12 @@ function extractReachableCentres(cavity: OpenCavity, wall: Surface, radiusMm: nu
     visitBlocks([0, 0, zLow], [nx, ny, zHigh], (lo, hi, middle, reachSamples) => {
       const reach = reachSamples * pitchMm;
       const value = cavityValue(cavity, middle[0], middle[1], middle[2]);
+      // The field's value bounds distances only where its Lipschitz constant
+      // holds. The continuation below the crop plane multiplies lateral slopes.
+      const bounded = lo[2] >= zCutIndex;
       let uniform: 1 | -1 | null = null;
-      if (value !== Infinity && value >= lipschitz * reach) uniform = 1; // all outside C
-      else if (-value >= lipschitz * (radiusMm + reach + (1 + SQRT3) * pitchMm)) uniform = -1; // all deep enough
+      if (bounded && value !== Infinity && value >= lipschitz * reach) uniform = 1; // all outside C
+      else if (bounded && -value >= lipschitz * (radiusMm + reach + (1 + SQRT3) * pitchMm)) uniform = -1; // all deep enough
       else {
         const depth = closestPoint(wall.mesh, wall.bvh, samplePosition(field, middle[0], middle[1], middle[2])).distance;
         if (reach === 0) {
@@ -401,8 +421,10 @@ function extractReachableCentres(cavity: OpenCavity, wall: Surface, radiusMm: nu
   return weldSoups(soups);
 }
 
-/** The half-space `x · normal >= offset`. */
+/** The half-space `x · normal >= offset`, tangent to the ball of radius r
+ * around the wall point `contact`. */
 interface HalfSpace {
+  readonly contact: Vec3;
   readonly normal: Vec3;
   readonly offset: number;
 }
@@ -475,47 +497,68 @@ function projectToHalfSpaces(
 
 /** The point nearest to `q` that is at least r from the wall, from a start near
  * it (P's mesh, see module doc). Each step projects q onto the tangent planes of
- * the wall points found so far; the walls that hold the ball are the active
- * ones. Exact for flat and hollow walls, conservative beside a bulge. Iterates
- * stay within r of a point with full clearance, hence inside the cavity. */
-function nearestCentre(q: Vec3, start: Vec3, wall: Surface, radiusMm: number, pitchMm: number): Vec3 {
+ * the wall points that hold the ball. A point too close to the wall adds a
+ * plane there; a point with clearance renews the planes from its own contacts,
+ * which matters beside a bulge of material, where a tangent plane cuts valid
+ * centres off. Ends when renewal no longer moves the point. Iterates stay
+ * within r of a point with full clearance, hence inside the cavity. */
+export function nearestCentre(q: Vec3, start: Vec3, wall: Surface, radiusMm: number, pitchMm: number): Vec3 {
   const tolerance = CENTRE_TOLERANCE_PITCHES * pitchMm;
   const maxStep = 0.9 * radiusMm;
-  const tangentAt = (point: Vec3, wallPoint: Vec3, d: number): HalfSpace => {
+  const tangentAt = (point: Vec3): HalfSpace => {
+    const { point: wallPoint, distance: d } = closestPoint(wall.mesh, wall.bvh, point);
     const normal: Vec3 = [(point[0] - wallPoint[0]) / d, (point[1] - wallPoint[1]) / d, (point[2] - wallPoint[2]) / d];
-    return { normal, offset: dot(wallPoint, normal) + radiusMm };
+    return { contact: wallPoint, normal, offset: dot(wallPoint, normal) + radiusMm };
   };
-  let feasible = start;
-  const first = closestPoint(wall.mesh, wall.bvh, start);
-  let planes = [tangentAt(start, first.point, first.distance)];
+  /** The same contact seen from `centre`: looked up from half way towards its
+   * old place, where it is nearer than the ball's other contacts. */
+  const renew = ({ contact }: HalfSpace, centre: Vec3): HalfSpace =>
+    tangentAt([(centre[0] + contact[0]) / 2, (centre[1] + contact[1]) / 2, (centre[2] + contact[2]) / 2]);
+  let best = start;
+  let clear = start; // the last point with full clearance; steps leave from it
+  let renewedAtClear = false;
+  let planes = [tangentAt(start)];
   for (let i = 0; i < MAX_CENTRE_ITERATIONS; i++) {
     const projected = projectToHalfSpaces(q, planes, tolerance / 2);
     if (projected === null) break;
     let candidate = projected.point;
-    const step = distance(candidate, feasible);
-    const shortened = step > maxStep;
-    if (shortened) {
+    const step = distance(candidate, clear);
+    if (step > maxStep) {
       const t = maxStep / step;
       candidate = [
-        feasible[0] + t * (candidate[0] - feasible[0]),
-        feasible[1] + t * (candidate[1] - feasible[1]),
-        feasible[2] + t * (candidate[2] - feasible[2]),
+        clear[0] + t * (candidate[0] - clear[0]),
+        clear[1] + t * (candidate[1] - clear[1]),
+        clear[2] + t * (candidate[2] - clear[2]),
       ];
     }
-    const hit = closestPoint(wall.mesh, wall.bvh, candidate);
-    if (hit.distance >= radiusMm - tolerance) {
-      feasible = candidate;
-      if (!shortened) break;
+    if (closestPoint(wall.mesh, wall.bvh, candidate).distance >= radiusMm - tolerance) {
+      if (distance(candidate, q) < distance(best, q)) best = candidate;
+      // A clear point can be a step back: a plane found far from the solution
+      // cuts too much off until it is renewed. Only standing still after
+      // a renewal is the end.
+      if (renewedAtClear && distance(candidate, clear) <= tolerance) break;
+      clear = candidate;
+      renewedAtClear = true;
+      planes = projected.active.map((plane) => renew(plane, clear));
     } else {
-      planes = [...projected.active, tangentAt(candidate, hit.point, hit.distance)];
+      planes = [...projected.active, tangentAt(candidate)];
     }
   }
-  return distance(feasible, q) < distance(start, q) ? feasible : start;
+  return best;
 }
 
-/** The capsule axes (c, p) of every residual vertex, flat xyz pairs. */
-function findReliefAxes(
-  wall: Surface & { readonly ownVertexCount: number },
+/** A wall point and the unit direction in which its ball lies. */
+interface ServedPoint {
+  readonly q: Vec3;
+  readonly direction: Vec3;
+}
+
+/** The capsule axes (c, p) of every residual point, flat xyz pairs. The points
+ * are S's vertices and, where the balls of a triangle's corners come from too
+ * different directions to cover what lies between them (a watershed between
+ * parts of P), midpoints down to the size where they do. */
+export function findReliefAxes(
+  wall: Surface & { readonly ownVertexCount: number; readonly ownTriangleCount: number },
   centres: Surface,
   radiusMm: number,
   pitchMm: number,
@@ -523,22 +566,59 @@ function findReliefAxes(
   const deadBand = pitchMm / 2;
   const axes: number[] = [];
   let worst: { point: Vec3; shift: number } | null = null;
-  for (let v = 0; v < wall.ownVertexCount; v++) {
-    const q = vertexAt(wall.mesh, v);
-    const start = closestPoint(centres.mesh, centres.bvh, q);
-    if (start.distance - radiusMm <= deadBand) continue;
-    const p = nearestCentre(q, start.point, wall, radiusMm, pitchMm);
-    const d = distance(p, q);
+
+  const serve = (q: Vec3): ServedPoint => {
+    let p: Vec3 = closestPoint(centres.mesh, centres.bvh, q).point;
+    let d = distance(p, q);
+    if (d - radiusMm > deadBand) {
+      p = nearestCentre(q, p, wall, radiusMm, pitchMm);
+      d = distance(p, q);
+    }
+    const direction: Vec3 = [(p[0] - q[0]) / d, (p[1] - q[1]) / d, (p[2] - q[2]) / d];
     const shift = d - radiusMm;
-    if (shift <= deadBand) continue;
     if (shift > radiusMm) {
       if (worst === null || shift > worst.shift) worst = { point: q, shift };
-      continue;
+    } else if (shift > deadBand) {
+      axes.push(
+        q[0] + radiusMm * direction[0], q[1] + radiusMm * direction[1], q[2] + radiusMm * direction[2],
+        p[0], p[1], p[2],
+      );
     }
-    const t = radiusMm / d;
-    axes.push(q[0] + t * (p[0] - q[0]), q[1] + t * (p[1] - q[1]), q[2] + t * (p[2] - q[2]), p[0], p[1], p[2]);
+    return { q, direction };
+  };
+
+  const coverTriangle = (a: ServedPoint, b: ServedPoint, c: ServedPoint): void => {
+    const mean: Vec3 = [
+      (a.direction[0] + b.direction[0] + c.direction[0]) / 3,
+      (a.direction[1] + b.direction[1] + c.direction[1]) / 3,
+      (a.direction[2] + b.direction[2] + c.direction[2]) / 3,
+    ];
+    const spread = Math.max(distance(a.direction, mean), distance(b.direction, mean), distance(c.direction, mean));
+    const size = Math.max(distance(a.q, b.q), distance(b.q, c.q), distance(c.q, a.q));
+    if (spread * size <= WATERSHED_ALLOWANCE_PITCHES * pitchMm) return;
+    const midpoint = (s: ServedPoint, t: ServedPoint): ServedPoint =>
+      serve([(s.q[0] + t.q[0]) / 2, (s.q[1] + t.q[1]) / 2, (s.q[2] + t.q[2]) / 2]);
+    const ab = midpoint(a, b);
+    const bc = midpoint(b, c);
+    const ca = midpoint(c, a);
+    coverTriangle(a, ab, ca);
+    coverTriangle(ab, b, bc);
+    coverTriangle(ca, bc, c);
+    coverTriangle(ab, bc, ca);
+  };
+
+  const directions = new Float64Array(wall.ownVertexCount * 3);
+  for (let v = 0; v < wall.ownVertexCount; v++) directions.set(serve(vertexAt(wall.mesh, v)).direction, v * 3);
+  const served = (corner: number): ServedPoint => {
+    const v = wall.mesh.indices[corner]!;
+    return { q: vertexAt(wall.mesh, v), direction: [directions[v * 3]!, directions[v * 3 + 1]!, directions[v * 3 + 2]!] };
+  };
+  // A cavity with a refused point is not relieved: no need to look between.
+  for (let t = 0; worst === null && t < wall.ownTriangleCount; t++) {
+    coverTriangle(served(t * 3), served(t * 3 + 1), served(t * 3 + 2));
   }
-  if (worst !== null) throw new ToolReliefTooLargeError(worst.point, worst.shift, radiusMm);
+  const refused = worst as { point: Vec3; shift: number } | null; // assigned in `serve`
+  if (refused !== null) throw new ToolReliefTooLargeError(refused.point, refused.shift, radiusMm);
   return Float64Array.from(axes);
 }
 
@@ -721,7 +801,8 @@ export function applyToolRelief(input: ToolReliefInput): ToolReliefResult {
   const errorBoundMm =
     offsetErrorBoundMm(pitchMm, maxAbsCoordMm) +
     ((fieldLipschitz - 1) * pitchMm) / 2 +
-    (2 * pitchMm * pitchMm) / radiusMm;
+    WATERSHED_ALLOWANCE_PITCHES * pitchMm +
+    (3 * pitchMm * pitchMm) / radiusMm;
 
   const cavity: OpenCavity = { field, zCutIndex, belowCount: Math.ceil(radiusMm / pitchMm) + 2 };
   const wall = extractCavitySurface(cavity);

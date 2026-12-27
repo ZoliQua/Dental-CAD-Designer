@@ -11,6 +11,8 @@
 import { createHash } from 'node:crypto';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
+import { buildBvh } from '../bvh/build.ts';
+import { closestPoint } from '../bvh/closestPoint.ts';
 import type { Vec3 } from '../bvh/geometry.ts';
 import { analyzeMesh } from '../intake/analyze.ts';
 import { weldVertices } from '../intake/weld.ts';
@@ -18,9 +20,14 @@ import { marchingCubes, type ScalarGrid } from './marchingCubes.ts';
 import {
   applyToolRelief,
   effectiveToolRadiusMm,
+  extractCavitySurface,
+  extractReachableCentres,
+  findReliefAxes,
+  nearestCentre,
   ToolCannotEnterError,
   ToolReliefTooLargeError,
   type MillingToolParams,
+  type Surface,
   type ToolReliefInput,
 } from './toolRelief.ts';
 
@@ -211,6 +218,10 @@ describe('effectiveToolRadiusMm', () => {
   });
 });
 
+/** Far below `errorBoundMm`: separates the refined nearest centre (at most
+ * 0.0035 mm off here) from P's marching-cubes mesh (up to 0.0185 mm off). */
+const OVERCUT_ACCURACY_MM = 0.005;
+
 describe('applyToolRelief — overcut against the closed form', () => {
   it.each([
     [0.4, 0.103],
@@ -219,6 +230,7 @@ describe('applyToolRelief — overcut against the closed form', () => {
     const sampled = sampleCavity(roundCavity(1.5, 2, GAP_MM), 1.8, 1.8, 2.3, 0.05);
     const result = applyToolRelief(reliefInput(sampled, radiusMm));
     expect(Math.abs(result.maxOvercutMm - expected)).toBeLessThanOrEqual(result.errorBoundMm);
+    expect(Math.abs(result.maxOvercutMm - (1 - 1 / Math.SQRT2) * (radiusMm - GAP_MM))).toBeLessThanOrEqual(OVERCUT_ACCURACY_MM);
     expect(result.residualCount).toBeGreaterThan(0);
     expect(result.marginReliefClipped).toBe(false);
     const reference = roundCavityReliefVolume(1.5, 2, GAP_MM, radiusMm);
@@ -231,6 +243,7 @@ describe('applyToolRelief — overcut against the closed form', () => {
   ])('three-face corner, r = %s: overcut %s mm', (radiusMm, expected) => {
     const result = applyToolRelief(reliefInput(sampleCavity(boxCavity(3, 3, 2, GAP_MM), 1.8, 1.8, 2.3, 0.05), radiusMm));
     expect(Math.abs(result.maxOvercutMm - expected)).toBeLessThanOrEqual(result.errorBoundMm);
+    expect(Math.abs(result.maxOvercutMm - (1 - 1 / Math.sqrt(3)) * (radiusMm - GAP_MM))).toBeLessThanOrEqual(OVERCUT_ACCURACY_MM);
   });
 
   it('the error bound halves with the pitch, and fits the 0.025 mm gate at 0.02 mm pitch', () => {
@@ -346,6 +359,119 @@ describe('applyToolRelief — the protected margin', () => {
   });
 });
 
+describe('applyToolRelief — no-data samples beside a relief', () => {
+  it('counts as clipped when a protected no-data sample would leave a hole', () => {
+    // The groove ends just above the two protected slices. With data all round
+    // it is not clipped; cut the footprint close to the wall and it is.
+    const cavity = roundCavity(1.5, 0.64, GAP_MM);
+    const footprint: Field = (x, y, z) => (Math.hypot(x, y) > 1.575 ? Infinity : cavity(x, y, z));
+    const clipped = [cavity, footprint].map(
+      (field) => applyToolRelief(reliefInput(sampleCavity(field, 1.8, 1.8, 1, 0.05), 0.4)).marginReliefClipped,
+    );
+    expect(clipped).toEqual([false, true]);
+  });
+});
+
+describe('reachable centres', () => {
+  it.each([[0, 45], [0, 50], [0, 60], [20, 60]])(
+    'walls flaring by %s° and %s°: the block shortcuts change nothing, below the crop plane either',
+    (degX, degY) => {
+      const [a, b] = [(degX * Math.PI) / 180, (degY * Math.PI) / 180];
+      const field: Field = (x, y, z) =>
+        Math.max(
+          (Math.abs(x) - 1) * Math.cos(a) + z * Math.sin(a),
+          (Math.abs(y) - 1) * Math.cos(b) + z * Math.sin(b),
+          z - 1,
+        );
+      const cavity = { ...sampleCavity(field, 1.3, 1.3, 1.3, 0.05), belowCount: 10 };
+      const wall = extractCavitySurface(cavity);
+      const fast = extractReachableCentres(cavity, wall, 0.4, 1);
+      // A huge Lipschitz constant switches the value-based shortcuts off.
+      const full = extractReachableCentres(cavity, wall, 0.4, 1e6);
+      expect(fast.mesh.indices.length).toBe(full.mesh.indices.length);
+      let deviation = 0;
+      for (const [from, to] of [[fast, full], [full, fast]] as const) {
+        for (let i = 0; i < from.mesh.positions.length; i += 3) {
+          const p: Vec3 = [from.mesh.positions[i]!, from.mesh.positions[i + 1]!, from.mesh.positions[i + 2]!];
+          deviation = Math.max(deviation, closestPoint(to.mesh, to.bvh, p).distance);
+        }
+      }
+      expect(deviation).toBeLessThan(1e-9);
+    },
+  );
+
+  /** Vertical walls through a polyline of (x, y) points. */
+  function verticalWalls(...polylines: (readonly [number, number])[][]): Surface {
+    const positions: number[] = [];
+    const indices: number[] = [];
+    for (const line of polylines) {
+      line.forEach(([x, y], i) => {
+        const at = positions.length / 3;
+        positions.push(x, y, -5, x, y, 5);
+        if (i > 0) indices.push(at - 2, at - 1, at, at, at - 1, at + 1);
+      });
+    }
+    const mesh = { positions: Float64Array.from(positions), indices: Uint32Array.from(indices) };
+    return { mesh, bvh: buildBvh(mesh) };
+  }
+  const post = Array.from({ length: 4001 }, (_, i): [number, number] => {
+    const a = (2 * Math.PI * i) / 4000;
+    return [Math.cos(a), Math.sin(a)];
+  });
+  const onCircle = (radius: number, a: number): Vec3 => [radius * Math.cos(a), radius * Math.sin(a), 0];
+
+  it('nearestCentre converges beside a convex bulge of material', () => {
+    // Post of radius 1, r = 0.6: centres lie on the circle of radius 1.6.
+    for (const offset of [0.05, 0.3, 0.6]) {
+      const c = nearestCentre([1.02, 0, 0], onCircle(1.6, offset), verticalWalls(post), 0.6, 0.05);
+      expect(Math.hypot(c[0] - 1.02, c[1], c[2])).toBeLessThan(0.58 + 1e-3);
+      expect(Math.hypot(c[0], c[1])).toBeGreaterThan(1.6 - 1e-3);
+    }
+  });
+
+  it('nearestCentre converges in the groove between a bulge and a flat wall', () => {
+    const wall = verticalWalls(post, [[1.3, -5], [1.3, 5]]);
+    const expected: Vec3 = [0.7, Math.sqrt(1.6 * 1.6 - 0.7 * 0.7), 0];
+    // From afar, and from so near that the first clear point is a step back.
+    for (const start of [[0.5, 1.65, 0.05], [0.695, 1.45, 0]] as const) {
+      const c = nearestCentre([1.2, 0.8, 0], start, wall, 0.6, 0.05);
+      expect(Math.hypot(c[0] - expected[0], c[1] - expected[1], c[2] - expected[2])).toBeLessThan(2e-3);
+    }
+  });
+
+  it('nearestCentre keeps apart the contacts of a slim bulge and the wall behind it', () => {
+    // Post of radius 0.3, r = 0.6, wall through the post's axis.
+    const slim = verticalWalls(post.map(([x, y]) => [0.3 * x, 0.3 * y]), [[0, -5], [0, 5]]);
+    const expected: Vec3 = [-0.6, -Math.sqrt(0.9 * 0.9 - 0.6 * 0.6), 0];
+    // From q = -0.4875 the first clear point is the start itself.
+    for (const y of [-0.3875, -0.4875]) {
+      const c = nearestCentre([0, y, 0], [-0.6, -0.6875, 0], slim, 0.6, 0.05);
+      expect(Math.hypot(c[0] - expected[0], c[1] - expected[1], c[2] - expected[2])).toBeLessThan(2e-3);
+    }
+  });
+
+  it('covers wall points between vertices that separate parts of P serve', () => {
+    // A post stands 0.6 mm off the flat wall x = 1.5: the wall behind it is
+    // reached round either side. The watershed, y = 0.0375, lies midway
+    // between two rows of vertices, their worst case.
+    const [pitchMm, radiusMm] = [0.05, 0.4];
+    const field: Field = (x, y, z) => Math.max(boxCavity(3, 3, 2, GAP_MM)(x, y, z), 0.3 - Math.hypot(x - 0.6, y - 0.0375));
+    const cavity = { ...sampleCavity(field, 1.8, 1.8, 2.3, pitchMm), belowCount: 10 };
+    const wall = extractCavitySurface(cavity);
+    const axes = findReliefAxes(wall, extractReachableCentres(cavity, wall, radiusMm, 1), radiusMm, pitchMm);
+    let uncovered = 0;
+    for (let z = 0.6; z < 1.2; z += 0.01) {
+      let nearest = Infinity;
+      for (let i = 0; i < axes.length; i += 6) {
+        // The ball's end of the axis is enough: it is what covers the wall.
+        nearest = Math.min(nearest, Math.hypot(axes[i]! - 1.5, axes[i + 1]! - 0.0375, axes[i + 2]! - z));
+      }
+      uncovered = Math.max(uncovered, nearest - radiusMm);
+    }
+    expect(uncovered).toBeLessThanOrEqual(pitchMm / 4);
+  });
+});
+
 describe('applyToolRelief — axisParallel', () => {
   it('carries the relief down a 6° wall until the taper absorbs it', () => {
     const height = 2.5;
@@ -358,6 +484,15 @@ describe('applyToolRelief — axisParallel', () => {
     });
     const tolerance = result.errorBoundMm / Math.tan(TAPER_6) + pitchMm;
     expect(Math.abs(height - lowest - 0.98)).toBeLessThanOrEqual(tolerance);
+    // Closed form for the real 96° edge. The ball's centre moves s along the
+    // bisector, so by s·sin 48° towards each face; the shank's outer line then
+    // meets the wall where the taper has absorbed what sticks out.
+    const half = (Math.PI / 2 + TAPER_6) / 2;
+    const outward = (0.4 - GAP_MM) * (1 - Math.sin(half));
+    const beyondWall = outward - 0.4 * (1 - Math.cos(TAPER_6));
+    const runDown = 0.4 - outward + beyondWall / Math.sin(TAPER_6);
+    expect(runDown).toBeCloseTo(1.149, 2);
+    expect(Math.abs(height - lowest - runDown)).toBeLessThanOrEqual(2 * pitchMm);
     // Draft-closed again: no value rises on the way down.
     const { grid, dims } = result.field;
     const slice = dims[0] * dims[1];
