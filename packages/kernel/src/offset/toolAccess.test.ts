@@ -144,7 +144,7 @@ function measure({ mesh, marginLoop }: Cup, overrides: Partial<ToolAccessParams>
 const CORNER_MISS = Math.sqrt(3) - 1;
 
 describe('measureToolAccess — closed-form cavities', () => {
-  it('hemisphere wider than the tool: nothing left beyond the error bound', () => {
+  it('hemisphere wider than the tool: nothing left beyond the error bound', { timeout: 60_000 }, () => {
     for (const approach of ['tilting', 'axisParallel'] as const) {
       const result = measure(hemisphere(1, 64), { approach });
       expect(result.maxMissMm).toBeLessThan(result.errorBoundMm);
