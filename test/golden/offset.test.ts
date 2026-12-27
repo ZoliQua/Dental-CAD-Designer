@@ -54,6 +54,7 @@ import { intake, offsetMesh, offsetMeshRoi, KERNEL_VERSION, type MeshStats } fro
 import { DEFAULT_OFFSET_VOXEL_PITCH_MM } from '@dqcad/clinical-profiles';
 import { assertNotLfsPointer } from './stl-reader.ts';
 import { getInstalledManifoldVersion } from '../../scripts/kernel-ops-lib.ts';
+import { detHypot } from '@dqcad/kernel';
 
 const repoRoot = fileURLToPath(new URL('../../', import.meta.url));
 const diePath = join(repoRoot, 'test-fixtures', 'standin-scans', 'standin-prep-die.stl');
@@ -239,7 +240,7 @@ describe('offset — die-offset ROI-band perf fix: before/after on standin-prep-
         const z = after.mesh.positions[v * 3 + 2]!;
         if (z < 0.15 || z > 0.55) continue;
         checked++;
-        const r = Math.hypot(x, y);
+        const r = detHypot(x, y);
         maxErr = Math.max(maxErr, Math.abs(r - EXPECTED_RADIUS_MM));
       }
       expect(checked).toBeGreaterThan(10);

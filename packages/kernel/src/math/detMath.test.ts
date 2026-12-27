@@ -16,7 +16,7 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import fc from 'fast-check';
-import { detAcos, detAsin, detAtan, detAtan2, detCos, detExp, detPow, detSin } from './detMath.ts';
+import { detAcos, detAsin, detAtan, detAtan2, detCos, detExp, detHypot, detPow, detSin } from './detMath.ts';
 
 const f64 = new Float64Array(1);
 const i64 = new BigInt64Array(f64.buffer);
@@ -177,3 +177,80 @@ describe('detMath — platform independence', () => {
 
 /** Recorded on darwin-arm64 AND verified identical on darwin-x64 (Rosetta). */
 const PINNED_GRID_HASH = '933e3dfa2b46600cc67af05512e1030745432fcd39a331d9e11c31bc0f940718';
+
+const PINNED_HYPOT_HASH = '20a7b7ecd20b39e115cce426ab6aea1afdcc0920f093ceb21d2ff199ca2c56b2';
+
+describe('detHypot — one algorithm on every engine', () => {
+  // Reference values are integers' exact roots or IEEE specials, so these hold
+  // on any platform. `Math.hypot` fails the pinned digest outside V8:
+  // SpiderMonkey and JavaScriptCore use other algorithms.
+  const coord = fc.double({ min: -1e4, max: 1e4, noNaN: true });
+
+  it('exact Pythagorean values, signs ignored', () => {
+    expect(detHypot(3, 4)).toBe(5);
+    expect(detHypot(-3, 4)).toBe(5);
+    expect(detHypot(0, 0)).toBe(0);
+    expect(Object.is(detHypot(-0, -0), 0)).toBe(true);
+    expect(detHypot(0, 0, 0)).toBe(0);
+    expect(detHypot(0, -7, 0)).toBe(7);
+  });
+
+  it('IEEE specials: an infinity wins over NaN, NaN propagates', () => {
+    expect(detHypot(NaN, -Infinity)).toBe(Infinity);
+    expect(detHypot(NaN, 1, Infinity)).toBe(Infinity);
+    expect(detHypot(NaN, 1)).toBeNaN();
+    expect(detHypot(1, 2, NaN)).toBeNaN();
+    expect(detHypot(0, 0, NaN)).toBeNaN();
+  });
+
+  it('neither overflows nor underflows in the squares', () => {
+    expect(detHypot(3e200, 4e200) / 5e200).toBeCloseTo(1, 14);
+    expect(detHypot(3e-200, 4e-200) / 5e-200).toBeCloseTo(1, 14);
+    expect(detHypot(5e-324, 0, 0)).toBe(5e-324);
+  });
+
+  it('within 5 ulp of the exact root (BigInt reference, @errorBound 4.5)', () => {
+    // Integers: the sum of squares is exact in BigInt, and its root is taken
+    // to 60 fractional bits, so the reference is exact at double precision.
+    const int = fc.integer({ min: -(2 ** 26), max: 2 ** 26 });
+    const root = (exact: bigint): number => {
+      const target = exact << 120n;
+      let r = BigInt(Math.floor(Math.sqrt(Number(exact)) * 2 ** 20)) << 40n;
+      for (let i = 0; i < 7; i++) r = (r + target / r) >> 1n;
+      return Number(r) / 2 ** 60;
+    };
+    fc.assert(
+      fc.property(int, int, int, (a, b, c) => {
+        const two = BigInt(a) ** 2n + BigInt(b) ** 2n;
+        const three = two + BigInt(c) ** 2n;
+        return (
+          (two === 0n ? detHypot(a, b) === 0 : ulps(detHypot(a, b), root(two)) <= 5n) &&
+          (three === 0n ? detHypot(a, b, c) === 0 : ulps(detHypot(a, b, c), root(three)) <= 5n)
+        );
+      }),
+      { numRuns: 20_000, seed: 0x5eed },
+    );
+  });
+
+  it('a fixed input grid hashes to the pinned value on every platform and engine', () => {
+    const out: number[] = [];
+    for (let i = -2000; i <= 2000; i++) {
+      const x = i * 0.0123456789;
+      const y = 7.7 - i * 0.00371;
+      out.push(detHypot(x, y), detHypot(x, y, 1.3 + i * 0.0009));
+    }
+    const hash = createHash('sha256')
+      .update(Buffer.from(Float64Array.from(out).buffer))
+      .digest('hex');
+    expect(hash).toBe(PINNED_HYPOT_HASH);
+  });
+
+  it('is bit-identical to V8 (the engine every golden hash was recorded on)', () => {
+    fc.assert(
+      fc.property(coord, coord, coord, (x, y, z) =>
+        Object.is(detHypot(x, y), Math.hypot(x, y)) && Object.is(detHypot(x, y, z), Math.hypot(x, y, z)),
+      ),
+      { numRuns: 50_000, seed: 0x5eed },
+    );
+  });
+});

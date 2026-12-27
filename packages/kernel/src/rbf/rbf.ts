@@ -53,6 +53,7 @@
 // rank-deficient for the polynomial, e.g. a single coplanar anchor ring).
 import type { Vec3 } from '../bvh/geometry.ts';
 import { solveDense } from './solve.ts';
+import { detHypot } from '../math/detMath.ts';
 
 /** Number of degree-1 polynomial terms: 1, x, y, z. */
 export const RBF_POLY_TERMS = 4;
@@ -79,7 +80,7 @@ export interface RbfField {
 }
 
 function distance(ax: number, ay: number, az: number, bx: number, by: number, bz: number): number {
-  return Math.hypot(ax - bx, ay - by, az - bz);
+  return detHypot(ax - bx, ay - by, az - bz);
 }
 
 /**

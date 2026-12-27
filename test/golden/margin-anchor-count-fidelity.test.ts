@@ -51,6 +51,7 @@
 // already established (never silently pick a flattering number).
 import { describe, expect, it } from 'vitest';
 import {
+  detHypot,
   buildHalfedge,
   buildBvh,
   computeCurvature,
@@ -69,7 +70,7 @@ import { loadUpperjawMesh } from './upperjaw-mesh.ts';
 const MARGIN_SEED_AMBIENT: Vec3 = [6.675659656524658, -17.737689971923828, 10.945829391479492];
 
 function dist3(a: Vec3, b: Vec3): number {
-  return Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+  return detHypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 }
 
 /** Builds the FULL geodesic-chained resampled polyline for a closed anchor

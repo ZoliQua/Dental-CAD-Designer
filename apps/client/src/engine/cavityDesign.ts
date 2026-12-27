@@ -64,6 +64,7 @@ import {
 import type { CaptureState, CaptureSummary } from '../state/neighbourCaptureStore';
 import { useCavityStore, type CavityStageGateSnapshot } from '../state/cavityStore';
 import { useCaseStore } from '../state/caseStore';
+import { detHypot } from '@dqcad/kernel-workers';
 
 /** Minimal structural view of a pool that can dispatch a job (`WorkerPool`
  * satisfies it; node-lane tests inject a fake implementing exactly this). */
@@ -254,8 +255,8 @@ export function mesioDistalDirection(insertionAxis: Vec3): Vec3 {
     return [v[0] - d * insertionAxis[0], v[1] - d * insertionAxis[1], v[2] - d * insertionAxis[2]];
   };
   let md = project([1, 0, 0]);
-  if (Math.hypot(md[0], md[1], md[2]) < 1e-6) md = project([0, 1, 0]);
-  const n = Math.hypot(md[0], md[1], md[2]);
+  if (detHypot(md[0], md[1], md[2]) < 1e-6) md = project([0, 1, 0]);
+  const n = detHypot(md[0], md[1], md[2]);
   return [md[0] / n, md[1] / n, md[2] / n];
 }
 
@@ -782,7 +783,7 @@ class CavityDesignEngine {
       const d: Vec3 = [fc[0] - outlineCentroid[0], fc[1] - outlineCentroid[1], fc[2] - outlineCentroid[2]];
       const da = d[0] * axis[0] + d[1] * axis[1] + d[2] * axis[2];
       const dp: Vec3 = [d[0] - da * axis[0], d[1] - da * axis[1], d[2] - da * axis[2]];
-      const len = Math.hypot(dp[0], dp[1], dp[2]);
+      const len = detHypot(dp[0], dp[1], dp[2]);
       if (len === 0) return null;
       let best: CapturedNeighbour | null = null;
       let bestCos = 0.5;

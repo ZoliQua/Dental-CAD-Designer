@@ -101,7 +101,7 @@ import type { IndexedMesh } from '../mesh/types.ts';
 import type { Vec3 } from '../bvh/geometry.ts';
 import { analyzeMesh } from '../intake/analyze.ts';
 import { distanceToClosedPolyline } from '../offset/innerSurfaceOffset.ts';
-import { detAcos, detCos } from '../math/detMath.ts';
+import { detAcos, detCos, detHypot } from '../math/detMath.ts';
 
 /** Thrown for an invalid cutback parameter (never defaulted here — the pipeline
  * resolves `veneeringSpaceMm` from the material profile). */
@@ -225,7 +225,7 @@ function vertexNormals(mesh: IndexedMesh): { normals: Float64Array; maxFacetAngl
   // Normalize vertex normals.
   for (let i = 0; i < vertexCount; i++) {
     const nx = normals[i * 3]!, ny = normals[i * 3 + 1]!, nz = normals[i * 3 + 2]!;
-    const len = Math.hypot(nx, ny, nz);
+    const len = detHypot(nx, ny, nz);
     if (len > 0) { normals[i * 3] = nx / len; normals[i * 3 + 1] = ny / len; normals[i * 3 + 2] = nz / len; }
   }
   // Second pass: max facet angle between each vertex normal and its incident
@@ -233,7 +233,7 @@ function vertexNormals(mesh: IndexedMesh): { normals: Float64Array; maxFacetAngl
   const maxFacetAngle = new Float64Array(vertexCount);
   for (let t = 0; t < triCount; t++) {
     const fx = faceNormals[t * 3]!, fy = faceNormals[t * 3 + 1]!, fz = faceNormals[t * 3 + 2]!;
-    const flen = Math.hypot(fx, fy, fz);
+    const flen = detHypot(fx, fy, fz);
     if (flen === 0) continue;
     const ufx = fx / flen, ufy = fy / flen, ufz = fz / flen;
     for (let c = 0; c < 3; c++) {
@@ -335,7 +335,7 @@ function validateCutback(before: IndexedMesh, after: IndexedMesh): FrameworkCutb
   for (let t = 0; t < triCount; t++) {
     const nb = faceNormal(before, t);
     const na = faceNormal(after, t);
-    const areaAfter = Math.hypot(na[0], na[1], na[2]) / 2;
+    const areaAfter = detHypot(na[0], na[1], na[2]) / 2;
     if (areaAfter < AREA_EPS_MM2) {
       degenerate++;
     } else if (nb[0] * na[0] + nb[1] * na[1] + nb[2] * na[2] < 0) {

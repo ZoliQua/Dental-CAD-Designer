@@ -61,6 +61,7 @@ import {
   suggestInsertionAxis,
   KERNEL_VERSION,
   type IndexedMesh,
+  detHypot,
 } from '@dqcad/kernel';
 import { parseStl } from '@dqcad/io';
 import { loadToothAssetInProcess } from '@dqcad/tooth-library';
@@ -452,7 +453,7 @@ function keepHalfSpace(mesh: IndexedMesh, planePoint: Vec3, normal: Vec3): Index
 function bisector(a: Vec3, b: Vec3): { point: Vec3; normal: Vec3 } {
   const point: Vec3 = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2];
   const nx = b[0] - a[0], ny = b[1] - a[1], nz = b[2] - a[2];
-  const l = Math.hypot(nx, ny, nz) || 1;
+  const l = detHypot(nx, ny, nz) || 1;
   return { point, normal: [nx / l, ny / l, nz / l] };
 }
 /** Extract + cap a watertight tooth-11 prep die from the open arch scan. */
@@ -517,7 +518,7 @@ describe.skipIf(!RUN_REAL)('crown acceptance — REAL arch-case-01 tooth 11 [RUN
 
     // Stage 1 — inner surface (T4). Margin fit re-measured (the T4 ≤10µm lock).
     let maxMarginR = 0;
-    for (const p of marginPts) maxMarginR = Math.max(maxMarginR, Math.hypot(p[0] - c11[0], p[1] - c11[1], p[2] - c11[2]));
+    for (const p of marginPts) maxMarginR = Math.max(maxMarginR, detHypot(p[0] - c11[0], p[1] - c11[1], p[2] - c11[2]));
     const die = extractCappedPrep(upper, c11, maxMarginR + 3.0);
     console.log(`[CROWN REAL #11] stage 1 inner: die watertight=${analyzeMesh(die).watertight} tris=${die.indices.length / 3}`);
     const inner = (await buildInnerSurface(die, { pitchMm: 0.12, marginalGapMm: 0.02, cementGapMm: 0.05, spacerStartMm: 0.8, blendWidthMm: 0.3, marginLoop: marginPts, insertionAxis })).mesh;

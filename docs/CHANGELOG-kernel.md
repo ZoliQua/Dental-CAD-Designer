@@ -59,6 +59,24 @@ flag — investigate, don't regenerate").
    see that script's module doc), review the diff, then commit the refreshed
    file together with the `KERNEL_VERSION` bump and this changelog entry.
 
+## Unversioned — `detHypot` replaces `Math.hypot` (2026-12-27)
+
+**No version bump: every output on V8 (Node, Chromium) is byte-identical and
+no golden pin moved. Outputs in other browsers' engines change, to match.**
+
+- **The defect.** 0.35.0 left `Math.hypot` in place because it agrees across
+  V8's targets. It does not agree across engines: ECMAScript leaves it
+  implementation-approximated. On 300 000 random vectors Firefox 149 returned
+  other bits than V8 for 35 % of two-argument and 7 % of three-argument calls,
+  and Safari's engine for about 35 % of both. PLAN.md §7 targets Firefox, and
+  the server compares the client's QC report exactly, so a Firefox client
+  could be refused a correct design. With another conforming `hypot` swapped
+  in, 7 pinned kernel ops changed hash.
+- **The fix.** `math/detMath.ts` gains `detHypot`, V8's own algorithm in plain
+  IEEE arithmetic. Kernel, workers, pipeline and the client engine's geometry
+  modules call it; lint now rejects `Math.hypot` there.
+- `@errorBound` < 4.5 ulp (derived); 2 ulp measured.
+
 ## [0.45.0] — Phase 14 Task 2: the proximal contact in its clinical height band
 
 **A deliberate, opt-in morph change (ADR-027 Decision 3). Pins moved: the

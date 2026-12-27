@@ -71,7 +71,7 @@ import { normalizePlane, type Plane } from '../section/plane.ts';
 import { sectionMesh } from '../section/polyline.ts';
 import { buildBvh } from '../bvh/build.ts';
 import { raycast } from '../bvh/raycast.ts';
-import { detCos, detSin } from '../math/detMath.ts';
+import { detCos, detHypot, detSin } from '../math/detMath.ts';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -268,7 +268,7 @@ function scale3(a: Vec3, s: number): Vec3 {
   return [a[0] * s, a[1] * s, a[2] * s];
 }
 function len3(a: Vec3): number {
-  return Math.hypot(a[0], a[1], a[2]);
+  return detHypot(a[0], a[1], a[2]);
 }
 
 /** A profile point (u,v) placed in 3D at axial station `s`. */
@@ -466,7 +466,7 @@ export function placeConnectorBetweenUnits(unitA: IndexedMesh, unitB: IndexedMes
   const ca = vertexCentroid(unitA);
   const cb = vertexCentroid(unitB);
   const v: Vec3 = [cb[0] - ca[0], cb[1] - ca[1], cb[2] - ca[2]];
-  const length = Math.hypot(v[0], v[1], v[2]);
+  const length = detHypot(v[0], v[1], v[2]);
   if (!(length > 0)) throw new ConnectorPlacementError('the two unit centroids coincide');
   const d: Vec3 = [v[0] / length, v[1] / length, v[2] / length];
   const back: Vec3 = [-d[0], -d[1], -d[2]];

@@ -59,7 +59,7 @@ import type { Vec3 } from '../bvh/geometry.ts';
 import type { Bvh } from '../bvh/types.ts';
 import type { Pseudonormals } from '../sdf/pseudonormals.ts';
 import { signedClosestPoint } from '../sdf/signedDistance.ts';
-import { detCos, detSin } from '../math/detMath.ts';
+import { detCos, detHypot, detSin } from '../math/detMath.ts';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -184,7 +184,7 @@ function dot(a: Vec3, b: Vec3): number {
   return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 }
 function len(a: Vec3): number {
-  return Math.hypot(a[0], a[1], a[2]);
+  return detHypot(a[0], a[1], a[2]);
 }
 
 function assertUnit(v: Vec3, what: string): void {

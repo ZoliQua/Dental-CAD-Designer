@@ -104,7 +104,7 @@ import type { AxisRegion } from '../axis/roi.ts';
 import { regionAreaWeightedNormalSum, regionTriangleAreasMm2 } from '../axis/roi.ts';
 import { dot, normalizeOrZero, sub, triangleUnitNormal, triangleVertexPositions } from '../axis/vec.ts';
 import { undercutScanIndices, type UndercutScanIndicesResult, type UndercutScanOptions } from '../undercut/undercutScan.ts';
-import { detCos } from '../math/detMath.ts';
+import { detCos, detHypot } from '../math/detMath.ts';
 
 // ---------------------------------------------------------------------------
 // Documented algorithmic defaults
@@ -286,7 +286,7 @@ export interface CavityRegionsResult {
 // ---------------------------------------------------------------------------
 
 function normalizeAxis(axis: Vec3, callerName: string): Vec3 {
-  const len = Math.hypot(axis[0], axis[1], axis[2]);
+  const len = detHypot(axis[0], axis[1], axis[2]);
   if (!(len > 0)) {
     throw new TypeError(`${callerName}: insertionAxisUnit must be a non-zero-length vector`);
   }
@@ -326,7 +326,7 @@ function snapOutlineToVertices(mesh: IndexedMesh, loop: readonly Vec3[]): number
     let best = -1;
     let bestDist = Infinity;
     for (let v = 0; v < vertexCount; v++) {
-      const d = Math.hypot(mesh.positions[v * 3]! - p[0], mesh.positions[v * 3 + 1]! - p[1], mesh.positions[v * 3 + 2]! - p[2]);
+      const d = detHypot(mesh.positions[v * 3]! - p[0], mesh.positions[v * 3 + 1]! - p[1], mesh.positions[v * 3 + 2]! - p[2]);
       if (d < bestDist) {
         bestDist = d;
         best = v;
@@ -387,7 +387,7 @@ export function proximalDirectionUnit(cavityCentroidMm: Vec3, floorComponentCent
   const along = dot(offset, axisUnit);
   const perp: Vec3 = [offset[0] - along * axisUnit[0], offset[1] - along * axisUnit[1], offset[2] - along * axisUnit[2]];
   const unit = normalizeOrZero(perp);
-  if (Math.hypot(perp[0], perp[1], perp[2]) <= CAVITY_ZONE_BOUNDARY_EPSILON_MM) return null;
+  if (detHypot(perp[0], perp[1], perp[2]) <= CAVITY_ZONE_BOUNDARY_EPSILON_MM) return null;
   return unit;
 }
 

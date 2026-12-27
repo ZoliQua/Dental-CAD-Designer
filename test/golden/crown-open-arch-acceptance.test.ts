@@ -72,6 +72,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { KERNEL_VERSION, WorkerPool } from '@dqcad/kernel-workers';
 import { parseStl, writeStlBinary } from '@dqcad/io';
 import {
+  detHypot,
   AXIS_DEFAULT_ROI_RADIUS_MM,
   PREP_DIE_DEFAULT_REQUIRED_CLEARANCE_MM,
   analyzeMesh,
@@ -179,7 +180,7 @@ function pickOn(scan: IndexedMesh, target: Vec3): Vec3 {
   let best = Infinity;
   let at: Vec3 = [0, 0, 0];
   for (let i = 0; i < scan.positions.length; i += 3) {
-    const d = Math.hypot(scan.positions[i]! - target[0], scan.positions[i + 1]! - target[1], scan.positions[i + 2]! - target[2]);
+    const d = detHypot(scan.positions[i]! - target[0], scan.positions[i + 1]! - target[1], scan.positions[i + 2]! - target[2]);
     if (d < best) {
       best = d;
       at = [scan.positions[i]!, scan.positions[i + 1]!, scan.positions[i + 2]!];

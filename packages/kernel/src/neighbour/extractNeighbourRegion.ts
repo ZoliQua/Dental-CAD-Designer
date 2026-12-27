@@ -79,6 +79,7 @@ import {
 } from '../intake/degenerate.ts';
 import { findSelfIntersections } from '../intersect/selfIntersect.ts';
 import type { IndexedMesh } from '../mesh/types.ts';
+import { detHypot } from '../math/detMath.ts';
 
 /** Default ball radius around the pick (mm): reaches the proximal contact of
  * a molar neighbour (≈ 10 mm mesio-distal) picked at its occlusal centre. */
@@ -238,7 +239,7 @@ export function extractNeighbourRegion(
       `extractNeighbourRegion: the margin loop needs >= 3 points, got ${marginLoop.length}`,
     );
   }
-  const axisLen = Math.hypot(insertionAxis[0], insertionAxis[1], insertionAxis[2]);
+  const axisLen = detHypot(insertionAxis[0], insertionAxis[1], insertionAxis[2]);
   if (!(axisLen > 0) || !Number.isFinite(axisLen)) {
     throw new RangeError(
       'extractNeighbourRegion: the insertion axis must be a finite non-zero vector',
@@ -274,7 +275,7 @@ export function extractNeighbourRegion(
     approach === 'proximal'
       ? [w[0] - wa * a[0], w[1] - wa * a[1], w[2] - wa * a[2]]
       : [wa * a[0], wa * a[1], wa * a[2]];
-  const projected = Math.hypot(wp[0], wp[1], wp[2]);
+  const projected = detHypot(wp[0], wp[1], wp[2]);
   let reach = 0;
   if (projected > 0) {
     const nTry: Vec3 = [wp[0] / projected, wp[1] / projected, wp[2] / projected];
@@ -424,7 +425,7 @@ function triangleArea(positions: Float64Array, indices: Uint32Array, t: number):
   const e1 = [p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]];
   const e2 = [p2[0] - p0[0], p2[1] - p0[1], p2[2] - p0[2]];
   return (
-    Math.hypot(
+    detHypot(
       e1[1]! * e2[2]! - e1[2]! * e2[1]!,
       e1[2]! * e2[0]! - e1[0]! * e2[2]!,
       e1[0]! * e2[1]! - e1[1]! * e2[0]!,
@@ -437,7 +438,7 @@ function longestEdge(positions: Float64Array, indices: Uint32Array, t: number): 
   for (let k = 0; k < 3; k++) {
     const p = vertexOf(positions, indices[t * 3 + k]!);
     const q = vertexOf(positions, indices[t * 3 + ((k + 1) % 3)]!);
-    longest = Math.max(longest, Math.hypot(q[0] - p[0], q[1] - p[1], q[2] - p[2]));
+    longest = Math.max(longest, detHypot(q[0] - p[0], q[1] - p[1], q[2] - p[2]));
   }
   return longest;
 }

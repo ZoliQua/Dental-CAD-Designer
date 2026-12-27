@@ -41,7 +41,7 @@ import { DEGENERATE_CROSS_NORM_SQ_THRESHOLD_MM4 } from '../intake/degenerate.ts'
 import type { IndexedMesh } from '../mesh/types.ts';
 import { jacobiEigenSymmetric3x3 } from '../register/kabsch.ts';
 import type { RidgeCrestCylinder } from './ponticInterface.ts';
-import { detAtan } from '../math/detMath.ts';
+import { detAtan, detHypot } from '../math/detMath.ts';
 
 /** Default facing threshold: face normals within ≈ 78° of the up hint. */
 export const RIDGE_CREST_DEFAULT_MIN_UP_COS = 0.2;
@@ -118,7 +118,7 @@ const cross = (a: Vec3, b: Vec3): Vec3 => [
 const scale = (a: Vec3, s: number): Vec3 => [a[0] * s, a[1] * s, a[2] * s];
 
 function unit(v: Vec3, name: string): Vec3 {
-  const l = Math.hypot(v[0], v[1], v[2]);
+  const l = detHypot(v[0], v[1], v[2]);
   if (!(l > 0) || !Number.isFinite(l))
     throw new RangeError(`fitRidgeCrestCylinder: ${name} must be a finite non-zero vector`);
   return [v[0] / l, v[1] / l, v[2] / l];
@@ -245,7 +245,7 @@ export function fitRidgeCrestCylinder(
     upHint[1] - along * axis[1],
     upHint[2] - along * axis[2],
   ];
-  if (Math.hypot(upRaw[0], upRaw[1], upRaw[2]) < 1e-6) {
+  if (detHypot(upRaw[0], upRaw[1], upRaw[2]) < 1e-6) {
     throw new RidgeCrestOrientationError('the up hint is parallel to the ridge axis');
   }
   const e1 = unit(upRaw, 'up');
@@ -314,7 +314,7 @@ export function fitRidgeCrestCylinder(
     for (let i = 0; i < us.length; i++) {
       const du = us[i]! - cu;
       const dv = vs[i]! - cv;
-      const d = Math.hypot(du, dv);
+      const d = detHypot(du, dv);
       if (d === 0) continue;
       const row = [-du / d, -dv / d, -1];
       const res = d - radius;
@@ -327,12 +327,12 @@ export function fitRidgeCrestCylinder(
     cu += step[0];
     cv += step[1];
     radius += step[2];
-    if (Math.hypot(step[0], step[1], step[2]) <= 1e-15 * (1 + radius)) break;
+    if (detHypot(step[0], step[1], step[2]) <= 1e-15 * (1 + radius)) break;
   }
   let maxRes = 0;
   let sumSq = 0;
   for (let i = 0; i < us.length; i++) {
-    const res = Math.hypot(us[i]! - cu, vs[i]! - cv) - radius;
+    const res = detHypot(us[i]! - cu, vs[i]! - cv) - radius;
     maxRes = Math.max(maxRes, Math.abs(res));
     sumSq += res * res;
   }

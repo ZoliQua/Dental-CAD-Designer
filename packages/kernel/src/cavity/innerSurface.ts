@@ -146,6 +146,7 @@ import {
 // REUSE (cavity/regions.ts, Task 2): the cavity region enclosed by the SAME
 // outline — the exact footprint the fit surface is the offset of.
 import { classifyCavityRegions } from './regions.ts';
+import { detHypot } from '../math/detMath.ts';
 
 /** Slices computed between event-loop yields (pure scheduling — see
  * offset/innerSurfaceSolid.ts's identical constant; changes no computed value). */
@@ -239,7 +240,7 @@ function validateParams(params: CavityInnerSurfaceParams): void {
   if (!cavityOutline || cavityOutline.length < 3) {
     throw new TypeError(`buildCavityInnerSurface: cavityOutline must have >= 3 points, got ${cavityOutline?.length ?? 0}`);
   }
-  const len = Math.hypot(insertionAxis[0], insertionAxis[1], insertionAxis[2]);
+  const len = detHypot(insertionAxis[0], insertionAxis[1], insertionAxis[2]);
   if (!(len > 0)) {
     throw new TypeError('buildCavityInnerSurface: insertionAxis must be a non-zero vector');
   }

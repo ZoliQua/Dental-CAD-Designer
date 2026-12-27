@@ -21,6 +21,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { FdiTooth, Vec3 } from '@dqcad/shared-types';
 import {
+  detHypot,
   AXIS_DEFAULT_ROI_RADIUS_MM,
   applyMat4ToPoint,
   buildBvh,
@@ -245,7 +246,7 @@ describe.skipIf(!RUN_REAL)('anatomy placement — REAL arch-case-01 tooth 11 [RU
     // Bounded anatomical-sanity assertions (not exact geometry — a plausibility
     // envelope): origin at the margin, incisal edge occlusal-most, scales sane.
     const originMm = result.params['originMm'] as Vec3;
-    expect(Math.hypot(originMm[0] - c11[0], originMm[1] - c11[1], originMm[2] - c11[2])).toBeLessThan(1e-6);
+    expect(detHypot(originMm[0] - c11[0], originMm[1] - c11[1], originMm[2] - c11[2])).toBeLessThan(1e-6);
     // Incisal edge is the most-occlusal landmark (largest og-height).
     const incisalOg = alongOg(placed['incisalEdge']!);
     for (const [name, p] of Object.entries(placed)) {

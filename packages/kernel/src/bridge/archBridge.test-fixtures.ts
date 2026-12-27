@@ -33,7 +33,7 @@ import { analyzeMesh } from '../intake/analyze.ts';
 import { orientNormalsConsistently } from '../intake/orient.ts';
 import { bridgeFixture } from './bridge.test-fixtures.ts';
 import type { RidgeCrestCylinder } from './ponticInterface.ts';
-import { detCos, detSin } from '../math/detMath.ts';
+import { detCos, detHypot, detSin } from '../math/detMath.ts';
 
 export interface ArchPrepDieParams {
   /** FDI tooth. */
@@ -138,7 +138,7 @@ export function archPrepDie(p: ArchPrepDieParams, segments = ARCH_DIE_SEGMENTS):
   const mz = ARCH_MARGIN_Z_MM;
   const gingivalR = p.marginRadiusMm + p.shoulderMm;
   const taper: [number, number] = [p.topRadiusMm - p.marginRadiusMm, p.topZMm - mz];
-  const taperLen = Math.hypot(taper[0], taper[1]);
+  const taperLen = detHypot(taper[0], taper[1]);
   const profile: [number, number][] = [
     [gingivalR, 0],
     [gingivalR, mz],

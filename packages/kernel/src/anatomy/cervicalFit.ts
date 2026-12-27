@@ -75,7 +75,7 @@ import { dedupLoop, MARGIN_DEDUP_EPSILON_MM } from '../offset/innerSurfaceSolid.
 import { fitRbf, evaluateRbf, type RbfControlPoint } from '../rbf/rbf.ts';
 import { closedEdgeLoopProblem } from '../mesh/edgeLoop.ts';
 import { DEFAULT_WALL_THICKNESS_SAMPLE_SPACING_MM } from '../shell/shell.ts';
-import { detAtan2 } from '../math/detMath.ts';
+import { detAtan2, detHypot } from '../math/detMath.ts';
 
 export { closedEdgeLoopProblem } from '../mesh/edgeLoop.ts';
 
@@ -216,7 +216,7 @@ export interface CervicalFitResult {
 }
 
 function unitAxis(a: Vec3): Vec3 {
-  const len = Math.hypot(a[0], a[1], a[2]);
+  const len = detHypot(a[0], a[1], a[2]);
   if (!(len > 0)) throw new TypeError('cervicalFit: insertionAxis must be non-zero');
   return [a[0] / len, a[1] / len, a[2] / len];
 }
@@ -225,7 +225,7 @@ function unitAxis(a: Vec3): Vec3 {
 function planeBasis(axis: Vec3): { u: Vec3; v: Vec3 } {
   const ref: Vec3 = Math.abs(axis[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0];
   let u: Vec3 = [ref[1] * axis[2] - ref[2] * axis[1], ref[2] * axis[0] - ref[0] * axis[2], ref[0] * axis[1] - ref[1] * axis[0]];
-  const ul = Math.hypot(u[0], u[1], u[2]);
+  const ul = detHypot(u[0], u[1], u[2]);
   u = [u[0] / ul, u[1] / ul, u[2] / ul];
   const v: Vec3 = [axis[1] * u[2] - axis[2] * u[1], axis[2] * u[0] - axis[0] * u[2], axis[0] * u[1] - axis[1] * u[0]];
   return { u, v };
@@ -302,7 +302,7 @@ function capsuleExit(ax: number, ay: number, bx: number, by: number, ex: number,
   }
   // The rectangle: 0 ≤ s·(x − a) ≤ L and |n·(x − a)| ≤ d along x = t·e.
   const sx = bx - ax, sy = by - ay;
-  const len = Math.hypot(sx, sy);
+  const len = detHypot(sx, sy);
   if (!(len > 0)) return best;
   const ux = sx / len, uy = sy / len;
   let lo = -Infinity, hi = Infinity;
@@ -420,7 +420,7 @@ function marginFrame(marginLoopIn: readonly Vec3[], insertionAxis: Vec3, offsetM
 
 /** The outline point at the azimuth of the 2-D frame point (x, y) ≠ 0. */
 function outlinePoint(m: MarginFrame, x: number, y: number, d: number): Vec3 {
-  const len = Math.hypot(x, y);
+  const len = detHypot(x, y);
   const ex = x / len, ey = y / len;
   const { radius, height } = emergenceRadius(m.q, m.heights, [ex, ey], d);
   const { c, axis, u, v } = m.f;
@@ -454,7 +454,7 @@ function vertexOf(mesh: IndexedMesh, v: number): Vec3 {
 /** The outline point at the azimuth of 2-D frame point (x, y), in FRAME
  * coordinates (u, v, height). */
 function outlineFrame(m: MarginFrame, x: number, y: number, d: number): Vec3 {
-  const len = Math.hypot(x, y);
+  const len = detHypot(x, y);
   const ex = x / len, ey = y / len;
   const { radius, height } = emergenceRadius(m.q, m.heights, [ex, ey], d);
   return [radius * ex, radius * ey, height];
@@ -464,7 +464,7 @@ function segmentDistance3(p: Vec3, a: Vec3, b: Vec3): number {
   const ex = b[0] - a[0], ey = b[1] - a[1], ez = b[2] - a[2];
   const ll = ex * ex + ey * ey + ez * ez;
   const s = ll > 0 ? Math.min(1, Math.max(0, ((p[0] - a[0]) * ex + (p[1] - a[1]) * ey + (p[2] - a[2]) * ez) / ll)) : 0;
-  return Math.hypot(p[0] - a[0] - s * ex, p[1] - a[1] - s * ey, p[2] - a[2] - s * ez);
+  return detHypot(p[0] - a[0] - s * ex, p[1] - a[1] - s * ey, p[2] - a[2] - s * ez);
 }
 
 /** Per ring edge (vertex k → k+1): whether the chord between its two
@@ -644,7 +644,7 @@ export function fitCervicalRing(input: CervicalFitInput, options: CervicalFitOpt
   for (let i = 0; i < ringPoints.length; i++) {
     const p = ringPoints[i]!, t = ringTargets[i]!;
     const d: Vec3 = [t[0] - p[0], t[1] - p[1], t[2] - p[2]];
-    maxRingDisplacementMm = Math.max(maxRingDisplacementMm, Math.hypot(d[0], d[1], d[2]));
+    maxRingDisplacementMm = Math.max(maxRingDisplacementMm, detHypot(d[0], d[1], d[2]));
     controls.push({ center: p, value: d });
   }
   for (const a of anchors) controls.push({ center: [pos[a * 3]!, pos[a * 3 + 1]!, pos[a * 3 + 2]!], value: [0, 0, 0] });

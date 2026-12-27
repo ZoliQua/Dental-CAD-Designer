@@ -8,6 +8,7 @@
 import type { IndexedMesh } from '../mesh/types.ts';
 import { rayAabbEntry, rayTriangleIntersect, type Vec3 } from './geometry.ts';
 import type { Bvh, RaycastHit } from './types.ts';
+import { detHypot } from '../math/detMath.ts';
 
 function nodeBounds(bvh: Bvh, node: number): { min: Vec3; max: Vec3 } {
   return {
@@ -124,7 +125,7 @@ export function raycast(mesh: IndexedMesh, bvh: Bvh, origin: Vec3, direction: Ve
   if (bvh.triangleCount === 0) {
     return null;
   }
-  const length = Math.hypot(direction[0], direction[1], direction[2]);
+  const length = detHypot(direction[0], direction[1], direction[2]);
   if (!(length > 0)) {
     throw new TypeError('raycast: direction must be a non-zero-length vector');
   }

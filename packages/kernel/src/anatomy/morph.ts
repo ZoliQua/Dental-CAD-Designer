@@ -78,6 +78,7 @@ import { closestPoint } from '../bvh/closestPoint.ts';
 import { computePseudonormals, type Pseudonormals } from '../sdf/pseudonormals.ts';
 import { signedClosestPoint } from '../sdf/signedDistance.ts';
 import { fitRbf, applyRbfDisplacement, evaluateRbf, type RbfControlPoint, type RbfField } from '../rbf/rbf.ts';
+import { detHypot } from '../math/detMath.ts';
 
 export type MorphContactKind = 'proximalMesial' | 'proximalDistal' | 'antagonist';
 
@@ -427,7 +428,7 @@ function signedDistanceToMesh(
 ): SignedResult {
   const scp = signedClosestPoint(mesh, bvh, pseudonormals, point);
   const n = faceNormalUnnormalized(mesh, scp.triangleIndex);
-  const nl = Math.hypot(n[0], n[1], n[2]);
+  const nl = detHypot(n[0], n[1], n[2]);
   if (!(nl > 0)) {
     // A degenerate nearest triangle: the pseudonormal sign is only as
     // trustworthy as its zero-area face normal — fail closed rather than let a
@@ -495,7 +496,7 @@ export function newtonContactTarget(
   let nx = cp0.point[0] - center[0];
   let ny = cp0.point[1] - center[1];
   let nz = cp0.point[2] - center[2];
-  const nl = Math.hypot(nx, ny, nz);
+  const nl = detHypot(nx, ny, nz);
   if (nl > 0) {
     nx /= nl;
     ny /= nl;
@@ -576,7 +577,7 @@ export function refineContactTarget(
     let gx = x[0] - scp.point[0];
     let gy = x[1] - scp.point[1];
     let gz = x[2] - scp.point[2];
-    const gl = Math.hypot(gx, gy, gz);
+    const gl = detHypot(gx, gy, gz);
     if (gl > CONTACT_GRADIENT_NOISE_MM) {
       const sg = scp.signedDistance < 0 ? -1 : 1;
       gx = (sg * gx) / gl;
@@ -591,7 +592,7 @@ export function refineContactTarget(
     x = [x[0] - r * gx, x[1] - r * gy, x[2] - r * gz];
   }
   const sx = signedDistanceToMesh(x, mesh, bvh, pseudonormals, kind).signedDistance;
-  const travel = Math.hypot(x[0] - center[0], x[1] - center[1], x[2] - center[2]);
+  const travel = detHypot(x[0] - center[0], x[1] - center[1], x[2] - center[2]);
   const travelBound = Math.max(0, newton.initialSignedDistance) + targetPen + maxExtraTravel;
   if (Math.abs(sx + targetPen) <= CONTACT_TARGET_TOLERANCE_MM && travel <= travelBound) {
     return { target: x, clampBound: false, accepted: true };
@@ -617,7 +618,7 @@ function heightBandFilter(
   if (!(Number.isFinite(lo) && Number.isFinite(hi) && lo >= 0 && hi <= 1 && lo < hi)) {
     throw new RangeError(`planAnatomyMorph: contact "${kind}" height band [${lo}, ${hi}] must satisfy 0 ≤ min < max ≤ 1`);
   }
-  const al = Math.hypot(band.axis[0], band.axis[1], band.axis[2]);
+  const al = detHypot(band.axis[0], band.axis[1], band.axis[2]);
   if (!(Number.isFinite(al) && al > 0)) throw new RangeError(`planAnatomyMorph: contact "${kind}" height band axis must be non-zero and finite`);
   const a: Vec3 = [band.axis[0] / al, band.axis[1] / al, band.axis[2] / al];
   let ox = 0;
@@ -998,7 +999,7 @@ export function solveAnatomyMorph(plan: AnatomyMorphPlan, strengths?: MorphStren
     const dx = morphedPositions[v * 3]! - plan.positions[v * 3]!;
     const dy = morphedPositions[v * 3 + 1]! - plan.positions[v * 3 + 1]!;
     const dz = morphedPositions[v * 3 + 2]! - plan.positions[v * 3 + 2]!;
-    const d = Math.hypot(dx, dy, dz);
+    const d = detHypot(dx, dy, dz);
     if (d > sealBetweenPins) sealBetweenPins = d;
   }
 
@@ -1019,7 +1020,7 @@ export function solveAnatomyMorph(plan: AnatomyMorphPlan, strengths?: MorphStren
  * finish-line seal measurement). */
 function evaluateFieldMagnitude(field: RbfField, p: Vec3): number {
   const d = evaluateRbf(field, p);
-  return Math.hypot(d[0], d[1], d[2]);
+  return detHypot(d[0], d[1], d[2]);
 }
 
 /**

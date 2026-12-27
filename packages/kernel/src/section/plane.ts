@@ -7,6 +7,7 @@
 // canonical, deterministic construction so both code paths agree on exactly
 // where "the plane" is and which direction its local (e1, e2) axes point.
 import type { Vec3 } from '../bvh/geometry.ts';
+import { detHypot } from '../math/detMath.ts';
 
 /** A plane in kernel world coordinates (Float64 mm). `normal` need not be
  * unit length — every consumer normalizes it via `normalizePlane` below —
@@ -63,7 +64,7 @@ function cross(a: Vec3, b: Vec3): Vec3 {
 }
 
 function normalize(v: Vec3): Vec3 {
-  const length = Math.hypot(v[0], v[1], v[2]);
+  const length = detHypot(v[0], v[1], v[2]);
   return [v[0] / length, v[1] / length, v[2] / length];
 }
 
@@ -80,7 +81,7 @@ function normalize(v: Vec3): Vec3 {
  * `MIN_NORMAL_LENGTH`.
  */
 export function normalizePlane(plane: Plane): PlaneBasis {
-  const rawLength = Math.hypot(plane.normal[0], plane.normal[1], plane.normal[2]);
+  const rawLength = detHypot(plane.normal[0], plane.normal[1], plane.normal[2]);
   if (!Number.isFinite(rawLength) || rawLength < MIN_NORMAL_LENGTH) {
     throw new DegeneratePlaneError();
   }

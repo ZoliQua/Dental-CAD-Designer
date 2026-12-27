@@ -108,7 +108,7 @@
 // operating range.
 import type { Vec3 } from '../bvh/geometry.ts';
 import { MESH_WELD_EPSILON_MM } from '../intake/weld.ts';
-import { detPow } from '../math/detMath.ts';
+import { detHypot, detPow } from '../math/detMath.ts';
 
 /** Centripetal parametrization exponent — see this module's top doc. Not
  * exposed as a caller-configurable option: alpha=0.5 is the property this
@@ -123,7 +123,7 @@ const CENTRIPETAL_ALPHA = 0.5;
 export const ARC_LENGTH_SUBSTEPS = 64;
 
 function dist(a: Vec3, b: Vec3): number {
-  return Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+  return detHypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 }
 
 /** Affine (lerp) combination of two points — see this module's top doc:

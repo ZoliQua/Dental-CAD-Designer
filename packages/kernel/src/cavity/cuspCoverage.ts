@@ -57,7 +57,7 @@ import type { IndexedMesh } from '../mesh/types.ts';
 import type { Vec3 } from '../bvh/geometry.ts';
 import { dot, triangleUnitNormal, triangleVertexPositions } from '../axis/vec.ts';
 import { classifyCavityRegions } from './regions.ts';
-import { detCos } from '../math/detMath.ts';
+import { detCos, detHypot } from '../math/detMath.ts';
 
 // ---------------------------------------------------------------------------
 // Documented algorithm parameters (NOT clinical values)
@@ -152,7 +152,7 @@ function vertexPos(mesh: IndexedMesh, v: number): Vec3 {
 }
 
 function normalizeAxis(axis: Vec3, name: string): Vec3 {
-  const len = Math.hypot(axis[0], axis[1], axis[2]);
+  const len = detHypot(axis[0], axis[1], axis[2]);
   if (!(len > 0)) throw new TypeError(`${name}: insertionAxis must be a non-zero vector`);
   return [axis[0] / len, axis[1] / len, axis[2] / len];
 }

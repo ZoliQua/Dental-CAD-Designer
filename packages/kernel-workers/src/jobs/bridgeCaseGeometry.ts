@@ -8,6 +8,7 @@
 // `.ts` extension: reachable from the Node worker entry's import closure — see
 // CLAUDE.md's "Import extension convention".
 import {
+  detHypot,
   buildBvh,
   buildPlacementTransform,
   buildPonticUnit,
@@ -72,7 +73,7 @@ export const fitRidgeCrestJob = async (payload: FitRidgeCrestPayload, ctx: JobCo
   ctx.progress(0);
   const mesh = { positions: payload.gingivaPositions, indices: payload.gingivaIndices };
   const up = payload.upHint;
-  const l = Math.hypot(up[0], up[1], up[2]);
+  const l = detHypot(up[0], up[1], up[2]);
   if (!(l > 0)) throw new TypeError('fitRidgeCrest: upHint must be non-zero');
   const u: Vec3 = [up[0] / l, up[1] / l, up[2] / l];
   const origin: Vec3 = [

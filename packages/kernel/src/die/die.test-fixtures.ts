@@ -24,7 +24,7 @@
 // Frame: X mesio-distal, Z occlusal. Units mm. Deterministic Float64.
 import type { Vec3 } from '../bvh/geometry.ts';
 import type { IndexedMesh } from '../mesh/types.ts';
-import { detCos, detSin } from '../math/detMath.ts';
+import { detCos, detHypot, detSin } from '../math/detMath.ts';
 
 export interface OpenArchPrepParams {
   readonly segments: number;
@@ -88,7 +88,7 @@ function dieProfile(p: OpenArchPrepParams): Array<[number, number]> {
   }
   prof.push([p.topRadiusMm, p.topZMm]);
   const taper: [number, number] = [p.topRadiusMm - p.marginRadiusMm, p.topZMm - mz];
-  const taperLen = Math.hypot(taper[0], taper[1]);
+  const taperLen = detHypot(taper[0], taper[1]);
   prof.push([
     p.marginRadiusMm + (taper[0] / taperLen) * CORNER_REFINEMENT_MM,
     mz + (taper[1] / taperLen) * CORNER_REFINEMENT_MM,
@@ -109,7 +109,7 @@ function neighbourLift(x: number, y: number, p: OpenArchPrepParams): number {
   if (n === null) return 0;
   let lift = 0;
   for (const cx of [-n.centreMm, n.centreMm]) {
-    const d = Math.hypot(x - cx, y) / n.radiusMm;
+    const d = detHypot(x - cx, y) / n.radiusMm;
     if (d < 1) lift = Math.max(lift, n.heightMm * Math.sqrt(1 - d * d * d * d));
   }
   return lift;

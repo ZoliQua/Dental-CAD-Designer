@@ -62,6 +62,7 @@ import type { IndexedMesh } from '../mesh/types.ts';
 import { evaluateSurfacePoint } from '../geodesic/surfacePoint.ts';
 import type { SurfacePoint } from '../geodesic/types.ts';
 import { MESH_WELD_EPSILON_MM } from '../intake/weld.ts';
+import { detHypot } from '../math/detMath.ts';
 
 /** The subset of shared-types' `MarginAnchor` this adapter reads/writes —
  * duplicated locally (not imported from `@dqcad/shared-types`), matching
@@ -228,7 +229,7 @@ export function fromMarginLine(marginLine: MarginLineLike, mesh?: IndexedMesh): 
         );
       }
       const reconstructed = evaluateSurfacePoint(mesh, toSurfacePoint(anchor));
-      const deviationMm = Math.hypot(
+      const deviationMm = detHypot(
         reconstructed[0] - anchor.position[0],
         reconstructed[1] - anchor.position[1],
         reconstructed[2] - anchor.position[2],

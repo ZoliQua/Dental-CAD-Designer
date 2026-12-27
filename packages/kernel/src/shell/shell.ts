@@ -120,7 +120,7 @@ import { orthonormalBasis } from '../axis/hemisphere.ts';
 import { distanceToClosedPolyline } from '../offset/innerSurfaceOffset.ts';
 import { cleanupMesh } from '../boolean/manifold.ts';
 import { closedEdgeLoopProblem } from '../mesh/edgeLoop.ts';
-import { detAtan2 } from '../math/detMath.ts';
+import { detAtan2, detHypot } from '../math/detMath.ts';
 
 // ---------------------------------------------------------------------------
 // Errors
@@ -225,7 +225,7 @@ export interface ConstructShellResult {
 }
 
 function normalizeAxis(v: Vec3): Vec3 {
-  const len = Math.hypot(v[0], v[1], v[2]);
+  const len = detHypot(v[0], v[1], v[2]);
   if (!(len > 0)) throw new TypeError('constructShell: insertionAxis must be a non-zero vector');
   return [v[0] / len, v[1] / len, v[2] / len];
 }
@@ -618,7 +618,7 @@ export function stitchMarginBand(
     for (let k = 1; k <= order.length; k++) {
       const [x0, y0] = projUV(get(order[k - 1]!));
       const [x1, y1] = projUV(get(order[k % order.length]!));
-      t.push(t[k - 1]! + Math.hypot(x1 - x0, y1 - y0));
+      t.push(t[k - 1]! + detHypot(x1 - x0, y1 - y0));
     }
     const total = t[order.length]!;
     return t.map((x) => x / total);
@@ -881,7 +881,7 @@ export function measureWallThickness(
       const dx = near[0] - sample[0];
       const dy = near[1] - sample[1];
       const dz = near[2] - sample[2];
-      const len = Math.hypot(dx, dy, dz);
+      const len = detHypot(dx, dy, dz);
       if (len > 0) {
         const dot = Math.abs((dx * axis[0] + dy * axis[1] + dz * axis[2]) / len);
         occlusal = dot >= OCCLUSAL_WALL_COS;
@@ -906,9 +906,9 @@ export function measureWallThickness(
       const a = meshVertex(source, ia);
       const b = meshVertex(source, ib);
       const c = meshVertex(source, ic);
-      const eAB = Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
-      const eBC = Math.hypot(b[0] - c[0], b[1] - c[1], b[2] - c[2]);
-      const eCA = Math.hypot(c[0] - a[0], c[1] - a[1], c[2] - a[2]);
+      const eAB = detHypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+      const eBC = detHypot(b[0] - c[0], b[1] - c[1], b[2] - c[2]);
+      const eCA = detHypot(c[0] - a[0], c[1] - a[1], c[2] - a[2]);
       const longest = Math.max(eAB, eBC, eCA);
       const n = Math.min(MAX_THICKNESS_SUBDIV, Math.max(1, Math.ceil(longest / maxSpacing)));
       if (longest / n > achievedSpacingMm) achievedSpacingMm = longest / n;
@@ -1067,7 +1067,7 @@ export function autoThickenOuter(
       let dx = p[0] - cp.point[0];
       let dy = p[1] - cp.point[1];
       let dz = p[2] - cp.point[2];
-      const len = Math.hypot(dx, dy, dz);
+      const len = detHypot(dx, dy, dz);
       if (!(len > 0)) continue; // sits ON the inner surface — no safe direction
       dx /= len;
       dy /= len;
@@ -1076,7 +1076,7 @@ export function autoThickenOuter(
       const ox = origin[v * 3]!;
       const oy = origin[v * 3 + 1]!;
       const oz = origin[v * 3 + 2]!;
-      const already = Math.hypot(p[0] - ox, p[1] - oy, p[2] - oz);
+      const already = detHypot(p[0] - ox, p[1] - oy, p[2] - oz);
       const step = Math.max(0, Math.min(want, params.maxDisplacementMm - already));
       if (step <= 0) continue;
       positions[v * 3] = p[0] + dx * step;
@@ -1094,7 +1094,7 @@ export function autoThickenOuter(
   for (let v = 0; v < vCount; v++) {
     if (!everDisplaced[v]) continue;
     displacedVertexCount++;
-    const total = Math.hypot(
+    const total = detHypot(
       positions[v * 3]! - origin[v * 3]!,
       positions[v * 3 + 1]! - origin[v * 3 + 1]!,
       positions[v * 3 + 2]! - origin[v * 3 + 2]!,

@@ -41,6 +41,7 @@
 // → identical output hashes.
 import type { FdiTooth } from '@dqcad/shared-types';
 import {
+  detHypot,
   buildConnectorFrame,
   loftConnectorProfiles,
   measureConnectorMinArea,
@@ -195,7 +196,7 @@ export function runBridgeConnectorsStage(
     const pA = centroid(handleA.mesh);
     const pB = centroid(handleB.mesh);
     const axisVec: Vec3 = [pB[0] - pA[0], pB[1] - pA[1], pB[2] - pA[2]];
-    const dist = Math.hypot(axisVec[0], axisVec[1], axisVec[2]);
+    const dist = detHypot(axisVec[0], axisVec[1], axisVec[2]);
     const spanMm = dist * spanFraction;
     const axisUnit: Vec3 = [axisVec[0] / dist, axisVec[1] / dist, axisVec[2] / dist];
     const midpoint: Vec3 = [(pA[0] + pB[0]) / 2, (pA[1] + pB[1]) / 2, (pA[2] + pB[2]) / 2];

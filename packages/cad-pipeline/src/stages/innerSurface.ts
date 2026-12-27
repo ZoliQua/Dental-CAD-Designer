@@ -44,6 +44,7 @@
 // margin fit is a phase acceptance criterion, re-measured by `gates/marginFit.ts`.
 import type { FdiTooth, Vec3 } from '@dqcad/shared-types';
 import {
+  detHypot,
   buildInnerSurface,
   computeMarginLoopFrame,
   marginLoopPolyline,
@@ -104,7 +105,7 @@ function marginCentroid(loop: readonly Vec3[]): Vec3 {
 }
 
 function normalize(v: Vec3): Vec3 {
-  const len = Math.hypot(v[0], v[1], v[2]);
+  const len = detHypot(v[0], v[1], v[2]);
   if (!(len > 0)) throw new TypeError('innerSurface stage: insertionAxis must be a non-zero vector');
   return [v[0] / len, v[1] / len, v[2] / len];
 }

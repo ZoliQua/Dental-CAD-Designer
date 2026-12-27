@@ -30,6 +30,7 @@
 // pivot sequence is therefore a pure function of the input matrix, and so is
 // every subsequent arithmetic operation.
 import type { Vec3 } from '../bvh/geometry.ts';
+import { detHypot } from '../math/detMath.ts';
 
 export class SingularMatrixError extends Error {
   constructor(message: string) {
@@ -151,5 +152,5 @@ export function solveDenseSingle(A: Float64Array, n: number, b: Float64Array): n
 /** Small helper the RBF builder shares: squared Euclidean distance between two
  * `Vec3`s (kept here so both the solver's own tests and rbf.ts can use it). */
 export function distanceVec3(a: Vec3, b: Vec3): number {
-  return Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+  return detHypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 }

@@ -73,6 +73,7 @@ import { evaluateSurfacePoint, triangleVertexIndices } from '../geodesic/surface
 import { oneRingVertices } from '../halfedge/iterate.ts';
 import { MinHeap } from '../geodesic/heap.ts';
 import { triangleAreaMm2, triangleUnitNormal, triangleVertexPositions } from './vec.ts';
+import { detHypot } from '../math/detMath.ts';
 
 /** A triangle-index SUBSET of a mesh — sorted ascending, de-duplicated.
  * Never a separate mesh (kernel data is never decimated — see this
@@ -101,7 +102,7 @@ function vertexPos(mesh: IndexedMesh, v: number): Vec3 {
 }
 
 function dist3(a: Vec3, b: Vec3): number {
-  return Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+  return detHypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 }
 
 /**

@@ -32,6 +32,7 @@ import {
   type IndexedMesh,
   detCos,
   detSin,
+  detHypot,
 } from '@dqcad/kernel';
 import { parseStl } from '@dqcad/io';
 import { loadToothAssetInProcess } from '@dqcad/tooth-library';
@@ -204,7 +205,7 @@ function keepHalfSpace(mesh: IndexedMesh, planePoint: Vec3, normal: Vec3): Index
 function bisector(a: Vec3, b: Vec3): { point: Vec3; normal: Vec3 } {
   const point: Vec3 = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2];
   const nx = b[0] - a[0], ny = b[1] - a[1], nz = b[2] - a[2];
-  const l = Math.hypot(nx, ny, nz) || 1;
+  const l = detHypot(nx, ny, nz) || 1;
   return { point, normal: [nx / l, ny / l, nz / l] };
 }
 

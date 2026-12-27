@@ -66,6 +66,7 @@ import type { IndexedMesh } from '../mesh/types.ts';
 import type { Vec3 } from '../bvh/geometry.ts';
 import { MESH_WELD_EPSILON_MM } from '../intake/weld.ts';
 import { orthonormalBasis } from '../axis/hemisphere.ts';
+import { detHypot } from '../math/detMath.ts';
 
 /** Minimum DEDUPLICATED point count for a margin band to be geometrically
  * meaningful — mirrors `margin/validate.ts`'s own `MARGIN_VALIDATE_MIN_ANCHOR_COUNT`
@@ -126,7 +127,7 @@ export interface MarginBandInput {
 }
 
 function dist3(a: Vec3, b: Vec3): number {
-  return Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+  return detHypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 }
 
 /**
@@ -240,7 +241,7 @@ export function computeMarginLoopFrame(loopPoints: readonly Vec3[]): MarginLoopF
   const centroidMm: Vec3 = [cx / n, cy / n, cz / n];
 
   const raw = newellNormalUnnormalized(loopPoints);
-  const len = Math.hypot(raw[0], raw[1], raw[2]);
+  const len = detHypot(raw[0], raw[1], raw[2]);
   if (!(len > 0)) {
     throw new DegenerateMarginLoopNormalError();
   }
@@ -272,7 +273,7 @@ export interface MarginLoopMeshResult {
 }
 
 function normalizeDirection(direction: Vec3): Vec3 {
-  const len = Math.hypot(direction[0], direction[1], direction[2]);
+  const len = detHypot(direction[0], direction[1], direction[2]);
   if (!(len > 0)) {
     throw new TypeError('marginLoopMesh: direction must be a non-zero-length vector');
   }

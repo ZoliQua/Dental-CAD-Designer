@@ -85,7 +85,7 @@
 // signed volume / zero degenerate triangles via `analyzeMesh`.
 import type { IndexedMesh } from '../mesh/types.ts';
 import { orientNormalsConsistently } from '../intake/orient.ts';
-import { detCos, detSin } from '../math/detMath.ts';
+import { detCos, detHypot, detSin } from '../math/detMath.ts';
 
 type Vec3 = readonly [number, number, number];
 
@@ -642,10 +642,10 @@ export function modOnlayCavityMesh(opts: ModOnlayCavityMeshOptions = {}): ModOnl
   // with p1 (c up the bevel) -> p2 (c down the wall).
   const bevelDy = covMarginY - isthmusHalfWidthMm; // toward +y (lingual-ward)
   const bevelDz = reductionTableZ - covMarginZ; // downward
-  const bevelLen = Math.hypot(bevelDy, bevelDz);
+  const bevelLen = detHypot(bevelDy, bevelDz);
   const wallDy = isthmusHalfWidthMm - isthmusFloorHalfWidthMm; // toward +y (draft)
   const wallDz = floorZ - reductionTableZ; // downward
-  const wallLen = Math.hypot(wallDy, wallDz);
+  const wallLen = detHypot(wallDy, wallDz);
   if (!(junctionChamferMm >= 0)) throw new RangeError('modOnlayCavityMesh: junctionChamferMm must be >= 0');
   if (junctionChamferMm > 0 && !(junctionChamferMm < bevelLen && junctionChamferMm < wallLen)) {
     throw new RangeError(

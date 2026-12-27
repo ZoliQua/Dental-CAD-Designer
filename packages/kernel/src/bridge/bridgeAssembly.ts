@@ -73,6 +73,7 @@ import type { IndexedMesh } from '../mesh/types.ts';
 import type { Vec3 } from '../bvh/geometry.ts';
 import { analyzeMesh } from '../intake/analyze.ts';
 import { union } from '../boolean/manifold.ts';
+import { detHypot } from '../math/detMath.ts';
 
 /** Why a bridge assembly failed. `non-watertight-input`: a supplied solid was not
  * a watertight 2-manifold (repair first). `disjoint`: the union did not fuse into
@@ -208,7 +209,7 @@ function radialAxial(p: Vec3, region: FitRegionDescriptor): { radial: number; ax
   const px = dx - axial * region.axis[0];
   const py = dy - axial * region.axis[1];
   const pz = dz - axial * region.axis[2];
-  return { radial: Math.hypot(px, py, pz), axial };
+  return { radial: detHypot(px, py, pz), axial };
 }
 
 /**

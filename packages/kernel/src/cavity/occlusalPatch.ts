@@ -105,7 +105,7 @@ import { marginLoopPolyline } from '../margin/band.ts';
 import { dedupLoop, MARGIN_DEDUP_EPSILON_MM } from '../offset/innerSurfaceSolid.ts';
 import { classifyCavityRegions } from './regions.ts';
 import type { SeamEdge } from './seamDihedral.ts';
-import { detAcos, detCos } from '../math/detMath.ts';
+import { detAcos, detCos, detHypot } from '../math/detMath.ts';
 
 // ---------------------------------------------------------------------------
 // Documented algorithm parameters (NOT clinical values)
@@ -401,7 +401,7 @@ export function buildOcclusalPatch(
   insertionAxis: Vec3,
   options: OcclusalPatchOptions = {},
 ): OcclusalPatchResult {
-  const axisLen = Math.hypot(insertionAxis[0], insertionAxis[1], insertionAxis[2]);
+  const axisLen = detHypot(insertionAxis[0], insertionAxis[1], insertionAxis[2]);
   if (!(axisLen > 0)) {
     throw new TypeError('buildOcclusalPatch: insertionAxis must be a non-zero vector');
   }
@@ -493,7 +493,7 @@ export function buildOcclusalPatch(
     const Di = sub(Li, Bi);
     const dAlong = dot(Di, axisUnit);
     const Dperp = sub(Di, scale(axisUnit, dAlong));
-    const dPerpLen = Math.hypot(Dperp[0], Dperp[1], Dperp[2]);
+    const dPerpLen = detHypot(Dperp[0], Dperp[1], Dperp[2]);
     const ehat = dPerpLen > 0 ? scale(Dperp, 1 / dPerpLen) : ([0, 0, 0] as Vec3);
 
     const nB = stationNormal(surroundingNormal, labels, bOutlineIdx[i]!, n);
@@ -553,7 +553,7 @@ export function buildOcclusalPatch(
     const Q = freeRun;
     const cum = (arr: Vec3[]): number[] => {
       const s = [0];
-      for (let i = 1; i < arr.length; i++) s.push(s[i - 1]! + Math.hypot(arr[i]![0] - arr[i - 1]![0], arr[i]![1] - arr[i - 1]![1], arr[i]![2] - arr[i - 1]![2]));
+      for (let i = 1; i < arr.length; i++) s.push(s[i - 1]! + detHypot(arr[i]![0] - arr[i - 1]![0], arr[i]![1] - arr[i - 1]![1], arr[i]![2] - arr[i - 1]![2]));
       const tot = s[s.length - 1]! || 1;
       return s.map((x) => x / tot);
     };
@@ -628,8 +628,8 @@ export function buildOcclusalPatch(
 }
 
 function angleDeg(a: Vec3, b: Vec3): number {
-  const la = Math.hypot(a[0], a[1], a[2]);
-  const lb = Math.hypot(b[0], b[1], b[2]);
+  const la = detHypot(a[0], a[1], a[2]);
+  const lb = detHypot(b[0], b[1], b[2]);
   if (!(la > 0 && lb > 0)) return 0;
   const c = Math.max(-1, Math.min(1, dot(a, b) / (la * lb)));
   return (detAcos(c) * 180) / Math.PI;

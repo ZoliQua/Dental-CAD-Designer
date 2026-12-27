@@ -37,6 +37,7 @@
 // the nominal type name (the same layer-boundary convention axisStore/
 // marginStore document for their duplicated summary shapes).
 import {
+  detHypot,
   KERNEL_VERSION,
   cervicalEmergenceOffsetMm,
   type JobName,
@@ -1067,7 +1068,7 @@ class CrownDesignEngine {
     cz /= n;
     let marginR = 0;
     for (const p of session.marginPoints) {
-      marginR += Math.hypot(p[0] - cx, p[1] - cy);
+      marginR += detHypot(p[0] - cx, p[1] - cy);
     }
     marginR /= n;
     // The prep height is measured on the PREPARED DIE along the insertion
@@ -1075,7 +1076,7 @@ class CrownDesignEngine {
     // a tilted axis would read the wrong direction.
     const die = session.die;
     if (!die) throw new CrownStageOrderError('anatomy', 'prepDieIncomplete');
-    const axisLen = Math.hypot(session.insertionAxis[0], session.insertionAxis[1], session.insertionAxis[2]);
+    const axisLen = detHypot(session.insertionAxis[0], session.insertionAxis[1], session.insertionAxis[2]);
     const ax = session.insertionAxis[0] / axisLen;
     const ay = session.insertionAxis[1] / axisLen;
     const az = session.insertionAxis[2] / axisLen;

@@ -27,6 +27,7 @@
 // `.ts` extension: reachable from the Node worker entry's import closure — see
 // CLAUDE.md's "Import extension convention".
 import {
+  detHypot,
   assessSharedAxis,
   buildBvh,
   closestPoint,
@@ -115,7 +116,7 @@ const PREP_REGION_SLACK_MM = 1e-6;
  * within the margin's lateral radius about its centroid (⊥ `axis`) and at or
  * above its lowest point along `axis`. */
 function prepRegion(mesh: IndexedMesh, loop: readonly Vec3[], axis: Vec3): AxisRegion {
-  const l = Math.hypot(axis[0], axis[1], axis[2]);
+  const l = detHypot(axis[0], axis[1], axis[2]);
   const a: Vec3 = [axis[0] / l, axis[1] / l, axis[2] / l];
   let cx = 0;
   let cy = 0;
@@ -131,7 +132,7 @@ function prepRegion(mesh: IndexedMesh, loop: readonly Vec3[], axis: Vec3): AxisR
     const dy = y - c[1];
     const dz = z - c[2];
     const h = dx * a[0] + dy * a[1] + dz * a[2];
-    return [Math.hypot(dx - h * a[0], dy - h * a[1], dz - h * a[2]), h];
+    return [detHypot(dx - h * a[0], dy - h * a[1], dz - h * a[2]), h];
   };
   let maxRadial = 0;
   let minAxial = Infinity;
@@ -255,7 +256,7 @@ export const bridgeAbutmentSurfacesJob = async (
   let sharedAxis: BridgeSharedAxisAssessmentPayload | undefined;
   if (payload.assess) {
     const regions = payload.abutments.map((ab) => prepRegion(mesh, rebuildLoop(ab.marginLoop), insertionAxis));
-    const l = Math.hypot(insertionAxis[0], insertionAxis[1], insertionAxis[2]);
+    const l = detHypot(insertionAxis[0], insertionAxis[1], insertionAxis[2]);
     const assessment = assessSharedAxis(mesh, bvh, regions, [insertionAxis[0] / l, insertionAxis[1] / l, insertionAxis[2] / l]);
     sharedAxis = {
       acceptable: assessment.sharedAxisAcceptable,

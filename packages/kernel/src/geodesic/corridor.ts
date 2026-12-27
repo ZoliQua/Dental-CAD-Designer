@@ -119,6 +119,7 @@ import { MinHeap } from './heap.ts';
 import { placeFirstFace, placeNextFace, vec2Sub, vec2Length, type FacePlacement, type Vec2 } from './unfold.ts';
 import { evaluateSurfacePoint, vertexIndexIfExact } from './surfacePoint.ts';
 import type { SurfacePoint } from './types.ts';
+import { detHypot } from '../math/detMath.ts';
 
 function faceCentroid2D(p: readonly [Vec2, Vec2, Vec2]): Vec2 {
   return { x: (p[0].x + p[1].x + p[2].x) / 3, y: (p[0].y + p[1].y + p[2].y) / 3 };
@@ -152,7 +153,7 @@ function faceCentroid3D(mesh: IndexedMesh, corners: readonly [number, number, nu
  * usefully bias exploration, which the straight-line chord distance does. */
 function heuristicToEnd(mesh: IndexedMesh, corners: readonly [number, number, number], endPos: readonly [number, number, number]): number {
   const c = faceCentroid3D(mesh, corners);
-  return Math.hypot(c[0] - endPos[0], c[1] - endPos[1], c[2] - endPos[2]);
+  return detHypot(c[0] - endPos[0], c[1] - endPos[1], c[2] - endPos[2]);
 }
 
 /** Thrown when no face-adjacency route exists between `start`'s triangle and

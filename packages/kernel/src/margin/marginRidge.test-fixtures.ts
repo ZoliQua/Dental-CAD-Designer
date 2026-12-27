@@ -92,7 +92,7 @@
 // small-radius feature — see that test file for the exact derivation), not
 // a fresh closed-form re-derivation of the blended arc's own curve.
 import type { IndexedMesh } from '../mesh/types.ts';
-import { detAtan2, detCos, detSin } from '../math/detMath.ts';
+import { detAtan2, detCos, detHypot, detSin } from '../math/detMath.ts';
 
 type Vec2 = readonly [number, number]; // (r, z)
 type Vec3 = readonly [number, number, number];
@@ -184,7 +184,7 @@ function sub2(a: Vec2, b: Vec2): Vec2 {
   return [a[0] - b[0], a[1] - b[1]];
 }
 function normalize2(v: Vec2): Vec2 {
-  const len = Math.hypot(v[0], v[1]);
+  const len = detHypot(v[0], v[1]);
   return [v[0] / len, v[1] / len];
 }
 

@@ -68,6 +68,7 @@ import type {
   Vec3,
 } from '@dqcad/shared-types';
 import {
+  detHypot,
   KERNEL_VERSION,
   MARGIN_SEARCH_RADIUS_MM,
   NoClosureError,
@@ -1627,7 +1628,7 @@ function pointToSegmentDistance(p: Vec3, a: Vec3, b: Vec3): number {
   const ap: Vec3 = [p[0] - a[0], p[1] - a[1], p[2] - a[2]];
   const t = abLenSq === 0 ? 0 : Math.min(1, Math.max(0, (ap[0] * ab[0] + ap[1] * ab[1] + ap[2] * ab[2]) / abLenSq));
   const closest: Vec3 = [a[0] + ab[0] * t, a[1] + ab[1] * t, a[2] + ab[2] * t];
-  return Math.hypot(p[0] - closest[0], p[1] - closest[1], p[2] - closest[2]);
+  return detHypot(p[0] - closest[0], p[1] - closest[1], p[2] - closest[2]);
 }
 
 /** Finds the segment whose sampled polyline lies closest (ambient distance)
@@ -1729,7 +1730,7 @@ function vecSub3(a: Vec3, b: Vec3): Vec3 {
   return [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 }
 function vecLength3(v: Vec3): number {
-  return Math.hypot(v[0], v[1], v[2]);
+  return detHypot(v[0], v[1], v[2]);
 }
 function vecNormalize3(v: Vec3): Vec3 {
   const len = vecLength3(v);

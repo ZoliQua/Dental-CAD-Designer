@@ -95,7 +95,7 @@ import { closestPoint } from '../bvh/closestPoint.ts';
 import type { Vec3 } from '../bvh/geometry.ts';
 import { applyMat4ToPoint, IDENTITY_MAT4, multiplyMat4, type Mat3, type Mat4 } from './transform.ts';
 import { samplePointsOnMesh } from './sampling.ts';
-import { detCos, detSin } from '../math/detMath.ts';
+import { detCos, detHypot, detSin } from '../math/detMath.ts';
 
 function sub(a: Vec3, b: Vec3): Vec3 {
   return [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
@@ -128,7 +128,7 @@ function triangleVertices(mesh: IndexedMesh, t: number): [Vec3, Vec3, Vec3] {
 function triangleUnitNormal(mesh: IndexedMesh, t: number): Vec3 {
   const [a, b, c] = triangleVertices(mesh, t);
   const n = cross(sub(b, a), sub(c, a));
-  const len = Math.hypot(n[0], n[1], n[2]);
+  const len = detHypot(n[0], n[1], n[2]);
   return len > 0 ? [n[0] / len, n[1] / len, n[2] / len] : [0, 0, 0];
 }
 
@@ -186,7 +186,7 @@ function solveDense6(aIn: Float64Array[], bIn: Float64Array): Float64Array | nul
  * away from a proper orthonormal rotation matrix (see this file's module
  * doc, step 6). Returns the identity rotation for `|r| ~ 0`. */
 function rodrigues(r: Vec3): Mat3 {
-  const theta = Math.hypot(r[0], r[1], r[2]);
+  const theta = detHypot(r[0], r[1], r[2]);
   if (theta < 1e-15) {
     return [
       [1, 0, 0],

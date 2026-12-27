@@ -23,6 +23,7 @@
 import type { IndexedMesh } from '../mesh/types.ts';
 import type { Vec3 } from '../bvh/geometry.ts';
 import { mulberry32, type Rng } from './prng.ts';
+import { detHypot } from '../math/detMath.ts';
 
 function triangleVertices(mesh: IndexedMesh, t: number): [Vec3, Vec3, Vec3] {
   const i0 = mesh.indices[t * 3]!;
@@ -42,7 +43,7 @@ function triangleArea(a: Vec3, b: Vec3, c: Vec3): number {
   const cx = aby * acz - abz * acy;
   const cy = abz * acx - abx * acz;
   const cz = abx * acy - aby * acx;
-  return 0.5 * Math.hypot(cx, cy, cz);
+  return 0.5 * detHypot(cx, cy, cz);
 }
 
 /** Smallest index `i` such that `cumulative[i] >= target` — plain binary

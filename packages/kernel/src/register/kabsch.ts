@@ -43,6 +43,7 @@
 // global alignment of the full surfaces, which is `icpRefine`'s job.
 import type { Vec3 } from '../bvh/geometry.ts';
 import { composeRigid, type Mat3, type Mat4 } from './transform.ts';
+import { detHypot } from '../math/detMath.ts';
 
 /** Two pairwise-coincident points closer than this are rejected as
  * degenerate — 1e-6 mm (1 nm), the SAME magnitude as undercutScan's
@@ -100,7 +101,7 @@ function scale(a: Vec3, s: number): Vec3 {
   return [a[0] * s, a[1] * s, a[2] * s];
 }
 function norm(a: Vec3): number {
-  return Math.hypot(a[0], a[1], a[2]);
+  return detHypot(a[0], a[1], a[2]);
 }
 function matVec(m: Mat3, v: Vec3): Vec3 {
   return [dot(m[0], v), dot(m[1], v), dot(m[2], v)];

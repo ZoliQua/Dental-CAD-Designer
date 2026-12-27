@@ -26,6 +26,7 @@
 // parameter properties anywhere in this file (the Task 1 worker-loader landmine)
 // — there are no classes here; the payload/result are plain interfaces.
 import {
+  detHypot,
   buildOcclusalPatch,
   measureSeamDihedral,
   type MeshStats,
@@ -131,7 +132,7 @@ export const cavityOcclusalPatchJob = async (payload: CavityOcclusalPatchPayload
   if (!payload.cavityOutline || payload.cavityOutline.length < 9) {
     throw new TypeError(`cavityOcclusalPatch: cavityOutline must have >= 3 points (>= 9 flat coords)`);
   }
-  const axisLen = Math.hypot(insertionAxis[0], insertionAxis[1], insertionAxis[2]);
+  const axisLen = detHypot(insertionAxis[0], insertionAxis[1], insertionAxis[2]);
   if (!(axisLen > 0)) {
     throw new TypeError('cavityOcclusalPatch: insertionAxis must be a non-zero vector');
   }

@@ -42,11 +42,12 @@ const DETERMINISTIC_MATH_RULES = {
       'acosh',
       'atanh',
       'cbrt',
+      'hypot',
     ].map((property) => ({
       object: 'Math',
       property,
       message:
-        'Math transcendentals are not bit-identical across platforms — use the detMath port (detSin, detCos, detAtan2, …) from @dqcad/kernel.',
+        'not bit-identical across platforms and JavaScript engines — use the detMath port (detSin, detAtan2, detHypot, …) from @dqcad/kernel.',
     })),
   ],
   'no-restricted-syntax': [
@@ -217,9 +218,11 @@ export default tseslint.config(
     // transcendental Math functions are implementation-approximated, and V8's
     // differ in the last bit between arm64 and x64. Geometry code calls the
     // kernel's pure-IEEE fdlibm port (packages/kernel/src/math/detMath.ts)
-    // instead; `**` is `Math.pow`. Tests may compare against `Math.*`.
+    // instead; `**` is `Math.pow`. `Math.hypot` agrees across V8's targets but
+    // not with Firefox's or Safari's engine. Tests may compare against `Math.*`.
     files: [
       'packages/kernel/src/**',
+      'packages/kernel-workers/src/**',
       'packages/io/src/**',
       'packages/cad-pipeline/src/**',
       'packages/tooth-library/src/**',
@@ -228,7 +231,10 @@ export default tseslint.config(
       'apps/client/src/engine/axis.ts',
       'apps/client/src/engine/bridgeCaseGeometry.ts',
       'apps/client/src/engine/bridgeDesign.ts',
+      'apps/client/src/engine/cavityDesign.ts',
+      'apps/client/src/engine/crownDesign.ts',
       'apps/client/src/engine/crownGeometry.ts',
+      'apps/client/src/engine/marginEditor.ts',
     ],
     ignores: ['**/*.test.ts', 'packages/kernel/src/math/detMath.ts'],
     rules: DETERMINISTIC_MATH_RULES,

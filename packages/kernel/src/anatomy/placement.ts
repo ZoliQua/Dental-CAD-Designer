@@ -112,6 +112,7 @@ import {
 import { computeMarginLoopFrame } from '../margin/band.ts';
 import { buildBvh } from '../bvh/build.ts';
 import { raycast } from '../bvh/raycast.ts';
+import { detHypot } from '../math/detMath.ts';
 
 /** A library tooth's canonical local frame — structurally the tooth-library
  * `CanonicalFrame` (origin + three unit, mutually-orthogonal, right-handed
@@ -267,7 +268,7 @@ function cross(a: Vec3, b: Vec3): Vec3 {
   return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 }
 function norm(a: Vec3): number {
-  return Math.hypot(a[0], a[1], a[2]);
+  return detHypot(a[0], a[1], a[2]);
 }
 function normalizeOrThrow(a: Vec3, what: string): Vec3 {
   const len = norm(a);

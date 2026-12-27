@@ -103,6 +103,7 @@ import {
   MARGIN_DEDUP_EPSILON_MM,
   pointInPolygon2d,
 } from '../offset/innerSurfaceSolid.ts';
+import { detHypot } from '../math/detMath.ts';
 
 /** Default radial skirt beyond the margin polygon (mm): the shoulder or
  * chamfer, the sulcus and some gingiva — enough for a wall clear of the
@@ -566,7 +567,7 @@ export function extractPrepDie(
   if (!(Number.isFinite(requiredClearanceMm) && requiredClearanceMm >= 0)) {
     throw new RangeError(`extractPrepDie: requiredClearanceMm must be finite and >= 0, got ${requiredClearanceMm}`);
   }
-  const axisLen = Math.hypot(insertionAxis[0], insertionAxis[1], insertionAxis[2]);
+  const axisLen = detHypot(insertionAxis[0], insertionAxis[1], insertionAxis[2]);
   if (!(Number.isFinite(axisLen) && axisLen > 0)) {
     throw new RangeError('extractPrepDie: the insertion axis must be a finite non-zero vector');
   }
@@ -688,7 +689,7 @@ export function extractPrepDie(
     const b: P2 = [rot[sourceOf[v]! * 3]!, rot[sourceOf[v]! * 3 + 1]!];
     const lateral = Math.max(0, segmentPolygonDistance2d(a, b, poly) - protectBandMm);
     const vertical = Math.max(0, marginMinHeightMm - Math.max(heightOf(u), heightOf(v)));
-    clearanceMm = Math.min(clearanceMm, Math.hypot(lateral, vertical));
+    clearanceMm = Math.min(clearanceMm, detHypot(lateral, vertical));
   }
   if (clearanceMm < requiredClearanceMm) throw new PrepDieClearanceError(clearanceMm, requiredClearanceMm);
 

@@ -40,6 +40,7 @@
 // at the subdivision this task uses does not produce revisiting corridors
 // for the seeded point pairs — see geodesicPath.analytic.test.ts).
 import type { IndexedMesh } from '../mesh/types.ts';
+import { detHypot } from '../math/detMath.ts';
 
 export interface Vec2 {
   readonly x: number;
@@ -51,7 +52,7 @@ export function vec2Sub(a: Vec2, b: Vec2): Vec2 {
 }
 
 export function vec2Length(a: Vec2): number {
-  return Math.hypot(a.x, a.y);
+  return detHypot(a.x, a.y);
 }
 
 /** Twice the signed area of triangle (a, b, c) — positive if a->b->c winds
@@ -68,7 +69,7 @@ function vertexPosition3(mesh: IndexedMesh, v: number): readonly [number, number
 function dist3(mesh: IndexedMesh, a: number, b: number): number {
   const pa = vertexPosition3(mesh, a);
   const pb = vertexPosition3(mesh, b);
-  return Math.hypot(pa[0] - pb[0], pa[1] - pb[1], pa[2] - pb[2]);
+  return detHypot(pa[0] - pb[0], pa[1] - pb[1], pa[2] - pb[2]);
 }
 
 /**

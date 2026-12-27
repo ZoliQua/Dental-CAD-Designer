@@ -46,6 +46,7 @@
 // boundary.
 import { describe, expect, it } from 'vitest';
 import {
+  detHypot,
   analyzeMesh,
   buildBvh,
   closestPointBatch,
@@ -125,7 +126,7 @@ function icosphere(subdivisions: number, radiusMm: number): IndexedMesh {
   const positions = new Float64Array(verts.length * 3);
   for (let i = 0; i < verts.length; i++) {
     const [x, y, z] = verts[i]!;
-    const len = Math.hypot(x, y, z);
+    const len = detHypot(x, y, z);
     const scale = radiusMm / len;
     positions[i * 3] = x * scale;
     positions[i * 3 + 1] = y * scale;

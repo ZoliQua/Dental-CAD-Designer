@@ -121,7 +121,7 @@ import {
   computeTwoZoneSdfGridSlice,
   type InnerSurfaceGapParams,
 } from './innerSurfaceOffset.ts';
-import { detAtan2 } from '../math/detMath.ts';
+import { detAtan2, detHypot } from '../math/detMath.ts';
 
 /** Slices computed between event-loop yields (pure scheduling — see
  * innerSurfaceOffset.ts's identical constant). */
@@ -226,7 +226,7 @@ function validateParams(params: InnerSurfaceSolidParams): void {
   if (!marginLoop || marginLoop.length < 3) {
     throw new TypeError(`innerSurfaceSolid: marginLoop must have >= 3 points, got ${marginLoop?.length ?? 0}`);
   }
-  const len = Math.hypot(insertionAxis[0], insertionAxis[1], insertionAxis[2]);
+  const len = detHypot(insertionAxis[0], insertionAxis[1], insertionAxis[2]);
   if (!(len > 0)) {
     throw new TypeError('innerSurfaceSolid: insertionAxis must be a non-zero vector');
   }
@@ -248,7 +248,7 @@ export interface AxisFrame {
 }
 
 export function axisFrame(insertionAxis: Vec3): AxisFrame {
-  const len = Math.hypot(insertionAxis[0], insertionAxis[1], insertionAxis[2]);
+  const len = detHypot(insertionAxis[0], insertionAxis[1], insertionAxis[2]);
   const w: Vec3 = [insertionAxis[0] / len, insertionAxis[1] / len, insertionAxis[2] / len];
   const { u, v } = orthonormalBasis(w);
   return { u, v, w };
@@ -312,7 +312,7 @@ function prepRoiBboxAxisFrame(
   cz /= n;
   let maxR = 0;
   for (const p of loopRot) {
-    const r = Math.hypot(p[0] - cx, p[1] - cy);
+    const r = detHypot(p[0] - cx, p[1] - cy);
     if (r > maxR) maxR = r;
   }
   const radiusLimit = INNER_SURFACE_ROI_RADIUS_FACTOR * maxR;
@@ -354,7 +354,7 @@ function boundaryVertexLoops(mesh: IndexedMesh): number[][] {
  * `marginLoopPolyline` (`resampledPoints` share a point at every segment
  * boundary). Guards the skirt against degenerate (zero-length) triangles. */
 export function dedupLoop(loop: readonly Vec3[], eps: number): Vec3[] {
-  const d3 = (a: Vec3, b: Vec3): number => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+  const d3 = (a: Vec3, b: Vec3): number => detHypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
   const out: Vec3[] = [loop[0]!];
   for (let i = 1; i < loop.length; i++) {
     if (d3(out[out.length - 1]!, loop[i]!) > eps) out.push(loop[i]!);
@@ -582,7 +582,7 @@ export function skirtToMargin(
       lz += p[2];
     }
     const m = loops[k]!.length;
-    const score = Math.hypot(lx / m - cx, ly / m - cy, lz / m - cz);
+    const score = detHypot(lx / m - cx, ly / m - cy, lz / m - cz);
     // Prefer the largest loop near the margin (tie-break toward more points).
     const adj = score - loops[k]!.length * 1e-9;
     if (adj < bestScore) {
@@ -664,7 +664,7 @@ export function skirtToMargin(
     for (let k = 1; k <= count; k++) {
       const a = posAt((k - 1) % count);
       const b = posAt(k % count);
-      cum[k] = cum[k - 1]! + Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
+      cum[k] = cum[k - 1]! + detHypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
     }
     const total = cum[count]!;
     if (total > 0) for (let k = 0; k <= count; k++) cum[k]! /= total;
@@ -729,7 +729,7 @@ export function flipOutwardIfNeeded(mesh: IndexedMesh, axisUnit: Vec3): IndexedM
     const nx = (by - ay) * (cz - az) - (bz - az) * (cy - ay);
     const ny = (bz - az) * (cx - ax) - (bx - ax) * (cz - az);
     const nz = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
-    const len = Math.hypot(nx, ny, nz);
+    const len = detHypot(nx, ny, nz);
     if (!(len > 0)) continue;
     const dot = (nx * axisUnit[0] + ny * axisUnit[1] + nz * axisUnit[2]) / len;
     const abs = Math.abs(dot);

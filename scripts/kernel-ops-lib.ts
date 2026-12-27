@@ -37,6 +37,7 @@ import { fileURLToPath } from 'node:url';
 
 import { parseStl } from '@dqcad/io';
 import {
+  detHypot,
   KERNEL_VERSION,
   intake,
   computeCurvature,
@@ -812,7 +813,7 @@ export async function computeKernelOpsSnapshot(): Promise<KernelOpsSnapshot> {
     for (let i = 0; i < result.anchors.length; i++) {
       const a = evaluateSurfacePoint(archMeshForMargin, result.anchors[i]!);
       const b = evaluateSurfacePoint(archMeshForMargin, result.anchors[(i + 1) % result.anchors.length]!);
-      perimeterMm += Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+      perimeterMm += detHypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
     }
     if (!(perimeterMm >= 15 && perimeterMm <= 35)) {
       throw new Error(

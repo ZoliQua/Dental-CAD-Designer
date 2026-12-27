@@ -136,6 +136,7 @@ import {
 import { fibonacciCapDirections, fibonacciHemisphereDirections } from './hemisphere.ts';
 import { normalizeOrZero } from './vec.ts';
 import { regionTriangleAreasMm2, regionAreaWeightedNormalSum, unionRegions, type AxisRegion } from './roi.ts';
+import { detHypot } from '../math/detMath.ts';
 
 /** Coarse-sweep sample count (full hemisphere) — see this module's top-of-
  * file "Coarse -> fine refinement" / "Why the ROI restricts the SCAN's
@@ -282,7 +283,7 @@ export function deriveHemispherePole(mesh: IndexedMesh, region: AxisRegion): Vec
     throw new EmptyRegionError('deriveHemispherePole');
   }
   const sum = regionAreaWeightedNormalSum(mesh, region);
-  const sumLength = Math.hypot(sum[0], sum[1], sum[2]);
+  const sumLength = detHypot(sum[0], sum[1], sum[2]);
   const areas = regionTriangleAreasMm2(mesh, region);
   let totalArea = 0;
   for (const a of areas) totalArea += a;

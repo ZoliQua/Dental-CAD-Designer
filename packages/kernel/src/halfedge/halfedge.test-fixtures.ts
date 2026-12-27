@@ -21,12 +21,12 @@
 // `unitCubeMesh` doc).
 
 import type { IndexedMesh } from '../mesh/types.ts';
-import { detCos, detSin } from '../math/detMath.ts';
+import { detCos, detHypot, detSin } from '../math/detMath.ts';
 
 type Vec3 = readonly [number, number, number];
 
 function normalize(v: Vec3): Vec3 {
-  const len = Math.hypot(v[0], v[1], v[2]);
+  const len = detHypot(v[0], v[1], v[2]);
   return len === 0 ? [0, 0, 0] : [v[0] / len, v[1] / len, v[2] / len];
 }
 

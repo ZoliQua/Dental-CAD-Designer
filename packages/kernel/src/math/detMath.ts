@@ -2,7 +2,7 @@
 //
 // Deterministic transcendental functions — a pure-TypeScript port of the
 // FreeBSD msun (fdlibm 5.3) implementations of sin, cos, atan, atan2, asin,
-// acos, exp and pow.
+// acos, exp and pow — plus a deterministic hypot (see `detHypot`).
 //
 // Why: the kernel's determinism invariant (CLAUDE.md, hard invariant 2) is
 // "same inputs + params + kernel version ⇒ bit-identical outputs". `Math.sin`
@@ -19,8 +19,12 @@
 // binary64, round to nearest even, no contraction), and so are the
 // typed-array bit views used here — so this port returns the same bits on
 // every conforming engine. Kernel, io, cad-pipeline and tooth-library code
-// call these instead of `Math.*` (lint-enforced); `Math.sqrt`, `Math.hypot`,
-// `Math.abs`, `Math.floor` etc. stay (exact or pure-double by spec/V8).
+// call these instead of `Math.*` (lint-enforced); `Math.sqrt`, `Math.abs`,
+// `Math.floor` etc. stay (exactly specified). `Math.hypot` does NOT: it is
+// pure double arithmetic in V8, hence identical across V8's targets, but
+// ECMAScript leaves it implementation-approximated and SpiderMonkey and
+// JavaScriptCore use other algorithms — a Firefox client did not reproduce
+// the Node server's bits.
 //
 // @errorBound fdlibm's: every function < 1 ulp from the exact value (sin/cos
 // ≤ 0.5 ulp + the kernel polynomial's 2^-58 relative error; pow < 0.77 ulp
@@ -692,4 +696,50 @@ export function detPow(x: number, y: number): number {
   if (j >> 20 <= 0) z = scaleToSubnormal(z, n);
   else z = withHigh(z, j);
   return s * z;
+}
+
+// ── hypot ──────────────────────────────────────────────────────────────
+
+/**
+ * √(x² + y²) or √(x² + y² + z²), the same bits on every engine.
+ *
+ * `Math.hypot`'s algorithm is implementation-defined: on random vectors,
+ * Firefox 149 returns other bits than V8 for 35 % of two-argument and 7 % of
+ * three-argument calls. This is V8's algorithm — scale by the largest
+ * magnitude, Kahan-sum the squares, take the root, scale back — so every hash
+ * recorded with `Math.hypot` on V8 (Node, Chromium) is unchanged.
+ *
+ * The two-argument form is not the three-argument form with z = 0: a zero term
+ * still folds the Kahan compensation into the sum and can change the last bit.
+ *
+ * As in C99, an infinite argument gives Infinity even beside a NaN.
+ *
+ * @errorBound < 4.5 ulp. With u = 2⁻⁵³: a scaled square carries ≤ 3u (the
+ * division's u twice, the product's once), the compensated sum ≤ 2u more; the
+ * root halves those 5u and adds u, the final product adds u — 4.5u relative.
+ * Measured maximum: 2 ulp over 400 000 exact integer cases. The squares cannot
+ * overflow or underflow to zero length, unlike a plain √(x²+y²+z²).
+ */
+export function detHypot(x: number, y: number, z?: number): number {
+  const a = Math.abs(x);
+  const b = Math.abs(y);
+  const c = z === undefined ? 0 : Math.abs(z);
+  if (a === Infinity || b === Infinity || c === Infinity) return Infinity;
+  const max = Math.max(a, b, c); // NaN if any argument is NaN
+  if (max === 0) return 0;
+  const p = a / max;
+  let sum = p * p;
+  // The first term's compensation is (sum - 0) - sum = 0, so it is omitted.
+  const q = b / max;
+  let summand = q * q;
+  let next = sum + summand;
+  const compensation = next - sum - summand;
+  sum = next;
+  if (z !== undefined) {
+    const r = c / max;
+    summand = r * r - compensation;
+    next = sum + summand;
+    sum = next;
+  }
+  return Math.sqrt(sum) * max;
 }

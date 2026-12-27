@@ -36,6 +36,7 @@ import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
+  detHypot,
   buildBvh,
   validateMarginLine,
   classifyMarginValidation,
@@ -112,7 +113,7 @@ function polylineSpacingsMm(points: readonly Vec3[], closed: boolean): number[] 
   for (let i = 0; i < segCount; i++) {
     const a = points[i]!;
     const b = points[(i + 1) % n]!;
-    spacings.push(Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]));
+    spacings.push(detHypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]));
   }
   return spacings;
 }

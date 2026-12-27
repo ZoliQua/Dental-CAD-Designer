@@ -22,7 +22,7 @@
 // (index 0 is always nearest `pole` — see each function's doc).
 import type { Vec3 } from '../bvh/geometry.ts';
 import { cross, normalizeOrZero } from './vec.ts';
-import { detCos, detSin } from '../math/detMath.ts';
+import { detCos, detHypot, detSin } from '../math/detMath.ts';
 
 /** The golden angle (radians): Vogel's formula's fixed per-sample azimuth
  * step, `pi * (3 - sqrt(5))` (~2.3999 rad, ~137.5 degrees). */
@@ -49,7 +49,7 @@ export function orthonormalBasis(pole: Vec3): { u: Vec3; v: Vec3 } {
 }
 
 function requireUnitPole(pole: Vec3, callerName: string): Vec3 {
-  const len = Math.hypot(pole[0], pole[1], pole[2]);
+  const len = detHypot(pole[0], pole[1], pole[2]);
   if (!(len > 0)) {
     throw new TypeError(`${callerName}: pole must be a non-zero-length vector`);
   }

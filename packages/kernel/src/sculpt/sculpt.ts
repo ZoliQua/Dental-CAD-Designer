@@ -78,6 +78,7 @@ import { computeVertexNormals } from '../curvature/normals.ts';
 import { distanceToClosedPolyline } from '../offset/innerSurfaceOffset.ts';
 import { analyzeMesh } from '../intake/analyze.ts';
 import type { MeshStats } from '../intake/types.ts';
+import { detHypot } from '../math/detMath.ts';
 
 // ---------------------------------------------------------------------------
 // Constants (documented, exact — part of the determinism/version contract)
@@ -308,7 +309,7 @@ function meanLaplacianMagnitude(positions: Float64Array, neighbors: readonly num
     const lx = sx * inv - positions[v * 3]!;
     const ly = sy * inv - positions[v * 3 + 1]!;
     const lz = sz * inv - positions[v * 3 + 2]!;
-    acc += Math.hypot(lx, ly, lz);
+    acc += detHypot(lx, ly, lz);
   }
   return acc / verts.length;
 }
@@ -381,7 +382,7 @@ export function applySculptStroke(
     const px = origin[v * 3]!;
     const py = origin[v * 3 + 1]!;
     const pz = origin[v * 3 + 2]!;
-    const d = Math.hypot(px - cx, py - cy, pz - cz);
+    const d = detHypot(px - cx, py - cy, pz - cz);
     const t = d * invR;
     if (t >= 1) continue;
     const w = falloff(t);
@@ -469,7 +470,7 @@ export function applySculptStroke(
     const nx = uy * wz - uz * wy;
     const ny = uz * wx - ux * wz;
     const nz = ux * wy - uy * wx;
-    const twiceArea = Math.hypot(nx, ny, nz);
+    const twiceArea = detHypot(nx, ny, nz);
     const a0 = twiceArea * 0.5;
     if (a0 < 1e-18) continue; // already-degenerate original triangle — cannot fold meaningfully
     const inv = 1 / twiceArea;
@@ -528,7 +529,7 @@ export function applySculptStroke(
     const ddx = appliedScale * dispX[v]!;
     const ddy = appliedScale * dispY[v]!;
     const ddz = appliedScale * dispZ[v]!;
-    const mag = Math.hypot(ddx, ddy, ddz);
+    const mag = detHypot(ddx, ddy, ddz);
     if (mag === 0) continue;
     positions[v * 3] = origin[v * 3]! + ddx;
     positions[v * 3 + 1] = origin[v * 3 + 1]! + ddy;

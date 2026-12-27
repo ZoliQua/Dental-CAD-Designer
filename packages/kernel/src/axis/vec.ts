@@ -8,6 +8,7 @@
 // cross-cutting shared vector-math dependency).
 import type { IndexedMesh } from '../mesh/types.ts';
 import type { Vec3 } from '../bvh/geometry.ts';
+import { detHypot } from '../math/detMath.ts';
 
 export function sub(a: Vec3, b: Vec3): Vec3 {
   return [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
@@ -30,7 +31,7 @@ export function cross(a: Vec3, b: Vec3): Vec3 {
 }
 
 export function length(a: Vec3): number {
-  return Math.hypot(a[0], a[1], a[2]);
+  return detHypot(a[0], a[1], a[2]);
 }
 
 /** Normalizes `a`, or returns `[0, 0, 0]` unchanged if `a` is (numerically)

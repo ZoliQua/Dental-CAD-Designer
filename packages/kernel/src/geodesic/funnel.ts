@@ -24,6 +24,7 @@ import type { IndexedMesh } from '../mesh/types.ts';
 import type { SurfacePoint } from './types.ts';
 import { evaluateSurfacePoint, triangleVertexIndices } from './surfacePoint.ts';
 import { triarea2, vec2Sub, type Portal, type UnfoldedCorridor, type Vec2 } from './unfold.ts';
+import { detHypot } from '../math/detMath.ts';
 
 interface AllPortal {
   left: Vec2;
@@ -173,7 +174,7 @@ function lerp3(
 }
 
 function dist3(a: readonly [number, number, number], b: readonly [number, number, number]): number {
-  return Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+  return detHypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 }
 
 /** `SurfacePoint` for global vertex `v`, attached to triangle `f` (must have

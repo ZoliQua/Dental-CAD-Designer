@@ -13,6 +13,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
+  detHypot,
   analyzeMesh,
   buildBvh,
   buildHalfedge,
@@ -144,7 +145,7 @@ describe.skipIf(!RUN)('buildInnerSurface — ACCEPTANCE: arch-case-01 tooth 11 (
     for (const p of marginLoop) { cx += p[0]; cy += p[1]; cz += p[2]; }
     const marginCentroid: Vec3 = [cx / marginLoop.length, cy / marginLoop.length, cz / marginLoop.length];
     let maxMarginR = 0;
-    for (const p of marginLoop) maxMarginR = Math.max(maxMarginR, Math.hypot(p[0] - marginCentroid[0], p[1] - marginCentroid[1], p[2] - marginCentroid[2]));
+    for (const p of marginLoop) maxMarginR = Math.max(maxMarginR, detHypot(p[0] - marginCentroid[0], p[1] - marginCentroid[1], p[2] - marginCentroid[2]));
     const prep = extractCappedPrep(mesh, marginCentroid, maxMarginR + 3.0);
     const prepStats = analyzeMesh(prep);
     console.log(`[INNER-SURFACE-SOLID REAL arch-case-01 #11] capped prep: ${prep.indices.length / 3} tris, watertight=${prepStats.watertight}, boundaryEdges=${prepStats.boundaryEdgeCount}`);
@@ -167,7 +168,7 @@ describe.skipIf(!RUN)('buildInnerSurface — ACCEPTANCE: arch-case-01 tooth 11 (
       const nx = (pos[b + 1]! - pos[a + 1]!) * (pos[c + 2]! - pos[a + 2]!) - (pos[b + 2]! - pos[a + 2]!) * (pos[c + 1]! - pos[a + 1]!);
       const ny = (pos[b + 2]! - pos[a + 2]!) * (pos[c]! - pos[a]!) - (pos[b]! - pos[a]!) * (pos[c + 2]! - pos[a + 2]!);
       const nz = (pos[b]! - pos[a]!) * (pos[c + 1]! - pos[a + 1]!) - (pos[b + 1]! - pos[a + 1]!) * (pos[c]! - pos[a]!);
-      const len = Math.hypot(nx, ny, nz);
+      const len = detHypot(nx, ny, nz);
       if (len > 0 && (nx * axis[0] + ny * axis[1] + nz * axis[2]) / len < -1e-6) facing++;
     }
 

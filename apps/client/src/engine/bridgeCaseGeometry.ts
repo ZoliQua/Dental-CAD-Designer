@@ -36,7 +36,7 @@ import type { RunnablePool } from './bridgeDesign';
 import { abutmentMarginPoints, bridgeAbutmentTeeth } from './bridgeWorkflow';
 import { builtinLibraryTooth, flattenLoop } from './crownGeometry';
 import type { ResolvedAnatomy } from './toothLibrary';
-import { detCos, detSin } from '@dqcad/kernel-workers';
+import { detCos, detHypot, detSin } from '@dqcad/kernel-workers';
 
 type Buffers = { positions: Float64Array; indices: Uint32Array };
 type PonticStyle = 'hygienic' | 'ridgeLap' | 'ovate';
@@ -179,7 +179,7 @@ function add(a: Vec3, b: Vec3): Vec3 {
   return [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
 }
 function normalize(a: Vec3): Vec3 {
-  const l = Math.hypot(a[0], a[1], a[2]);
+  const l = detHypot(a[0], a[1], a[2]);
   return [a[0] / l, a[1] / l, a[2] / l];
 }
 
@@ -200,7 +200,7 @@ function marginRadius(points: readonly Vec3[], c: Vec3, axis: Vec3): number {
   let sum = 0;
   for (const p of points) {
     const d = sub(p, c);
-    sum += Math.hypot(...sub(d, scale(axis, dot(d, axis))));
+    sum += detHypot(...sub(d, scale(axis, dot(d, axis))));
   }
   return sum / points.length;
 }
@@ -212,7 +212,7 @@ function prepHeightMm(scan: Buffers, c: Vec3, axis: Vec3, radius: number): numbe
   for (let i = 0; i < scan.positions.length; i += 3) {
     const d: Vec3 = [scan.positions[i]! - c[0], scan.positions[i + 1]! - c[1], scan.positions[i + 2]! - c[2]];
     const h = dot(d, axis);
-    const lateral = Math.hypot(...sub(d, scale(axis, h)));
+    const lateral = detHypot(...sub(d, scale(axis, h)));
     if (lateral <= radius && h > top) top = h;
   }
   return top;
@@ -227,7 +227,7 @@ function fitRegionOf(inner: Buffers, c: Vec3, axis: Vec3): NonNullable<CaseBridg
   for (let i = 0; i < inner.positions.length; i += 3) {
     const d: Vec3 = [inner.positions[i]! - c[0], inner.positions[i + 1]! - c[1], inner.positions[i + 2]! - c[2]];
     const h = dot(d, axis);
-    const r = Math.hypot(...sub(d, scale(axis, h)));
+    const r = detHypot(...sub(d, scale(axis, h)));
     if (r > maxRadial) maxRadial = r;
     if (h < minAxial) minAxial = h;
     if (h > maxAxial) maxAxial = h;
@@ -382,7 +382,7 @@ export async function buildBridgeCaseGeometry(pool: RunnablePool, inputs: Bridge
 
   // ---- pontic: crest from the gingiva, library body, unit per style -------
   const siteMm = scale(add(mesial.c, distal.c), 0.5);
-  const freeGapMm = Math.hypot(...mdRaw) - mesial.radius - distal.radius;
+  const freeGapMm = detHypot(...mdRaw) - mesial.radius - distal.radius;
   // FDI quadrants 1 and 3 have buccal = up × (mesial→distal); 2 and 4 the
   // opposite (the arch runs the other way round the patient).
   const ponticMesialSide = quadrant(mesialTooth) !== quadrant(ponticTooth) ? mesial : position(mesialTooth) < position(ponticTooth) ? mesial : distal;

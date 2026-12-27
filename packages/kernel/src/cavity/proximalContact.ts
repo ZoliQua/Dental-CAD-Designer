@@ -90,7 +90,7 @@ import type { Bvh } from '../bvh/types.ts';
 import { buildBvh } from '../bvh/build.ts';
 import { computePseudonormals, type Pseudonormals } from '../sdf/pseudonormals.ts';
 import { signedClosestPoint } from '../sdf/signedDistance.ts';
-import { detSin } from '../math/detMath.ts';
+import { detHypot, detSin } from '../math/detMath.ts';
 
 // ---------------------------------------------------------------------------
 // Documented ALGORITHM parameters (NOT clinical values — the clinical target
@@ -336,7 +336,7 @@ interface SignedResult {
 function signedDistanceToMesh(point: Vec3, mesh: IndexedMesh, bvh: Bvh, pseudonormals: Pseudonormals, label: string): SignedResult {
   const scp = signedClosestPoint(mesh, bvh, pseudonormals, point);
   const n = faceNormalUnnormalized(mesh, scp.triangleIndex);
-  const nl = Math.hypot(n[0], n[1], n[2]);
+  const nl = detHypot(n[0], n[1], n[2]);
   if (!(nl > 0)) {
     throw new ProximalDegenerateNeighborError(label, scp.triangleIndex);
   }
@@ -430,7 +430,7 @@ export function adaptProximalContacts(
     for (let k = 1; k < n; k++) {
       const a = box.columnPoints[k - 1]!;
       const b = box.columnPoints[k]!;
-      arc[k] = arc[k - 1]! + Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
+      arc[k] = arc[k - 1]! + detHypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
     }
     const arcLen = arc[n - 1]!;
     const support = arcLen - 2 * seamAnchorBandMm;
@@ -474,7 +474,7 @@ export function adaptProximalContacts(
     let nx = sd0.closest[0] - center[0];
     let ny = sd0.closest[1] - center[1];
     let nz = sd0.closest[2] - center[2];
-    const nl = Math.hypot(nx, ny, nz);
+    const nl = detHypot(nx, ny, nz);
     if (nl > PROXIMAL_DIRECTION_DEGENERACY_EPS_MM) {
       nx /= nl;
       ny /= nl;

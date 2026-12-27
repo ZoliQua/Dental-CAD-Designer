@@ -463,7 +463,7 @@
 export const KERNEL_VERSION = '0.45.0';
 
 export type { IndexedMesh } from './mesh/types.ts';
-export { detSin, detCos, detAtan, detAtan2, detAsin, detAcos, detExp, detPow } from './math/detMath.ts';
+export { detSin, detCos, detAtan, detAtan2, detAsin, detAcos, detExp, detPow, detHypot } from './math/detMath.ts';
 export {
   initManifold,
   union,

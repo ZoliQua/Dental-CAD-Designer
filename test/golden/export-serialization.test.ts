@@ -47,6 +47,7 @@ import { join } from 'node:path';
 import fc from 'fast-check';
 import { beforeAll, describe, expect, it } from 'vitest';
 import {
+  detHypot,
   KERNEL_VERSION,
   indexedToSoup,
   intake,
@@ -342,7 +343,7 @@ describe('export-serialization: re-import equivalence property (seeded)', () => 
         const dx = p[i * 3]! - p[j * 3]!;
         const dy = p[i * 3 + 1]! - p[j * 3 + 1]!;
         const dz = p[i * 3 + 2]! - p[j * 3 + 2]!;
-        min = Math.min(min, Math.hypot(dx, dy, dz));
+        min = Math.min(min, detHypot(dx, dy, dz));
       }
     }
     return min;

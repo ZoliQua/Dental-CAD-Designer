@@ -65,7 +65,7 @@ import {
   type RidgeCrestCylinder,
   type ShapePonticBaseResult,
 } from './ponticInterface.ts';
-import { detAtan2, detCos, detSin } from '../math/detMath.ts';
+import { detAtan2, detCos, detHypot, detSin } from '../math/detMath.ts';
 
 /** Angular half-span (rad) of the "below" cut solid — wide enough to take every
  * body vertex above the crest axis' plane, below 90° so the crest frame stays a
@@ -152,7 +152,7 @@ function crestCoords(crest: RidgeCrestCylinder, x: number, y: number, z: number)
   const s = dx * crest.mesialDistalDir[0] + dy * crest.mesialDistalDir[1] + dz * crest.mesialDistalDir[2];
   const b = dx * crest.buccalDir[0] + dy * crest.buccalDir[1] + dz * crest.buccalDir[2];
   const u = dx * crest.upDir[0] + dy * crest.upDir[1] + dz * crest.upDir[2];
-  return { s, r: Math.hypot(b, u), phi: detAtan2(b, u) };
+  return { s, r: detHypot(b, u), phi: detAtan2(b, u) };
 }
 
 /** The point at (s, φ, r) of the crest frame. */
@@ -247,7 +247,7 @@ function chordInsetMm(radiusAt: (phi: number) => number, halfSpanRad: number, se
     const b = point(phiB);
     const ex = b[0] - a[0];
     const ey = b[1] - a[1];
-    const len = Math.hypot(ex, ey);
+    const len = detHypot(ex, ey);
     if (!(len > 0)) continue;
     // Outward normal of the chord (away from the crest axis).
     let nx = ey / len;

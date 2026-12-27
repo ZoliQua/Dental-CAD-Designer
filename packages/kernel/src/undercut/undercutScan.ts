@@ -262,6 +262,7 @@ import type { Bvh } from '../bvh/types.ts';
 import { raycast } from '../bvh/raycast.ts';
 import type { Vec3 } from '../bvh/geometry.ts';
 import { cross, dot, normalizeOrZero, sub } from './vec.ts';
+import { detHypot } from '../math/detMath.ts';
 
 /** Bias applied along the cast direction before every depth raycast — see
  * this module's "Ray origin epsilon policy" doc above. `1e-6` mm (1 nm):
@@ -454,7 +455,7 @@ export interface UndercutScanResult {
 }
 
 function normalizeDirection(directionUnit: Vec3, callerName: string): Vec3 {
-  const len = Math.hypot(directionUnit[0], directionUnit[1], directionUnit[2]);
+  const len = detHypot(directionUnit[0], directionUnit[1], directionUnit[2]);
   if (!(len > 0)) {
     throw new TypeError(`${callerName}: directionUnit must be a non-zero-length vector`);
   }

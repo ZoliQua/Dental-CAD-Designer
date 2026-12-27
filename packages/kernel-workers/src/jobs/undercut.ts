@@ -38,6 +38,7 @@
 // `.ts` extension: reachable from the Node worker entry's import closure —
 // see CLAUDE.md's "Import extension convention".
 import {
+  detHypot,
   undercutScanRange,
   type IndexedMesh,
   type Bvh,
@@ -60,7 +61,7 @@ import type { Vec3Payload } from './shared.ts';
 const UNDERCUT_PROGRESS_CHUNK_TRIANGLES = 2000;
 
 function normalizeDirection(direction: Vec3Payload, callerName: string): Vec3 {
-  const len = Math.hypot(direction[0], direction[1], direction[2]);
+  const len = detHypot(direction[0], direction[1], direction[2]);
   if (!(len > 0)) {
     throw new TypeError(`${callerName}: direction must be a non-zero-length vector`);
   }
