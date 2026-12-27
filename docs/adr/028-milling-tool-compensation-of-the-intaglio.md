@@ -139,9 +139,16 @@ edge, choose a smaller tool, or acknowledge the failure.
   finished intaglio, in mm.
 - **Independent of the construction:** it works from the intaglio mesh and r,
   not from the stage's grid.
-- **Scope:** the intaglio above the protected zone. The skirt and the zone
-  itself are excluded, and the report says so. The tool enters at the zone's
-  upper edge. For `axisParallel` the shank's path is checked too.
+- **Scope:** the intaglio outside the protected zone, which is all that lies
+  within `marginExclusionMm` of the margin loop. Only the zone is excluded, and
+  the report says so. The part of the skirt outside it is measured. (Changed in
+  the review of 2026-12-27. The skirt used to be excluded as a whole. The
+  intaglio patch is cut at one height above the highest point of the margin, so
+  on a wavy margin the skirt is as tall as the margin's drop and could hide a
+  real miss.)
+- **The way in:** the ball must be shown to reach every position from the
+  opening, or the gate fails. The zone is an obstacle on that way. For
+  `axisParallel` the shank's path is checked too.
 - **Pass:** no clipped relief, and at most 0.025 mm, half of the 0.05 mm cement gap. This is a QC
   tolerance, set on engineering judgement. The gate's own error bound is added
   to the measured value.

@@ -181,7 +181,11 @@ export async function runCrownQc(input: RunCrownQcInput, onProgress?: (fraction:
               marginResampledPoints: c.input.marginResampledPoints,
               insertionAxis: c.input.insertionAxis,
               marginExclusionMm: c.input.marginExclusionMm,
-              ...toolAccess,
+              // Named one by one: the payload may come from outside and must not
+              // replace the fields above.
+              radiusMm: toolAccess.radiusMm,
+              approach: toolAccess.approach,
+              marginReliefClipped: toolAccess.marginReliefClipped,
             }),
         ]
       : []),

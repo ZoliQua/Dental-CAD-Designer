@@ -67,6 +67,57 @@ function squareHole(widthMm: number, depthMm: number): Cup {
   return cupFromRings([...walls, ...end], [0, 0, depthMm]);
 }
 
+/** A body of revolution from (radius, height) points, the margin first and the
+ * apex last; edges of at most `stepMm` along the profile. */
+function revolved(profile: readonly (readonly [number, number])[], stepMm = 0.05, around = 96): Cup {
+  const points = profile.slice(0, -1).flatMap(([r, z], i) => {
+    const [nextR, nextZ] = profile[i + 1]!;
+    const pieces = Math.ceil(Math.sqrt((nextR - r) ** 2 + (nextZ - z) ** 2) / stepMm);
+    return Array.from({ length: pieces }, (_, k) => [r + ((nextR - r) * k) / pieces, z + ((nextZ - z) * k) / pieces] as const);
+  });
+  const rings = points.map(([r, z]) =>
+    Array.from({ length: around }, (_, k): Vec3 => {
+      const angle = (k / around) * 2 * Math.PI;
+      return [r * detCos(angle), r * detSin(angle), z];
+    }),
+  );
+  return cupFromRings(rings, [0, 0, profile.at(-1)![1]]);
+}
+
+/** A round chamber of radius 1 mm behind a neck; it flares to the margin. */
+function neckedChamber(neckRadiusMm: number): Cup {
+  const centre = 0.5 + Math.sqrt(1 - neckRadiusMm ** 2);
+  const start = Math.asin(0.5 - centre);
+  const arc = Array.from({ length: 39 }, (_, i) => {
+    const latitude = start + ((Math.PI / 2 - start) * (i + 1)) / 40;
+    return [detCos(latitude), centre + detSin(latitude)] as const;
+  });
+  return revolved([[1.2, 0], [neckRadiusMm, 0.5], ...arc, [0, centre + 1]], 0.1, 48);
+}
+
+/** A square cavity, rounded wider than the tool except in its lowest 1.5 mm:
+ * there the vertical edges sharpen towards the margin. That part is one band of
+ * tall triangles, or two bands with the same shape. */
+function sharpSkirt(bands: 1 | 2): Cup {
+  const ring = (half: number, cornerRadius: number, z: number): Vec3[] =>
+    Array.from({ length: 96 }, (_, k): Vec3 => {
+      const corner = Math.floor(k / 24);
+      const angle = (k / 24) * (Math.PI / 2);
+      const inset = half - cornerRadius;
+      const [sx, sy] = ([[1, 1], [-1, 1], [-1, -1], [1, -1]] as const)[corner]!;
+      return [sx * inset + cornerRadius * detCos(angle), sy * inset + cornerRadius * detSin(angle), z];
+    });
+  const [margin, top] = [ring(1.3, 0.02, 0), ring(1, 0.5, 1.5)];
+  const middle = margin.map((p, k): Vec3 => [(p[0] + top[k]![0]) / 2, (p[1] + top[k]![1]) / 2, 0.75]);
+  const walls = Array.from({ length: 20 }, (_, i) => ring(1, 0.5, 1.5 + (i + 1) * 0.05));
+  const roof = Array.from({ length: 9 }, (_, i) => {
+    const angle = ((i + 1) / 9) * (Math.PI / 2);
+    const inset = 0.45 * (1 - detCos(angle));
+    return ring(1 - inset, 0.5 - inset, 2.5 + 0.45 * detSin(angle));
+  });
+  return cupFromRings([margin, ...(bands === 2 ? [middle] : []), top, ...walls, ...roof], [0, 0, 2.95]);
+}
+
 /** Turned about y and moved, so that nothing lines up with the axes. */
 function moved({ mesh, marginLoop }: Cup, angle: number): Cup & { axis: Vec3 } {
   const [s, c] = [detSin(angle), detCos(angle)];
@@ -153,6 +204,56 @@ describe('measureToolAccess — closed-form cavities', () => {
     expect(Math.abs(x)).toBeCloseTo(0.55, 1);
     expect(Math.abs(y)).toBeCloseTo(0.55, 1);
     expect(z).toBeCloseTo(1.2, 1);
+  });
+
+  it.each([0.1, 0.2, 0.3, 0.39])('a chamber behind a neck of radius %s mm: the tool cannot enter', { timeout: 60_000 }, (neckRadiusMm) => {
+    for (const approach of ['tilting', 'axisParallel'] as const) {
+      expect(measure(neckedChamber(neckRadiusMm), { approach }).noEntryAtMm).toHaveLength(3);
+    }
+  });
+
+  it('a chamber behind a neck wider than the tool: it can', { timeout: 60_000 }, () => {
+    expect(measure(neckedChamber(0.41))).toMatchObject({ noEntryAtMm: null });
+    expect(measure(neckedChamber(0.8))).toMatchObject({ noEntryAtMm: null });
+  });
+
+  it('a tall skirt is measured above the zone, however it is triangulated', () => {
+    const [tall, split] = [measure(sharpSkirt(1)), measure(sharpSkirt(2))];
+    for (const result of [tall, split]) {
+      expect(result.maxMissMm + result.errorBoundMm).toBeGreaterThan(0.05);
+      expect(result.worstPointMm![2]).toBeLessThan(1.5);
+      expect(result.excludedCount).toBeGreaterThan(0);
+    }
+    // The two bands meet in the same planes, up to the triangles' diagonals.
+    expect(Math.abs(tall.maxMissMm - split.maxMissMm)).toBeLessThan(0.02);
+  });
+
+  it('a pocket behind a thin fin is not served from the other side of the fin', { timeout: 60_000 }, () => {
+    // A pocket of radius 50 µm inside a ring groove wider than the tool, with a
+    // wall of 10 µm between them.
+    const [inner, outer] = [0.06, 1.3];
+    const [middle, half] = [(inner + outer) / 2, (outer - inner) / 2];
+    const groove = Array.from({ length: 24 }, (_, i) => {
+      const angle = ((i + 1) / 24) * Math.PI;
+      return [middle + half * detCos(angle), 1.3 + half * detSin(angle)] as const;
+    });
+    const cup = revolved([[1.6, 0], [outer, 0.3], [outer, 1.3], ...groove, [inner, 0.4], [0.05, 0.4], [0.05, 1.3], [0, 1.3]], 0.06, 48);
+    const result = measure(cup);
+    expect(result.maxMissMm).toBeGreaterThan(LIMIT_MM);
+    expect(Math.sqrt(result.worstPointMm![0] ** 2 + result.worstPointMm![1] ** 2)).toBeLessThan(0.055);
+  });
+
+  it('a place under a small fold reads the depth of the fold', { timeout: 60_000 }, () => {
+    // A dome of radius 1 mm with a lip that rises 20 µm and folds back over
+    // 40 µm of the wall. A ball on the lip is 20 µm from the wall under it, but
+    // the lip is between them. Taken as "not reachable from there" it read 49.
+    const at = (latitude: number, lift: number) => [(1 - lift) * detCos(latitude), (1 - lift) * detSin(latitude)] as const;
+    const below = Array.from({ length: 17 }, (_, i) => at((i / 16) * 0.8, 0));
+    const above = Array.from({ length: 16 }, (_, i) => at(0.9 + (i / 16) * (Math.PI / 2 - 0.9), 0));
+    const result = measure(revolved([...below, at(0.86, 0.02), at(0.82, 0), ...above, [0, 1]], 0.03, 128));
+    expect(result.maxMissMm).toBeGreaterThan(0.015);
+    expect(result.maxMissMm + result.errorBoundMm).toBeLessThan(0.025);
+    expect(result.noEntryAtMm).toBeNull();
   });
 
   it('the same input gives the same result', () => {

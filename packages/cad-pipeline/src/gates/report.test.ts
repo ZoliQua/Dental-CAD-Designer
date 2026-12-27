@@ -260,4 +260,12 @@ describe('runCrownQc — toolAccess (ADR-028)', () => {
     const gate = (await runCrownQc(input)).gates.at(-1)!;
     expect(gate.message).toContain('200 µm');
   }, 180000);
+
+  it('extra fields in the payload replace nothing the gate measures', async () => {
+    const input = await buildQcInput(outerDome(1.0), { toolAccess: TOOL_ACCESS, marginExclusionMm: 0.2 });
+    // What an unchecked JSON payload could carry.
+    const extra: object = { marginExclusionMm: 5, insertionAxis: [0, 0, -1], innerSurfaceMesh: input.outerSurfaceMesh };
+    const report = await runCrownQc({ ...input, toolAccess: { ...TOOL_ACCESS, ...extra } });
+    expect(report.gates.at(-1)).toEqual((await runCrownQc(input)).gates.at(-1));
+  }, 180000);
 });

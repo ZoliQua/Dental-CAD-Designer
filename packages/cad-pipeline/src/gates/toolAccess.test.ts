@@ -22,15 +22,15 @@ interface Intaglio {
   readonly marginReliefClipped: boolean;
 }
 
-const DIE_HEIGHT_MM = 1.8;
+const DIE_HEIGHT_MM = 1.4;
 const CHAMFER_MM = 0.6;
 
-/** A box-shaped preparation with sharp edges, margin at z = 0: a 1.4 mm square
+/** A box-shaped preparation with sharp edges, margin at z = 0: a 1 mm square
  * table, walls tapered by 6°, and a 45° chamfer around their foot with rounded
  * outer corners, so that the sharp vertical edges end well above the margin. */
 function sharpDie(): { mesh: IndexedMesh; marginLoop: Vec3[] } {
   const arcSteps = 24;
-  const tableHalf = 0.7;
+  const tableHalf = 0.5;
   const footHalf = tableHalf + (DIE_HEIGHT_MM - CHAMFER_MM) * Math.tan(Math.PI / 30);
   const signs = [[1, 1], [-1, 1], [-1, -1], [1, -1]] as const;
   const square = (half: number, z: number): Vec3[] => signs.map(([x, y]) => [x * half, y * half, z]);
@@ -99,15 +99,37 @@ function sharpIntaglio(milledFor: ToolApproach | null): Promise<Intaglio> {
   return intaglio;
 }
 
-/** A hemispherical cavity over the rim z = 0, wound like an intaglio. */
+/** A hemispherical cavity over the rim z = 0. */
 function hemisphere(radiusMm: number): Intaglio {
-  const [rings, around] = [48, 192];
-  const point = (ring: number, k: number): Vec3 => {
-    const latitude = (ring / rings) * (Math.PI / 2);
-    const angle = (k / around) * 2 * Math.PI;
-    return [radiusMm * Math.cos(latitude) * Math.cos(angle), radiusMm * Math.cos(latitude) * Math.sin(angle), radiusMm * Math.sin(latitude)];
-  };
-  const points = Array.from({ length: rings * around }, (_, i) => point(Math.floor(i / around), i % around));
+  const rings = Array.from({ length: 48 }, (_, i): [number, number] => {
+    const latitude = (i / 48) * (Math.PI / 2);
+    return [radiusMm * Math.cos(latitude), radiusMm * Math.sin(latitude)];
+  });
+  return revolved(rings, radiusMm);
+}
+
+/** A cavity of radius 1 mm behind a round neck; it flares to the margin. */
+function neckedChamber(neckRadiusMm: number): Intaglio {
+  const centre = 0.5 + Math.sqrt(1 - neckRadiusMm ** 2);
+  const start = Math.asin(0.5 - centre);
+  const flare = Array.from({ length: 10 }, (_, i): [number, number] => [1.2 + ((neckRadiusMm - 1.2) * i) / 10, i / 20]);
+  const arc = Array.from({ length: 30 }, (_, i): [number, number] => {
+    const latitude = start + ((Math.PI / 2 - start) * i) / 30;
+    return [Math.cos(latitude), centre + Math.sin(latitude)];
+  });
+  return revolved([...flare, ...arc], centre + 1, 64);
+}
+
+/** A body of revolution from the (radius, height) of its rings, the margin
+ * first, closed at `apexMm`. Wound like an intaglio. */
+function revolved(profile: readonly (readonly [number, number])[], apexMm: number, around = 192): Intaglio {
+  const rings = profile.length;
+  const points = profile.flatMap(([radius, z]) =>
+    Array.from({ length: around }, (_, k): Vec3 => {
+      const angle = (k / around) * 2 * Math.PI;
+      return [radius * Math.cos(angle), radius * Math.sin(angle), z];
+    }),
+  );
   const indices: number[] = [];
   for (let r = 0; r < rings; r++) {
     for (let k = 0; k < around; k++) {
@@ -117,7 +139,7 @@ function hemisphere(radiusMm: number): Intaglio {
     }
   }
   return {
-    mesh: { positions: new Float64Array([...points, [0, 0, radiusMm]].flat()), indices: Uint32Array.from(indices) },
+    mesh: { positions: new Float64Array([...points, [0, 0, apexMm]].flat()), indices: Uint32Array.from(indices) },
     marginLoop: points.slice(0, around),
     marginReliefClipped: false,
   };
@@ -153,6 +175,17 @@ describe('toolAccessGate', () => {
     const result = gate(hemisphere(0.3), { marginExclusionMm: 0.05 });
     expect(result.passed).toBe(false);
     expect(result.value).toBeGreaterThan(0.16);
+  });
+
+  it.each([0.1, 0.39])('a cavity behind a neck of radius %s mm fails: the tool cannot enter', { timeout: 60_000 }, (neckRadiusMm) => {
+    const result = gate(neckedChamber(neckRadiusMm));
+    expect(result.passed).toBe(false);
+    expect(result.message).toMatch(/no way in/);
+  });
+
+  it('the same cavity behind a neck wider than the tool passes', { timeout: 60_000 }, () => {
+    const result = gate(neckedChamber(0.41));
+    expect(result.passed, result.message).toBe(true);
   });
 
   it('a clipped relief fails even where nothing is left', () => {
@@ -195,7 +228,6 @@ describe('toolAccessGate — sharp die at 0.02 mm (ADR-028 acceptance 4 and 6)',
 
   it.each(['tilting', 'axisParallel'] as const)('compensated for %s: passes', { timeout: 300_000 }, async (approach) => {
     const result = gate(await sharpIntaglio(approach), { approach });
-    console.log(`[toolAccess ${approach}] ${result.message}`);
     expect(result.passed, result.message).toBe(true);
     expect(result.value).toBeLessThanOrEqual(0.025);
   });
@@ -210,7 +242,7 @@ describe('toolAccessGate — sharp die at 0.02 mm (ADR-028 acceptance 4 and 6)',
   it('under a thin occlusal wall the relief fails minWallThickness, which passed before', { timeout: 300_000 }, async () => {
     // 0.62 mm over the occlusal table, of which the wall gate subtracts its
     // sampling margin of up to 0.1 mm.
-    const outer = boxShell(2.2, DIE_HEIGHT_MM + 0.05 + 0.62);
+    const outer = boxShell(2, DIE_HEIGHT_MM + 0.05 + 0.62);
     const wall = async (milledFor: ToolApproach | null) => {
       const { mesh, marginLoop } = await sharpIntaglio(milledFor);
       return minWallThicknessGate({
@@ -224,7 +256,6 @@ describe('toolAccessGate — sharp die at 0.02 mm (ADR-028 acceptance 4 and 6)',
       });
     };
     const [before, after] = [await wall(null), await wall('tilting')];
-    console.log(`[toolAccess wall] before: ${before.message}\n[toolAccess wall] after: ${after.message}`);
     expect(before.passed, before.message).toBe(true);
     expect(after.passed, after.message).toBe(false);
   });

@@ -9,6 +9,8 @@
 //
 // - the measured depth PLUS the measurement's own error bound is above the
 //   threshold, or some place has no position for the tool at all;
+// - for some place no way in for the tool was found. The kernel proves a way or
+//   says that it has none; "not found" fails;
 // - the relief was clipped at the margin zone (`marginReliefClipped`): the
 //   cavity may then hold a ledge that the measured region does not show;
 // - a ledge blocks the shank of an `axisParallel` tool;
@@ -74,12 +76,15 @@ export function toolAccessGate(input: ToolAccessGateInput): QcGateResult {
         (positionEverywhere ? '' : ' (the preparation is narrower than the tool there)'),
     );
   }
+  if (m.noEntryAtMm) {
+    reasons.push(`no way in for the tool was found to the surface at (${m.noEntryAtMm.map((c) => c.toFixed(2)).join(', ')})`);
+  }
   if (m.shankBlocked) reasons.push('a ledge blocks the shank of an axis-parallel tool');
   if (marginReliefClipped) reasons.push('the relief for the tool was clipped at the margin zone');
   const passed = reasons.length === 0;
 
   const scope =
-    `ball radius ${radiusMm.toFixed(3)} mm, error bound ${um(m.errorBoundMm)} included; not checked: the skirt and ` +
+    `ball radius ${radiusMm.toFixed(3)} mm, error bound ${um(m.errorBoundMm)} included; not checked: ` +
     `the zone within ${um(marginExclusionMm, 0)} of the margin` +
     (approach === 'tilting' ? '; shank clearance is left to the CAM' : '');
   const message = passed
