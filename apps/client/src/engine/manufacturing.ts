@@ -1,15 +1,23 @@
 // apps/client/src/engine/manufacturing.ts
 //
 // Stores whether a crown is milled, and with what (ADR-028 section 5).
-import { KERNEL_VERSION } from '@dqcad/kernel-workers';
+import { effectiveToolRadiusMm, KERNEL_VERSION } from '@dqcad/kernel-workers';
 import { CROWN_MANUFACTURING_OP, type Manufacturing, type Restoration } from '@dqcad/shared-types';
 import { caseStore } from './caseStore';
 import { crownDesignEngine } from './crownDesign';
 import { downstreamInvalidations } from './crownWorkflow';
+import type { MillingProfile } from '@dqcad/clinical-profiles';
 import { findMillingProfile, ManufacturingInvalidError, sameManufacturing } from './millingTool';
 
 export { KNOWN_MILLING_PROFILES } from '@dqcad/clinical-profiles';
-export { ManufacturingInvalidError, resolveMillingTool, type ManufacturingProblem } from './millingTool';
+export { TOOL_ACCESS_GATE_NAME, TOOL_ACCESS_GATE_THRESHOLD_MM, toolAccessGateCauses } from '@dqcad/kernel-workers';
+export { findMillingProfile, ManufacturingInvalidError, resolveMillingTool, type ManufacturingProblem } from './millingTool';
+
+/** The tool's diameter in the finished crown, mm: the blank shrinks by the
+ * enlargement factor when it is sintered. */
+export function finishedToolDiameterMm(profile: MillingProfile, enlargementFactor: number): number {
+  return 2 * effectiveToolRadiusMm({ ...profile, enlargementFactor });
+}
 
 /**
  * Stores the choice as one `CROWN_MANUFACTURING_OP` and drops what was built for

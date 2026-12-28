@@ -14,7 +14,7 @@ import type { Manufacturing } from '@dqcad/shared-types';
 import type { MeshStats } from './repair';
 import { caseStore } from './caseStore';
 import { createRestoration } from './restorations';
-import { setManufacturing } from './manufacturing';
+import { setManufacturing, TOOL_ACCESS_GATE_THRESHOLD_MM } from './manufacturing';
 import { crownDesignEngine, CrownNoSessionError, CrownStageOrderError, type RunnablePool } from './crownDesign';
 import { boxMesh, buildFrustum, builtinLibraryTooth, marginCircleVecs } from './crownGeometry';
 import { canRunStage } from './crownWorkflow';
@@ -182,6 +182,7 @@ class FakePool {
           addedVolumeMm3: 0.2,
           marginReliefClipped: this.reliefClipped,
           errorBoundMm: 0.018,
+          overcutMm: Float64Array.of(0, 0, 0.05, 0.1),
         };
         return { ...(toolRelief ? { toolRelief } : {}), ...tetra(2), stats: STATS, errorBoundMm: 0.005, flatZoneErrorBoundMm: 0.005, patchTriangleCount: 4, skirtTriangleCount: 2, marginVertexCount: 64, marginalGapMm: 0.02, cementGapMm: 0.05, spacerStartMm: 0.8, blendWidthMm: 0.3, pitchMm: 0.1 };
       }
@@ -1502,6 +1503,43 @@ describe('crownDesign controller — the milling choice (ADR-028)', () => {
       marginReliefClipped: true,
       toolReliefErrorBoundMm: 0.018,
     });
+  });
+
+  it('the extra gap is shown on the inner surface, on request, and is no journaled value', async () => {
+    setManufacturing(restorationId, milled(1.25));
+    await runToQc();
+    expect(JSON.stringify(lastOp('crown-inner-surface').params)).not.toContain('overcutMm"');
+    expect(useCrownStore.getState().inner?.toolRelief).toEqual({ maxOvercutMm: 0.1, marginReliefClipped: false });
+    const ids = () => crownDesignEngine.getDesignRenderNodes().map((n) => n.id);
+    expect(ids()).toContain(`crown-design-${restorationId}`);
+
+    crownDesignEngine.setOvercutHeatmapVisible(true);
+    expect(ids()).toEqual([`crown-overcut-${restorationId}`]);
+    const colors = crownDesignEngine.getDesignRenderNodes()[0]!.colors!;
+    const rgb = [0, 1, 2, 3].map((v) => Array.from(colors.subarray(v * 3, v * 3 + 3), (c) => Number(c.toFixed(2))));
+    // Zero is blue, half of the largest gap white, the largest red.
+    expect(rgb).toEqual([[0.1, 0.35, 0.85], [0.1, 0.35, 0.85], [1, 1, 1], [0.85, 0.15, 0.1]]);
+
+    setManufacturing(restorationId, milled(1.25, AXIS_PARALLEL));
+    expect(ids()).toEqual([]);
+  });
+
+  it('a crown that is not milled has no extra gap to show', async () => {
+    setManufacturing(restorationId, { method: 'notMilled' });
+    await runToQc();
+    crownDesignEngine.setOvercutHeatmapVisible(true);
+    expect(useCrownStore.getState().inner?.toolRelief).toBeNull();
+    expect(crownDesignEngine.getDesignRenderNodes().map((n) => n.id)).toContain(`crown-design-${restorationId}`);
+    expect(crownDesignEngine.toolReliefBoundAt(0.05)).toBeNull();
+  });
+
+  it('the relief bound at a pitch is known before the build, and passes the gate limit where the pitch is coarse', () => {
+    crownDesignEngine.start(restorationId);
+    expect(crownDesignEngine.toolReliefBoundAt(0.02)).toBeNull(); // nothing chosen
+    setManufacturing(restorationId, milled(1.25));
+    expect(crownDesignEngine.toolReliefBoundAt(0.02)!).toBeLessThan(TOOL_ACCESS_GATE_THRESHOLD_MM);
+    expect(crownDesignEngine.toolReliefBoundAt(0.05)!).toBeGreaterThan(TOOL_ACCESS_GATE_THRESHOLD_MM);
+    for (const pitch of [0, -1, Number.NaN]) expect(crownDesignEngine.toolReliefBoundAt(pitch)).toBeNull();
   });
 
   it('QC, its re-run on an acknowledgment, and the export context carry the same toolAccess', async () => {

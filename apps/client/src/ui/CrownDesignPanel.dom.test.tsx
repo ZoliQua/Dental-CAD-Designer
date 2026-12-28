@@ -11,6 +11,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import type { Manufacturing, Restoration } from '@dqcad/shared-types';
 import '../i18n';
 import { caseStore } from '../engine/caseStore';
 import { crownDesignEngine } from '../engine/crownDesign';
@@ -273,4 +274,134 @@ describe('CrownDesignPanel — browser-lane critical path (real WorkerPool, synt
     await waitFor(() => expect(screen.getByTestId('crown-prepdie-readout')).toBeTruthy(), { timeout: 30_000 });
     expect(screen.getByTestId('crown-innerSurface-blocked').textContent).toContain('choose first how the crown is made');
   }, 60_000);
+
+  describe('the milling choice (ADR-028 section 6)', () => {
+    const TILTING = 'milling-ball-1.0-tilting';
+    const historyOf = () => historyNames().filter((name) => name === 'crown-manufacturing').length;
+
+    /** A crown without a choice, opened in the panel; `change` edits it first. */
+    async function open(change: (r: Restoration) => Restoration = (r) => r) {
+      const user = userEvent.setup();
+      const id = setupCrownCase();
+      const { manufacturing, ...without } = restoration(id);
+      void manufacturing;
+      caseStore.updateRestoration(change(without), { ...caseStore.getDocument().history.at(-1)!, id: 'drop' });
+      render(<CrownDesignPanel />);
+      await user.selectOptions(screen.getByTestId('crown-restoration-select'), id);
+      await user.click(screen.getByTestId('crown-start-button'));
+      return { user, id, before: historyOf() };
+    }
+    const milled = (enlargementFactor: number): Manufacturing => {
+      const { id, version, checksum } = KNOWN_MILLING_PROFILES[0]!;
+      return { method: 'milled', millingProfile: { id, version, checksum }, enlargementFactor };
+    };
+
+    it('starts empty, says so, and stores the choice once it is complete', async () => {
+      const { user, id, before } = await open();
+      expect((screen.getByTestId('crown-manufacturing-milled') as HTMLInputElement).checked).toBe(false);
+      expect((screen.getByTestId('crown-manufacturing-notMilled') as HTMLInputElement).checked).toBe(false);
+      expect(screen.getByTestId('crown-manufacturing-choose')).toBeTruthy();
+      expect(screen.queryByTestId('crown-milling-notchecked')).toBeNull();
+
+      await user.click(screen.getByTestId('crown-manufacturing-milled'));
+      await user.selectOptions(screen.getByTestId('crown-milling-tool'), TILTING);
+      await user.type(screen.getByTestId('crown-milling-factor'), '1,25');
+      expect(restoration(id).manufacturing).toBeUndefined();
+      await user.tab();
+      expect(restoration(id).manufacturing).toEqual(milled(1.25));
+      expect(historyOf()).toBe(before + 1);
+      expect(screen.getByTestId('crown-milling-finished-size').textContent).toContain('0.80 mm');
+    });
+
+    it('a factor below 1 is refused with the reason, and the choice stays unstored', async () => {
+      const { user, id } = await open();
+      await user.click(screen.getByTestId('crown-manufacturing-milled'));
+      await user.selectOptions(screen.getByTestId('crown-milling-tool'), TILTING);
+      await user.type(screen.getByTestId('crown-milling-factor'), '0.8{Enter}');
+      expect(screen.getByTestId('crown-manufacturing-problem').textContent).toContain('does not fit the material');
+      expect(restoration(id).manufacturing).toBeUndefined();
+    });
+
+    it('while a new choice is incomplete, nothing can be built for the old one', async () => {
+      const { user, id } = await open((r) => ({ ...r, manufacturing: { method: 'notMilled' }, stages: { prepDie: 'die' } }));
+      expect((screen.getByTestId('crown-inner-run') as HTMLButtonElement).disabled).toBe(false);
+      await user.click(screen.getByTestId('crown-manufacturing-milled'));
+      expect((screen.getByTestId('crown-inner-run') as HTMLButtonElement).disabled).toBe(true);
+      expect(screen.getByTestId('crown-manufacturing-missing').textContent).toContain('Choose the milling tool');
+      expect(restoration(id).manufacturing).toEqual({ method: 'notMilled' });
+      await user.click(screen.getByTestId('crown-manufacturing-notMilled'));
+      expect((screen.getByTestId('crown-inner-run') as HTMLButtonElement).disabled).toBe(false);
+    });
+
+    it('a material milled at final size asks for no factor, and offers to correct a stored one', async () => {
+      const { user, id } = await open((r) => ({ ...r, manufacturing: milled(1.25), stages: { prepDie: 'die' } }));
+      act(() => caseStore.setMaterialProfile(KNOWN_PROFILES[1]!.id));
+      expect(screen.queryByTestId('crown-milling-factor')).toBeNull();
+      expect(screen.getByTestId('crown-innerSurface-blocked')).toBeTruthy();
+      await user.click(screen.getByTestId('crown-milling-final-size'));
+      expect(restoration(id).manufacturing).toEqual(milled(1));
+      expect(screen.queryByTestId('crown-innerSurface-blocked')).toBeNull();
+      expect(screen.queryByTestId('crown-milling-final-size')).toBeNull();
+      expect(screen.getByTestId('crown-milling-finished-size').textContent).toContain('1.00 mm');
+    });
+
+    it('warns of a too coarse pitch by the relief bound at that pitch', async () => {
+      await open((r) => ({ ...r, manufacturing: milled(1.25), stages: { prepDie: 'die' } }));
+      expect(screen.queryByTestId('crown-milling-pitch-hint')).toBeNull(); // 20 µm
+      fireEvent.change(screen.getByTestId('crown-inner-pitch'), { target: { value: '50' } });
+      expect(screen.getByTestId('crown-milling-pitch-hint').textContent).toContain('limit is 25 µm');
+      fireEvent.change(screen.getByTestId('crown-inner-pitch'), { target: { value: '' } });
+      expect(screen.queryByTestId('crown-milling-pitch-hint')).toBeNull();
+    });
+
+    it.each([
+      ['a ledge blocks the shank of an axis-parallel tool', "tool's shank", 'close to the margin'],
+      ['the relief for the tool was clipped at the margin zone', 'close to the margin', "tool's shank"],
+      ['the tool leaves up to 40.0 µm of material', 'cannot reach the whole inner surface', "tool's shank"],
+    ])('a failed check (%s) says why and names the ways out', async (message, expected, other) => {
+      const gate = { gate: 'toolAccess', passed: false, acknowledged: false, value: 0.04, threshold: 0.025, unit: 'mm', message };
+      const report = { gates: [gate], passed: false, kernelVersion: 'k', profileVersion: 'p', journalHash: 'shell' };
+      const { id } = await open((r) => ({
+        ...r,
+        manufacturing: milled(1.25),
+        stages: { prepDie: 'die', innerSurface: 'i', anatomyPlacement: 'a', morphState: 'm', finalMesh: 'shell' },
+        qc: report,
+      }));
+      expect(screen.getByTestId('crown-milling-access').getAttribute('data-status')).toBe('failed');
+      const hint = screen.getByTestId('crown-milling-access-hint').textContent;
+      expect(hint).toContain(expected);
+      expect(hint).not.toContain(other);
+      expect(hint).toContain('use a smaller tool, or acknowledge');
+      expect(screen.queryByTestId('crown-qc-toolaccess-notchecked')).toBeNull();
+
+      const acknowledged = { ...report, gates: [{ ...gate, acknowledged: true }], passed: true };
+      act(() =>
+        caseStore.updateRestoration({ ...restoration(id), qc: acknowledged }, { ...caseStore.getDocument().history.at(-1)!, id: 'ack' }),
+      );
+      expect(screen.getByTestId('crown-milling-access').getAttribute('data-status')).toBe('acknowledged');
+      expect(screen.queryByTestId('crown-milling-access-hint')).toBeNull();
+    });
+
+    it('an old case is not blocked and says "not checked", in its report table too', async () => {
+      const gate = { gate: 'watertight', passed: true, acknowledged: false, value: 0, threshold: 0, unit: 'edges', message: '' };
+      await open((r) => ({
+        ...r,
+        stages: { prepDie: 'die', innerSurface: 'i', anatomyPlacement: 'a', morphState: 'm', finalMesh: 'shell' },
+        qc: { gates: [gate], passed: true, kernelVersion: 'k', profileVersion: 'p', journalHash: 'shell' },
+      }));
+      expect(screen.getByTestId('crown-milling-notchecked').textContent).toContain('Tool access not checked');
+      expect(screen.queryByTestId('crown-manufacturing-choose')).toBeNull();
+      expect(screen.queryByTestId('crown-innerSurface-blocked')).toBeNull();
+      expect(screen.getByTestId('crown-qc-toolaccess-notchecked').textContent).toContain('not checked');
+    });
+
+    it('a step that could not start shows the translated reason, not the code', async () => {
+      await open((r) => ({ ...r, stages: { prepDie: 'die' } }));
+      await act(() => crownDesignEngine.runInnerSurface().catch(() => undefined));
+      const banner = screen.getByTestId('crown-error').textContent;
+      expect(banner).toContain('choose first how the crown is made');
+      expect(banner).not.toContain('manufacturingNotChosen');
+      expect(banner).not.toContain('CrownStageOrderError');
+    });
+  });
 });

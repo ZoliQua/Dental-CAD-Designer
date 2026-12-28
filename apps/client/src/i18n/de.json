@@ -483,7 +483,10 @@
       "PrepDieCoverageError": "Das Zertifikat des Stumpfs deckt diese Innenfläche nicht ab: einen feineren Voxelabstand verwenden.",
       "CrownDieReplayMismatchError": "Der gespeicherte Stumpf ließ sich aus Scan, Präparationsgrenze und Achse nicht reproduzieren. Den Stumpf erneut vorbereiten.",
       "IntaglioBindingError": "Die Passfläche wurde von Hand verändert, daher kann die QC sie nicht prüfen. Zur Prüfung die Schale neu konstruieren.",
-      "CrownDesignChangedError": "Das Design hat sich geändert, während dieser Schritt lief: Die Krone wurde geschlossen oder neu geladen, oder ein früherer Schritt, ein Nachbarzahn, die Fräswahl oder das Material wurde geändert. Das Ergebnis wurde verworfen. Mit dem ersten Schritt fortfahren, der noch nicht fertig ist."
+      "CrownDesignChangedError": "Das Design hat sich geändert, während dieser Schritt lief: Die Krone wurde geschlossen oder neu geladen, oder ein früherer Schritt, ein Nachbarzahn, die Fräswahl oder das Material wurde geändert. Das Ergebnis wurde verworfen. Mit dem ersten Schritt fortfahren, der noch nicht fertig ist.",
+      "ToolReliefTooLargeError": "Die Präparation ist an einer Stelle schmaler als das Fräswerkzeug. Runden oder verbreitern Sie die Präparation oder wählen Sie ein kleineres Werkzeug.",
+      "ToolCannotEnterError": "Das Fräswerkzeug passt nicht in die Krone. Wählen Sie ein kleineres Werkzeug.",
+      "InconsistentCavityFieldError": "Der vorbereitete Stumpf hat sich kreuzende oder umgestülpte Flächen, daher kann das Werkzeug nicht geprüft werden. Reparieren Sie den Scan nahe der Präparation und bereiten Sie den Stumpf neu vor."
     },
     "prepDieTitle": "1 · Vorbereiteter Stumpf",
     "prepDieNote": "Schneidet den geschlossenen Präparationsstumpf um die Präparationsgrenze aus dem Zielscan. Alle weiteren Schritte arbeiten auf ihm, nie auf dem ganzen Scan.",
@@ -561,7 +564,36 @@
     "qcAcknowledge": "Bestätigen",
     "qcAcknowledged": "bestätigt",
     "axisPlaceholderWarning": "Einschubachse nicht bestätigt — Design gegen die Standardrichtung [0,0,1]. Bestätigen Sie die Achse im Einschubachsen-Werkzeug für korrekte Unterschnitt-Behandlung.",
-    "qcStale": "QC ist veraltet — das Design wurde nach diesem Bericht geändert. QC erneut ausführen."
+    "qcStale": "QC ist veraltet — das Design wurde nach diesem Bericht geändert. QC erneut ausführen.",
+    "milling": {
+      "methodLabel": "Herstellung",
+      "milled": "Gefräst",
+      "notMilled": "Nicht gefräst",
+      "choose": "Wählen Sie, wie diese Krone hergestellt wird. Vorher kann die Innenfläche nicht erstellt werden.",
+      "toolLabel": "Fräswerkzeug",
+      "toolPlaceholder": "Werkzeug wählen…",
+      "factorLabel": "Vergrößerungsfaktor (vom Etikett des Blocks, {{min}}–{{max}})",
+      "toolMissing": "Wählen Sie das Fräswerkzeug.",
+      "factorMissing": "Geben Sie den Vergrößerungsfaktor vom Etikett des Blocks ein.",
+      "finalSize": "Dieses Material wird in Endgröße gefräst, der gespeicherte Vergrößerungsfaktor ist aber {{factor}}.",
+      "useFinalSize": "Faktor 1 verwenden",
+      "finishedSize": "Werkzeuggröße in der fertigen Krone: {{size}} mm",
+      "pitchHint": "Bei dieser Voxel-Auflösung kann die Prüfung der Zugänglichkeit fehlschlagen: Im ungünstigsten Fall bleiben bis zu {{bound}} µm Material stehen, die Grenze ist {{limit}} µm. Eine feinere Auflösung ist sicherer.",
+      "overcut": "Größter zusätzlicher Spalt: {{gap}} mm",
+      "overcutToggle": "Zusätzlichen Spalt am Modell anzeigen (blau: 0, rot: {{gap}} mm)",
+      "access": "Zugänglichkeit für das Fräswerkzeug: {{status}}",
+      "status": {
+        "pending": "wird in Schritt 7 (Qualitätskontrolle) geprüft",
+        "passed": "bestanden",
+        "failed": "nicht bestanden",
+        "acknowledged": "bestätigt"
+      },
+      "clipped": "Das Werkzeug braucht nahe an der Präparationsgrenze zusätzlichen Platz, dort darf aber nichts abgetragen werden. Dort kann Material bleiben, das es nicht erreicht.",
+      "shankBlocked": "Eine Kante der Innenfläche ist dem Schaft des Werkzeugs im Weg.",
+      "tooMuchLeft": "Das Werkzeug erreicht nicht die ganze Innenfläche.",
+      "waysOut": "Runden Sie die Kante der Präparation ab, wählen Sie ein kleineres Werkzeug oder bestätigen Sie das Ergebnis in der Qualitätskontrolle.",
+      "oldCase": "Zugänglichkeit für das Fräswerkzeug nicht geprüft: Diese Krone wurde erstellt, bevor es die Wahl der Herstellung gab. Sie können damit weiterarbeiten. Um sie zu prüfen, wählen Sie die Herstellung und erstellen Sie die Innenfläche neu."
+    }
   },
   "cavity": {
     "panelTitle": "Inlay-/Onlay-Design",
@@ -918,5 +950,9 @@
     "libraryAvailable": "Zahnbibliothek: FDI {{fdi}}, Version {{version}} ({{kind}}) ist verfügbar.",
     "libraryUnavailable": "Zahnbibliothek: nicht verfügbar — {{reason}}",
     "useLibrary": "Vorlage aus der Zahnbibliothek verwenden, an den Rand angepasst"
+  },
+  "toolAccess": {
+    "label": "Zugänglichkeit für das Fräswerkzeug",
+    "notChecked": "nicht geprüft"
   }
 }

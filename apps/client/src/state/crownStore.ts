@@ -78,6 +78,16 @@ export interface InnerSurfaceSummary {
   patchTriangleCount: number;
   marginVertexCount: number;
   pitchMm: number;
+  /** What the milling-tool compensation did (ADR-028); `null` if the crown is
+   * not milled. */
+  toolRelief: ToolReliefSummary | null;
+}
+
+export interface ToolReliefSummary {
+  /** The largest extra gap (mm). */
+  maxOvercutMm: number;
+  /** The tool needs room in the margin zone, where nothing is cut. */
+  marginReliefClipped: boolean;
 }
 
 export interface AnatomySummary {
@@ -220,6 +230,9 @@ export interface CrownState {
    * failed stage or `clearError`. `errorStage` names which stage failed. */
   error: string | null;
   errorStage: CrownStageName | null;
+  /** Why the failed stage could not start, when that is what `error` says: the
+   * panel shows this reason in the user's language instead of the message. */
+  errorReason: CrownPrerequisiteCode | null;
 
   prepDie: PrepDieSummary | null;
   inner: InnerSurfaceSummary | null;
@@ -258,6 +271,8 @@ export interface CrownState {
   innerGhostVisible: boolean;
   contactHeatmapVisible: boolean;
   thicknessHeatmapVisible: boolean;
+  /** Shows the intaglio alone, coloured by its extra gap. */
+  overcutHeatmapVisible: boolean;
   /** Bumped whenever the engine changes the design mesh OR any overlay color
    * buffer, so ui/Viewport.tsx re-syncs SceneManager (same "engine keeps the
    * buffers, store only signals a change" split as axisStore's
@@ -278,6 +293,7 @@ const INITIAL: Omit<CrownState, 'apply' | 'reset'> = {
   progress: 0,
   error: null,
   errorStage: null,
+  errorReason: null,
   prepDie: null,
   inner: null,
   anatomy: null,
@@ -297,6 +313,7 @@ const INITIAL: Omit<CrownState, 'apply' | 'reset'> = {
   innerGhostVisible: true,
   contactHeatmapVisible: true,
   thicknessHeatmapVisible: true,
+  overcutHeatmapVisible: false,
   designGeneration: 0,
 };
 

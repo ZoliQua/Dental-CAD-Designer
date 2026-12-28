@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { intake, buildBvh, snapToSurface, type IndexedMesh } from '@dqcad/kernel';
 import { parseStl, writeStlBinary, type RawTriangleSoup } from '@dqcad/io';
-import { skipOnboardingTour } from './support';
+import { chooseNotMilled, skipOnboardingTour } from './support';
 
 // Phase 4 Task 13 acceptance walkthrough (docs/plans/phase-4-crown-design.md's
 // Task 13 brief): the crown-design workflow END TO END through the REAL UI —
@@ -399,6 +399,7 @@ test.describe.serial('Phase 4 crown-design workflow (buildable synthetic fixture
     // Stage 2 — inner surface. A coarser-than-clinical-default pitch (still a
     // journaled parameter — CLAUDE.md) keeps the SDF/marching-cubes offset
     // fast for this small synthetic die inside a real browser Web Worker.
+    await chooseNotMilled(page);
     await page.getByTestId('crown-inner-pitch').fill('150');
     await page.getByTestId('crown-inner-run').click();
     await expect(page.getByTestId('crown-inner-readout')).toBeVisible({ timeout: 120_000 });

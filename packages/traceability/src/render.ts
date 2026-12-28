@@ -150,6 +150,14 @@ export function renderTraceabilityHtml(
     })
     .join('');
 
+  // ADR-028: a case from before the check existed, or a restoration that is not
+  // checked, has no such gate. The report stays as it is; the reader is told.
+  const notCheckedRow = document.qc.gates.some((gate) => gate.gate === 'toolAccess')
+    ? ''
+    : `<tr><td>${escapeHtml(gateLabel('toolAccess'))}</td>` +
+      `<td class="num">${escapeHtml(notAvailable)}</td><td class="num">${escapeHtml(notAvailable)}</td>` +
+      `<td>${escapeHtml(t('gateStatus.notChecked'))}</td><td></td></tr>`;
+
   const ackSection =
     document.acknowledgments.length === 0
       ? ''
@@ -279,7 +287,7 @@ export function renderTraceabilityHtml(
     `<th>${escapeHtml(t('gateColumn'))}</th><th>${escapeHtml(t('measuredColumn'))}</th>` +
     `<th>${escapeHtml(t('thresholdColumn'))}</th><th>${escapeHtml(t('statusColumn'))}</th>` +
     `<th>${escapeHtml(t('messageColumn'))}</th>` +
-    `</tr></thead><tbody>${gateRows}</tbody></table></section>` +
+    `</tr></thead><tbody>${gateRows}${notCheckedRow}</tbody></table></section>` +
     ackSection +
     fileSection +
     journalSection +

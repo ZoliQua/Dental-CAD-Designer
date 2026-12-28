@@ -37,7 +37,10 @@
 // the nominal type name (the same layer-boundary convention axisStore/
 // marginStore document for their duplicated summary shapes).
 import {
+  blendZoneLipschitz,
   detHypot,
+  effectiveToolRadiusMm,
+  toolReliefErrorBoundMm,
   KERNEL_VERSION,
   cervicalEmergenceOffsetMm,
   type JobName,
@@ -79,11 +82,12 @@ import {
   firstMarginLoop,
   nextRunnableStage,
   workflowGates,
+  type CrownPrerequisiteCode,
 } from './crownWorkflow';
 import { boxMesh, builtinLibraryTooth, flattenLoop, type BuiltinLibraryTooth, type IndexedBuffers } from './crownGeometry';
 import { loopJson, meshJson, type CrownExportQcContext } from './exportContext';
 import type { RenderNode } from './renderNode';
-import { resolveMillingTool } from './millingTool';
+import { ManufacturingInvalidError, manufacturingProblem, resolveMillingTool } from './millingTool';
 import { getPool } from './workers';
 import {
   adjacentTeeth,
@@ -129,11 +133,18 @@ const INNER_SURFACE_BLEND_WIDTH_MM = 0.3;
 export class CrownStageOrderError extends Error {
   constructor(
     readonly stage: CrownStage,
-    readonly reason: string,
+    readonly reason: CrownPrerequisiteCode | 'blocked',
   ) {
     super(`crownDesign: stage "${stage}" cannot run yet (${reason})`);
     this.name = 'CrownStageOrderError';
   }
+}
+
+/** The workflow's reason why a stage could not start, if the error says one. */
+function prerequisiteCodeOf(error: unknown): CrownPrerequisiteCode | null {
+  if (error instanceof ManufacturingInvalidError) return error.code;
+  if (!(error instanceof CrownStageOrderError) || error.reason === 'blocked') return null;
+  return error.reason;
 }
 
 /** Thrown when a session action is attempted with no active restoration. */
@@ -322,6 +333,8 @@ interface Session {
   /** The milling tool `inner` was built for (ADR-028), for QC and the export;
    * null if the crown is not milled, or without an `inner`. */
   innerToolAccess: CrownExportQcContext['toolAccess'] | null;
+  /** The extra gap at every vertex of `inner`; null if the crown is not milled. */
+  innerOvercut: { overcutMm: Float64Array; maxOvercutMm: number } | null;
   placed: DerivedMesh | null;
   morphOuter: DerivedMesh | null;
   morphPlanId: string | null;
@@ -513,6 +526,7 @@ class CrownDesignEngine {
       anatomyInput: null,
       inner: null,
       innerToolAccess: null,
+      innerOvercut: null,
       placed: null,
       morphOuter: null,
       morphPlanId: null,
@@ -722,6 +736,7 @@ class CrownDesignEngine {
         if (session) {
           session.inner = null;
           session.innerToolAccess = null;
+          session.innerOvercut = null;
         }
         storePatch.inner = null;
       } else if (field === 'anatomyPlacement') {
@@ -959,6 +974,7 @@ class CrownDesignEngine {
         tool && relief
           ? { radiusMm: relief.radiusMm, approach: tool.approach, marginReliefClipped: relief.marginReliefClipped }
           : null;
+      session.innerOvercut = relief ? { overcutMm: relief.overcutMm, maxOvercutMm: relief.maxOvercutMm } : null;
       this.commitStage(
         'innerSurface',
         'innerSurface',
@@ -994,6 +1010,9 @@ class CrownDesignEngine {
           patchTriangleCount: result.patchTriangleCount,
           marginVertexCount: result.marginVertexCount,
           pitchMm,
+          toolRelief: relief
+            ? { maxOvercutMm: relief.maxOvercutMm, marginReliefClipped: relief.marginReliefClipped }
+            : null,
         },
       });
       this.refreshGates();
@@ -1001,6 +1020,27 @@ class CrownDesignEngine {
       this.failStage(session, 'innerSurface', error);
       throw error;
     }
+  }
+
+  /** The bound the tool relief would report at this pitch, mm, for the stored
+   * milling choice; null without a usable tool or pitch. Known before the build,
+   * so the panel can say that a pitch is too coarse for the tool access gate. */
+  toolReliefBoundAt(pitchMm: number): number | null {
+    if (!this.session || !(Number.isFinite(pitchMm) && pitchMm > 0)) return null;
+    const material = this.materialProfile();
+    const restoration = this.restoration();
+    if (manufacturingProblem(restoration, material)) return null;
+    const tool = resolveMillingTool(restoration, material);
+    if (!tool) return null;
+    const { marginalGapMm, cementGapMm, spacerStartMm } = this.session.params;
+    return toolReliefErrorBoundMm({
+      pitchMm,
+      radiusMm: effectiveToolRadiusMm(tool),
+      fieldLipschitz:
+        1 + blendZoneLipschitz({ marginalGapMm, cementGapMm, spacerStartMm, blendWidthMm: INNER_SURFACE_BLEND_WIDTH_MM }),
+      // Only the Float32 terms depend on it, far below what is displayed.
+      maxAbsCoordMm: this.session.marginLoopFlat.reduce((max, c) => Math.max(max, Math.abs(c)), 0),
+    });
   }
 
   // ---- neighbour / antagonist capture (Phase 9 Task 3) -----------------
@@ -2239,7 +2279,7 @@ class CrownDesignEngine {
 
   private surfaceError(stage: CrownStage, error: unknown): void {
     const message = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
-    this.publish({ error: message, errorStage: stage });
+    this.publish({ error: message, errorStage: stage, errorReason: prerequisiteCodeOf(error) });
   }
 
   /** A stage of `session` failed. It ends `busyStage` only in its own session:
@@ -2267,6 +2307,10 @@ class CrownDesignEngine {
     this.publish({ thicknessHeatmapVisible: visible, designGeneration: useCrownStore.getState().designGeneration + 1 });
   }
 
+  setOvercutHeatmapVisible(visible: boolean): void {
+    this.publish({ overcutHeatmapVisible: visible, designGeneration: useCrownStore.getState().designGeneration + 1 });
+  }
+
   setBrush(brush: SculptBrushType): void {
     this.publish({ brush });
   }
@@ -2291,7 +2335,8 @@ class CrownDesignEngine {
    * — CLAUDE.md; the only Float32 in the engine). Returns the most-advanced
    * design surface (shell > morphed outer > placed > inner), optionally with
    * a ghosted inner-surface overlay, and with per-vertex heatmap colours
-   * applied when the matching overlay toggle is on. Consumed by
+   * applied when the matching overlay toggle is on. The extra-gap heatmap shows
+   * the inner surface alone, since every later surface hides it. Consumed by
    * ui/Viewport.tsx, concatenated with the scan render nodes.
    */
   getDesignRenderNodes(): RenderNode[] {
@@ -2300,6 +2345,23 @@ class CrownDesignEngine {
     const offset = caseStore.getRenderWorldOffset();
     const nodes: RenderNode[] = [];
     const session = this.session;
+
+    if (store.overcutHeatmapVisible && session.inner && session.innerOvercut) {
+      const { overcutMm, maxOvercutMm } = session.innerOvercut;
+      return [
+        {
+          id: `crown-overcut-${session.restorationId}`,
+          positions: toRenderPositions(session.inner.positions, offset),
+          indices: session.inner.indices,
+          visible: true,
+          opacity: 1,
+          role: 'prepDie',
+          // Not the percentile range: most vertices read 0, so it could be empty.
+          colors: distancesToVertexColors(overcutMm, { min: 0, max: maxOvercutMm }),
+          transform: IDENTITY_RENDER_TRANSFORM,
+        },
+      ];
+    }
 
     const main = session.shell ?? session.morphOuter ?? session.placed ?? session.inner;
     if (main) {

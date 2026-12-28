@@ -19,9 +19,11 @@ import { useCaseStore } from '../state/caseStore';
 import { GateProvenanceNote, StandInDisclosure } from './StandInDisclosure';
 import { NeighbourCapture } from './NeighbourCapture';
 import { AnatomySourceNote } from './AnatomySourceNote';
+import { REASON_KEY } from './crownReasons';
+import { ManufacturingSection, ToolAccessResult, useManufacturingChoice } from './ManufacturingSection';
+import { ToolAccessNotChecked } from './ToolAccessNotChecked';
 import {
   useCrownStore,
-  type CrownPrerequisiteCode,
   type CrownStageName,
   type MorphStrengthsUi,
   type SculptBrushType,
@@ -35,19 +37,6 @@ const STAGE_TITLE_KEY: Record<CrownStageName, string> = {
   shell: 'crown.shellTitle',
   freeform: 'crown.freeformTitle',
   qc: 'crown.qcTitle',
-};
-
-const REASON_KEY: Record<CrownPrerequisiteCode, string> = {
-  noTargetScan: 'crown.reasonNoTargetScan',
-  noMarginLine: 'crown.reasonNoMarginLine',
-  prepDieIncomplete: 'crown.reasonPrepDieIncomplete',
-  manufacturingNotChosen: 'crown.reasonManufacturingNotChosen',
-  millingProfileUnknown: 'crown.reasonMillingProfileUnknown',
-  enlargementFactorOutOfRange: 'crown.reasonEnlargementFactorOutOfRange',
-  innerSurfaceIncomplete: 'crown.reasonInnerSurfaceIncomplete',
-  anatomyIncomplete: 'crown.reasonAnatomyIncomplete',
-  morphIncomplete: 'crown.reasonMorphIncomplete',
-  shellIncomplete: 'crown.reasonShellIncomplete',
 };
 
 /** Fire-and-forget an async engine action — the engine surfaces its own
@@ -73,6 +62,9 @@ const ERROR_HINT_NAMES = new Set([
   'CrownDieReplayMismatchError',
   'IntaglioBindingError',
   'CrownDesignChangedError',
+  'ToolReliefTooLargeError',
+  'ToolCannotEnterError',
+  'InconsistentCavityFieldError',
 ]);
 
 /** The error name the engine prefixes to its message (`Name: message`). */
@@ -159,6 +151,7 @@ function CrownWorkflow({ restorationId }: { restorationId: string }) {
   const document = useCaseStore((state) => state.document);
   const error = useCrownStore((state) => state.error);
   const errorStage = useCrownStore((state) => state.errorStage);
+  const errorReason = useCrownStore((state) => state.errorReason);
   const busyStage = useCrownStore((state) => state.busyStage);
 
   const restoration = document.restorations.find((r) => r.id === restorationId);
@@ -180,7 +173,12 @@ function CrownWorkflow({ restorationId }: { restorationId: string }) {
 
       {error && (
         <div className="crown-panel__error-banner" role="alert" data-testid="crown-error">
-          <span>{t('crown.errorBanner', { stage: errorStage ? t(STAGE_TITLE_KEY[errorStage]) : '', message: error })}</span>
+          <span>
+            {t('crown.errorBanner', {
+              stage: errorStage ? t(STAGE_TITLE_KEY[errorStage]) : '',
+              message: errorReason ? t(REASON_KEY[errorReason]) : error,
+            })}
+          </span>
           {ERROR_HINT_NAMES.has(errorName(error)) && (
             <span className="crown-panel__error-hint" data-testid="crown-error-hint">
               {t(`crown.errorHint.${errorName(error)}`)}
@@ -193,7 +191,7 @@ function CrownWorkflow({ restorationId }: { restorationId: string }) {
       )}
 
       <PrepDieStage busy={busyStage === 'prepDie'} />
-      <InnerSurfaceStage busy={busyStage === 'innerSurface'} />
+      <InnerSurfaceStage busy={busyStage === 'innerSurface'} restoration={restoration ?? null} />
       <CaptureSection busy={busyStage !== null} />
       <AnatomyStage busy={busyStage === 'anatomy'} />
       <MorphStage busy={busyStage === 'morph'} />
@@ -212,12 +210,15 @@ function StageShell({
   stage,
   title,
   busy,
+  lead,
   children,
   showDone,
 }: {
   stage: CrownStageName;
   title: string;
   busy: boolean;
+  /** Shown whether the stage is blocked or not. */
+  lead?: ReactNode;
   children: ReactNode;
   /** Overrides the ✓ "done" indicator (default: the gate's `complete` flag).
    * QC passes `qc?.passed === true && !stale` so a FAILED or STALE report
@@ -235,6 +236,7 @@ function StageShell({
         {done && <span className="crown-stage__done" data-testid={`crown-${stage}-done`}> ✓</span>}
         {busy && <span className="crown-stage__busy" data-testid={`crown-${stage}-busy`}> {t('crown.statusRunning')}</span>}
       </h3>
+      {lead}
       {blocked && gate?.reason ? (
         <p className="crown-stage__blocked" data-testid={`crown-${stage}-blocked`}>
           {t('crown.blocked', { reason: t(REASON_KEY[gate.reason]) })}
@@ -290,14 +292,29 @@ function PrepDieStage({ busy }: { busy: boolean }) {
   );
 }
 
-function InnerSurfaceStage({ busy }: { busy: boolean }) {
+function InnerSurfaceStage({ busy, restoration }: { busy: boolean; restoration: Restoration | null }) {
   const { t } = useTranslation();
   const gate = useGate('innerSurface');
   const inner = useCrownStore((state) => state.inner);
   const ghost = useCrownStore((state) => state.innerGhostVisible);
   const [pitchUm, setPitchUm] = useState(20);
+  const choice = useManufacturingChoice(restoration);
   return (
-    <StageShell stage="innerSurface" title={t('crown.innerTitle')} busy={busy}>
+    <StageShell
+      stage="innerSurface"
+      title={t('crown.innerTitle')}
+      busy={busy}
+      lead={
+        restoration && (
+          <ManufacturingSection
+            choice={choice}
+            restoration={restoration}
+            pitchMm={pitchUm / 1000}
+            blockedReason={gate?.reason ?? null}
+          />
+        )
+      }
+    >
       <label className="crown-stage__field">
         {t('crown.innerPitchLabel')}
         <input
@@ -312,7 +329,7 @@ function InnerSurfaceStage({ busy }: { busy: boolean }) {
       </label>
       <button
         type="button"
-        disabled={busy || !gate?.allowed}
+        disabled={busy || !gate?.allowed || choice.pending}
         onClick={() => run(() => crownDesignEngine.runInnerSurface({ pitchMm: pitchUm / 1000 }))}
         data-testid="crown-inner-run"
       >
@@ -323,6 +340,7 @@ function InnerSurfaceStage({ busy }: { busy: boolean }) {
           {t('crown.innerReadout', { error: um(inner.errorBoundMm), tris: inner.patchTriangleCount, verts: inner.marginVertexCount })}
         </p>
       )}
+      {restoration && <ToolAccessResult restoration={restoration} />}
       <label className="crown-stage__checkbox">
         <input type="checkbox" checked={ghost} onChange={(e) => crownDesignEngine.setInnerGhostVisible(e.target.checked)} data-testid="crown-inner-ghost" />
         {t('crown.innerGhostToggle')}
@@ -676,6 +694,7 @@ function QcStage({ busy, restoration }: { busy: boolean; restoration: Restoratio
                   </td>
                 </tr>
               ))}
+              <ToolAccessNotChecked gates={qc.gates} testId="crown-qc-toolaccess-notchecked" />
             </tbody>
           </table>
         </>

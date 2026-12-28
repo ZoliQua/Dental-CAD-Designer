@@ -134,6 +134,7 @@ describe('innerSurface job', () => {
     expect(hashBuffers(milled.positions, milled.indices)).toBe(hashBuffers(direct.mesh.positions, direct.mesh.indices));
     expect(milled.toolRelief).toEqual(direct.toolRelief);
     expect(milled.toolRelief!.maxOvercutMm).toBeGreaterThan(0.05);
+    expect(milled.toolRelief!.overcutMm).toHaveLength(milled.positions.length / 3);
     expect(hashBuffers(milled.positions, milled.indices)).not.toBe(hashBuffers(plain.positions, plain.indices));
 
     const other = await run({ ...milling, tool: { ...milling.tool, enlargementFactor: 1.2 } });

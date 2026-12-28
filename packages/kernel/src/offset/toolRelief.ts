@@ -147,6 +147,8 @@ export interface ToolReliefResult {
    * surface, mm, where no relief was clipped. `maxOvercutMm` is measured, not
    * estimated. How far it can exceed the ideal: this module's `@errorBound`. */
   readonly errorBoundMm: number;
+  /** The surface of the input field, for `overcutPerVertex`. */
+  readonly uncompensated: Surface;
 }
 
 /** The preparation is narrower than the tool at `pointMm`: the ball would have
@@ -204,6 +206,24 @@ export function effectiveToolRadiusMm(tool: MillingToolParams): number {
     throw new RangeError(`effectiveToolRadiusMm: enlargementFactor must be finite and >= 1, got ${enlargementFactor}`);
   }
   return (toolDiameterMm + allowanceMm) / 2 / enlargementFactor;
+}
+
+/** `ToolReliefResult.errorBoundMm`: grows with the pitch, so it is known before
+ * anything is built. The terms are explained in this module's `@errorBound`. */
+export function toolReliefErrorBoundMm(input: {
+  readonly pitchMm: number;
+  readonly radiusMm: number;
+  readonly fieldLipschitz: number;
+  /** Largest coordinate, for the Float32 terms only. */
+  readonly maxAbsCoordMm: number;
+}): number {
+  const { pitchMm, radiusMm, fieldLipschitz, maxAbsCoordMm } = input;
+  return (
+    offsetErrorBoundMm(pitchMm, maxAbsCoordMm) +
+    ((fieldLipschitz - 1) * pitchMm) / 2 +
+    WATERSHED_ALLOWANCE_PITCHES * pitchMm +
+    (3 * pitchMm * pitchMm) / radiusMm
+  );
 }
 
 /** Edge length, in samples, of the blocks the hierarchical passes start from.
@@ -910,6 +930,62 @@ function* measureReliefSteps(
 }
 
 /**
+ * How far each vertex of the compensated surface lies from the uncompensated
+ * one, mm: what the extra-gap heatmap shows. `positions` are the vertices of
+ * marching cubes of `relief.field` at 0, in the field's frame; `before` is the
+ * field the relief was applied to.
+ *
+ * The distance is the one `maxOvercutMm` is the largest of: unsigned, to the
+ * closest point of the marching-cubes surface of `before`, its walls continued
+ * below the crop plane. A vertex between two samples the relief did not change
+ * has not moved, and reads exactly 0.
+ *
+ * @errorBound The distance between the two meshes is exact to Float64 rounding.
+ * Against the exact surfaces, each mesh has its own bound: `errorBoundMm` for
+ * the relief, the offset's for the uncompensated surface.
+ */
+export function overcutPerVertex(
+  positions: Float64Array,
+  before: ScalarGrid,
+  relief: ToolReliefResult,
+  hooks?: StepHooks,
+): Promise<Float64Array> {
+  return runStepsCooperatively(overcutPerVertexSteps(positions, before, relief), hooks);
+}
+
+function* overcutPerVertexSteps(positions: Float64Array, before: ScalarGrid, relief: ToolReliefResult): Steps<Float64Array> {
+  const overcutMm = new Float64Array(positions.length / 3);
+  const { field: after, uncompensated } = relief;
+  if (after === before) return overcutMm;
+  const { origin, pitchMm, dims, grid } = after;
+  const first = after.firstIndex ?? [0, 0, 0];
+  const firstBefore = before.firstIndex ?? [0, 0, 0];
+  const shift: Index3 = [firstBefore[0] - first[0], firstBefore[1] - first[1], firstBefore[2] - first[2]];
+  const isChanged = (ix: number, iy: number, iz: number): boolean =>
+    grid[(iz * dims[1] + iy) * dims[0] + ix]! !== valueBefore(before, shift, ix, iy, iz);
+  // Marching cubes keeps a vertex at least this far from both samples of its
+  // lattice edge, so on the other two axes it is far closer to a sample.
+  const onEdge = muClampEpsilon(pitchMm) / 2;
+  let measured = 0;
+  for (let v = 0; v < overcutMm.length; v++) {
+    const position: Vec3 = [positions[v * 3]!, positions[v * 3 + 1]!, positions[v * 3 + 2]!];
+    const low = [0, 0, 0];
+    const high = [0, 0, 0];
+    for (let a = 0; a < 3; a++) {
+      const index = (position[a]! - origin[a]!) / pitchMm - first[a]!;
+      const nearest = Math.round(index);
+      const between = Math.abs(index - nearest) > onEdge;
+      low[a] = between ? Math.floor(index) : nearest;
+      high[a] = between ? Math.floor(index) + 1 : nearest;
+    }
+    if (!isChanged(low[0]!, low[1]!, low[2]!) && !isChanged(high[0]!, high[1]!, high[2]!)) continue;
+    overcutMm[v] = closestPoint(uncompensated.mesh, uncompensated.bvh, position).distance;
+    if (++measured % ITEMS_PER_PAUSE === 0) yield (v + 1) / overcutMm.length;
+  }
+  return overcutMm;
+}
+
+/**
  * Opens a draft-closed cavity field where a ball of `radiusMm` cannot reach its
  * wall — see this module's doc for the construction and `@errorBound`.
  *
@@ -941,11 +1017,7 @@ function* toolReliefSteps(input: ToolReliefInput): Steps<ToolReliefResult> {
   for (const corner of [samplePosition(field, 0, 0, 0), samplePosition(field, ...field.dims)]) {
     for (const c of corner) maxAbsCoordMm = Math.max(maxAbsCoordMm, Math.abs(c));
   }
-  const errorBoundMm =
-    offsetErrorBoundMm(pitchMm, maxAbsCoordMm) +
-    ((fieldLipschitz - 1) * pitchMm) / 2 +
-    WATERSHED_ALLOWANCE_PITCHES * pitchMm +
-    (3 * pitchMm * pitchMm) / radiusMm;
+  const errorBoundMm = toolReliefErrorBoundMm({ pitchMm, radiusMm, fieldLipschitz, maxAbsCoordMm });
 
   const cavity: OpenCavity = { field, zCutIndex, belowCount: Math.ceil(radiusMm / pitchMm) + 2 };
   const wall = extractCavitySurface(cavity);
@@ -955,7 +1027,7 @@ function* toolReliefSteps(input: ToolReliefInput): Steps<ToolReliefResult> {
   const centres = yield* within(reachableCentresSteps(cavity, wall, radiusMm, fieldLipschitz), centresFrom, axesFrom);
   const axes = yield* within(reliefAxesSteps(wall, centres, radiusMm, pitchMm), axesFrom, writeFrom);
   const residualCount = axes.length / 6;
-  const unchanged = { field, maxOvercutMm: 0, addedVolumeMm3: 0, residualCount, errorBoundMm };
+  const unchanged = { field, maxOvercutMm: 0, addedVolumeMm3: 0, residualCount, errorBoundMm, uncompensated: wall };
   if (residualCount === 0) return { ...unchanged, marginReliefClipped: false };
 
   const grown = growField(field, axes, radiusMm + WRITE_MARGIN_PITCHES * pitchMm);
@@ -969,5 +1041,6 @@ function* toolReliefSteps(input: ToolReliefInput): Steps<ToolReliefResult> {
     residualCount,
     marginReliefClipped: clipped || takenBack,
     errorBoundMm,
+    uncompensated: wall,
   };
 }

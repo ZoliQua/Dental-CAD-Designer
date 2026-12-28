@@ -37,6 +37,20 @@ export const TOOL_ACCESS_GATE_NAME = 'toolAccess';
  * Not overridable. */
 export const TOOL_ACCESS_GATE_THRESHOLD_MM = 0.025;
 
+/** Two causes the message names, which the panel explains in the user's language. */
+const SHANK_BLOCKED_TEXT = 'a ledge blocks the shank of an axis-parallel tool';
+const RELIEF_CLIPPED_TEXT = 'the relief for the tool was clipped at the margin zone';
+
+/** The causes a failed toolAccess gate names. The report has no field for them,
+ * so they are read from the message this module wrote. */
+export function toolAccessGateCauses(gate: QcGateResult): { shankBlocked: boolean; reliefClipped: boolean } {
+  const failed = gate.gate === TOOL_ACCESS_GATE_NAME && !gate.passed;
+  return {
+    shankBlocked: failed && gate.message.includes(SHANK_BLOCKED_TEXT),
+    reliefClipped: failed && gate.message.includes(RELIEF_CLIPPED_TEXT),
+  };
+}
+
 export interface ToolAccessInput {
   /** The crown's inner (intaglio) surface. */
   readonly innerSurfaceMesh: IndexedMesh;
@@ -107,8 +121,8 @@ export function toolAccessGate(input: ToolAccessGateInput): QcGateResult {
   if (measured && m.noEntryAtMm) {
     reasons.push(`no way in for the tool was found to the surface at (${m.noEntryAtMm.map((c) => c.toFixed(2)).join(', ')})`);
   }
-  if (measured && m.shankBlocked) reasons.push('a ledge blocks the shank of an axis-parallel tool');
-  if (marginReliefClipped) reasons.push('the relief for the tool was clipped at the margin zone');
+  if (measured && m.shankBlocked) reasons.push(SHANK_BLOCKED_TEXT);
+  if (marginReliefClipped) reasons.push(RELIEF_CLIPPED_TEXT);
   const passed = reasons.length === 0;
 
   const scope =

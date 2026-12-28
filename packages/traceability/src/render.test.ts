@@ -70,6 +70,32 @@ describe('renderTraceabilityHtml — purity + self-containment', () => {
   });
 });
 
+describe('renderTraceabilityHtml — tool access (ADR-028)', () => {
+  it.each([
+    ['en', 'Milling tool access', 'not checked'],
+    ['hu', 'Marófej hozzáférése', 'nincs ellenőrizve'],
+    ['de', 'Zugänglichkeit für das Fräswerkzeug', 'nicht geprüft'],
+    ['es', 'Acceso de la fresa', 'no comprobado'],
+  ] as const)('%s: a report without the gate says "not checked", and stays as it is', (locale, label, text) => {
+    const doc = releaseDoc();
+    const before = JSON.stringify(doc);
+    const html = renderTraceabilityHtml(doc, { locale });
+    expect(html).toMatch(new RegExp(`<td>${label}</td>.*<td>${text}</td>`));
+    expect(JSON.stringify(doc)).toBe(before);
+  });
+
+  it('a report with the gate shows its result instead', () => {
+    const input = releaseInputFixture();
+    const gate = { gate: 'toolAccess', passed: true, acknowledged: false, value: 0.02, threshold: 0.025, unit: 'mm', message: 'reaches' };
+    const html = renderTraceabilityHtml(
+      buildReleaseTraceabilityDocument({ ...input, serverReport: { ...input.serverReport, gates: [...input.serverReport.gates, gate] } }),
+      { locale: 'en' },
+    );
+    expect(html.match(/Milling tool access/g)).toHaveLength(1);
+    expect(html).not.toContain('not checked');
+  });
+});
+
 describe('renderTraceabilityHtml — release content', () => {
   const html = () => renderTraceabilityHtml(releaseDoc(), { locale: 'en' });
 

@@ -483,7 +483,10 @@
       "PrepDieCoverageError": "A csonk igazolása nem fedi ezt a belső felületet: használjon finomabb voxelosztást.",
       "CrownDieReplayMismatchError": "A mentett csonk nem állítható elő újra a szkenből, a peremből és a tengelyből. Készítse elő újra a csonkot.",
       "IntaglioBindingError": "Az illeszkedő felületet kézzel módosították, ezért a QC nem tudja ellenőrizni. Az ellenőrzéshez építse újra a héjat.",
-      "CrownDesignChangedError": "A terv megváltozott a lépés futása közben: a koronát bezárták vagy újra betöltötték, vagy módosult egy korábbi lépés, egy szomszédos fog, a marás beállítása vagy az anyag. Az eredmény nem került mentésre. Folytassa az első olyan lépéssel, amely nincs kész."
+      "CrownDesignChangedError": "A terv megváltozott a lépés futása közben: a koronát bezárták vagy újra betöltötték, vagy módosult egy korábbi lépés, egy szomszédos fog, a marás beállítása vagy az anyag. Az eredmény nem került mentésre. Folytassa az első olyan lépéssel, amely nincs kész.",
+      "ToolReliefTooLargeError": "A preparáció egy helyen keskenyebb, mint a maró. Kerekítse le vagy szélesítse a preparációt, vagy válasszon kisebb marót.",
+      "ToolCannotEnterError": "A maró nem fér be a koronába. Válasszon kisebb marót.",
+      "InconsistentCavityFieldError": "Az előkészített csonk felületei metszik egymást vagy kifordultak, ezért a maró nem ellenőrizhető rajta. Javítsa a szkent a preparáció közelében, majd készítse elő újra a csonkot."
     },
     "prepDieTitle": "1 · Előkészített csonk",
     "prepDieNote": "A célszkenből a perem körül kivágja a zárt csonkot. Minden további lépés ezen tervez, sosem a teljes szkenen.",
@@ -561,7 +564,36 @@
     "qcAcknowledge": "Tudomásul veszem",
     "qcAcknowledged": "tudomásul véve",
     "axisPlaceholderWarning": "A behelyezési tengely nincs megerősítve — a tervezés az alapértelmezett [0,0,1] irányhoz készül. Erősítse meg a tengelyt a behelyezési-tengely eszközben a helyes alámenet-kezeléshez.",
-    "qcStale": "A QC elavult — a terv módosult a jelentés óta. Futtassa újra a QC-t."
+    "qcStale": "A QC elavult — a terv módosult a jelentés óta. Futtassa újra a QC-t.",
+    "milling": {
+      "methodLabel": "Gyártás",
+      "milled": "Marás",
+      "notMilled": "Nem marás",
+      "choose": "Válassza ki, hogyan készül ez a korona. Addig a belső felület nem építhető fel.",
+      "toolLabel": "Maró",
+      "toolPlaceholder": "Válasszon marót…",
+      "factorLabel": "Nagyítási tényező (a tömb címkéjéről, {{min}}–{{max}})",
+      "toolMissing": "Válassza ki a marót.",
+      "factorMissing": "Adja meg a nagyítási tényezőt a tömb címkéjéről.",
+      "finalSize": "Ezt az anyagot végleges méretben marják, de a tárolt nagyítási tényező {{factor}}.",
+      "useFinalSize": "Legyen a tényező 1",
+      "finishedSize": "Számított maróméret kész állapotban: {{size}} mm",
+      "pitchHint": "Ennél a voxelfelbontásnál a marófej hozzáférésének ellenőrzése sikertelen lehet: legrosszabb esetben {{bound}} µm anyag marad, a határ pedig {{limit}} µm. A finomabb felbontás biztosabb.",
+      "overcut": "Legnagyobb többletrés: {{gap}} mm",
+      "overcutToggle": "Többletrés mutatása a modellen (kék: 0, piros: {{gap}} mm)",
+      "access": "Marófej hozzáférése: {{status}}",
+      "status": {
+        "pending": "a 7. lépés (minőségellenőrzés) vizsgálja",
+        "passed": "megfelelt",
+        "failed": "nem felelt meg",
+        "acknowledged": "tudomásul véve"
+      },
+      "clipped": "A marónak a preparációs határ közelében is többlethely kellene, ott azonban nem szabad anyagot elvenni. Maradhat ott olyan anyag, amelyet a maró nem ér el.",
+      "shankBlocked": "A belső felület egy pereme a maró szárának útjában áll.",
+      "tooMuchLeft": "A maró nem éri el a teljes belső felületet.",
+      "waysOut": "Kerekítse le a preparáció élét, válasszon kisebb marót, vagy vegye tudomásul az eredményt a minőségellenőrzésben.",
+      "oldCase": "A marófej hozzáférése nincs ellenőrizve: ez a korona még a gyártási mód választásának bevezetése előtt készült. Tovább dolgozhat vele. Az ellenőrzéshez válassza ki a gyártás módját, és építse fel újra a belső felületet."
+    }
   },
   "cavity": {
     "panelTitle": "Inlay / onlay tervezés",
@@ -918,5 +950,9 @@
     "libraryAvailable": "Fogkönyvtár: FDI {{fdi}}, {{version}} verzió ({{kind}}) elérhető.",
     "libraryUnavailable": "Fogkönyvtár: nem érhető el — {{reason}}",
     "useLibrary": "A fogkönyvtári sablon használata, a margóhoz illesztve"
+  },
+  "toolAccess": {
+    "label": "Marófej hozzáférése",
+    "notChecked": "nincs ellenőrizve"
   }
 }

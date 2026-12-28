@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { analyzeMesh, intake, type IndexedMesh, type Vec3 } from '@dqcad/kernel';
 import { openArchPrepCase } from '@dqcad/kernel/die-fixtures';
 import { parseStl, writeStlBinary, type RawTriangleSoup } from '@dqcad/io';
-import { skipOnboardingTour } from './support';
+import { chooseNotMilled, skipOnboardingTour } from './support';
 
 // Phase 10 Task 6 — THE PHASE GATE (docs/plans/phase-10-crown-on-the-real-scan.md,
 // phase acceptance 1, 2 and 4): a crown on an OPEN scan, through the real UI,
@@ -216,6 +216,7 @@ test.describe.serial('Phase 10 — a crown on an open scan: every gate passes, t
     expect(dieOp.params['syntheticTriangleCount']).toBeGreaterThan(0);
     expect(dieOp.params['clearanceMm']).toBeGreaterThanOrEqual(dieOp.params['requiredClearanceMm'] as number);
 
+    await chooseNotMilled(page);
     await page.getByTestId('crown-inner-pitch').fill(INNER_PITCH_UM);
     await page.getByTestId('crown-inner-run').click();
     await expect(page.getByTestId('crown-inner-readout')).toBeVisible({ timeout: 300_000 });

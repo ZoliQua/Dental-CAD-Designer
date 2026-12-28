@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { analyzeMesh, intake, buildBvh, snapToSurface, type IndexedMesh } from '@dqcad/kernel';
 import { parseStl, writeStlBinary, type RawTriangleSoup } from '@dqcad/io';
-import { skipOnboardingTour } from './support';
+import { chooseNotMilled, skipOnboardingTour } from './support';
 
 // Phase 7 Task 9 acceptance walkthrough (docs/plans/phase-7-export.md's Task 9
 // brief): the export & manufacturing-handoff workflow END TO END through the
@@ -338,6 +338,7 @@ test.describe.serial('Phase 7 export & manufacturing-handoff workflow (buildable
     await expect(page.getByTestId('crown-prepdie-readout')).toBeVisible({ timeout: 60_000 });
     await expect(page.getByTestId('crown-error')).toHaveCount(0);
 
+    await chooseNotMilled(page);
     await page.getByTestId('crown-inner-pitch').fill('150');
     await page.getByTestId('crown-inner-run').click();
     await expect(page.getByTestId('crown-inner-readout')).toBeVisible({ timeout: 120_000 });

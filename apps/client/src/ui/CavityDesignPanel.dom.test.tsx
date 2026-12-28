@@ -129,6 +129,7 @@ describe('CavityDesignPanel — browser-lane critical path (real WorkerPool, MOD
     expect(restoration(id).qc).not.toBeNull();
     expect(historyNames()).toContain('inlay-qc');
     expect(screen.getByTestId('cavity-qc-gate-seamDihedral')).toBeTruthy();
+    expect(screen.getByTestId('cavity-qc-toolaccess-notchecked').textContent).toContain('not checked');
     expect(screen.getByTestId('cavity-qc-gate-watertight')).toBeTruthy();
     expect(screen.getByTestId('cavity-qc-gate-minWallThickness')).toBeTruthy();
     // ADR-022: the contact gate ran on placeholder neighbours — fails closed.

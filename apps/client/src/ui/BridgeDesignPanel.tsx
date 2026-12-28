@@ -34,6 +34,7 @@ import { BRIDGE_FIXTURE_TEETH } from '../engine/bridgeGeometry';
 import { isBridgeQcStale } from '../engine/bridgeWorkflow';
 import { insertionAxisIsPlaceholder } from '../engine/restorations';
 import { useCaseStore } from '../state/caseStore';
+import { ToolAccessNotChecked } from './ToolAccessNotChecked';
 import { useBridgeStore, type BridgePrerequisiteCode, type BridgeStageName, type BridgeFrameworkMode } from '../state/bridgeStore';
 
 const STAGE_TITLE_KEY: Record<BridgeStageName, string> = {
@@ -567,6 +568,7 @@ function QcStage({ busy, restoration, demo }: { busy: boolean; restoration: Rest
                   </td>
                 </tr>
               ))}
+              <ToolAccessNotChecked gates={qc.gates} testId="bridge-qc-toolaccess-notchecked" />
             </tbody>
           </table>
           <p className="bridge-qc__scope-note" data-testid="bridge-qc-scope-note">

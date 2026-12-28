@@ -30,6 +30,7 @@ import { selectExportStatus, useExportStore } from '../state/exportStore';
 import { selectRelease, useHandoffStore } from '../state/handoffStore';
 import { useServerStatusStore } from '../state/serverStatusStore';
 import { GateProvenanceNote } from './StandInDisclosure';
+import { ToolAccessNotChecked } from './ToolAccessNotChecked';
 
 const TRACEABILITY_LOCALES = new Set(['en', 'hu', 'de', 'es']);
 
@@ -125,6 +126,7 @@ function ExportWorkflow({ restoration }: { restoration: Restoration }) {
               {qc.gates.map((g) => (
                 <GateRow key={g.gate} gate={g} />
               ))}
+              <ToolAccessNotChecked gates={qc.gates} testId="export-qc-toolaccess-notchecked" />
             </tbody>
           </table>
           {!verdict.allowed && verdict.refusalCode === 'gatesFailing' && (

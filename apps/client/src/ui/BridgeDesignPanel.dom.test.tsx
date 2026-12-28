@@ -217,6 +217,7 @@ describe('BridgeDesignPanel — browser-lane critical path (real WorkerPool, 3-u
     expect(restoration(id).qc).not.toBeNull();
     expect(historyNames()).toContain('bridge-qc');
     expect(screen.getByTestId('bridge-qc-gate-minWallThickness:14')).toBeTruthy();
+    expect(screen.getByTestId('bridge-qc-toolaccess-notchecked').textContent).toContain('not checked');
     expect(screen.getByTestId('bridge-qc-gate-minWallThickness:15')).toBeTruthy();
     expect(screen.getByTestId('bridge-qc-gate-minWallThickness:16')).toBeTruthy();
     expect(screen.getByTestId('bridge-qc-gate-connectorCrossSection')).toBeTruthy();

@@ -93,6 +93,7 @@ export {
   toolAccessGate,
   TOOL_ACCESS_GATE_NAME,
   TOOL_ACCESS_GATE_THRESHOLD_MM,
+  toolAccessGateCauses,
   type ToolAccessGateInput,
   type ToolAccessInput,
 } from './toolAccess.ts';

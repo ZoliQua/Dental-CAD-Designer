@@ -124,7 +124,7 @@ function cloneCachedResult(r: InnerSurfaceResult): InnerSurfaceResult {
     spacerStartMm: r.spacerStartMm,
     blendWidthMm: r.blendWidthMm,
     pitchMm: r.pitchMm,
-    ...(r.toolRelief ? { toolRelief: r.toolRelief } : {}),
+    ...(r.toolRelief ? { toolRelief: { ...r.toolRelief, overcutMm: r.toolRelief.overcutMm.slice() } } : {}),
   };
 }
 

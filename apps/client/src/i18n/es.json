@@ -483,7 +483,10 @@
       "PrepDieCoverageError": "El certificado del muñón no cubre esta superficie interna: use un paso de vóxel más fino.",
       "CrownDieReplayMismatchError": "El muñón guardado no se pudo reproducir a partir del escaneo, el margen y el eje. Prepare el muñón de nuevo.",
       "IntaglioBindingError": "La superficie de ajuste se modificó a mano, por lo que el control de calidad no puede comprobarla. Reconstruya la carcasa para comprobarla.",
-      "CrownDesignChangedError": "El diseño cambió mientras se ejecutaba este paso: la corona se cerró o se volvió a cargar, o cambió un paso anterior, un diente vecino, la elección de fresado o el material. El resultado se descartó. Continúe con el primer paso que no esté terminado."
+      "CrownDesignChangedError": "El diseño cambió mientras se ejecutaba este paso: la corona se cerró o se volvió a cargar, o cambió un paso anterior, un diente vecino, la elección de fresado o el material. El resultado se descartó. Continúe con el primer paso que no esté terminado.",
+      "ToolReliefTooLargeError": "La preparación es más estrecha que la fresa en un punto. Redondee o ensanche la preparación, o elija una fresa más pequeña.",
+      "ToolCannotEnterError": "La fresa no cabe en la corona. Elija una fresa más pequeña.",
+      "InconsistentCavityFieldError": "El muñón preparado tiene superficies cruzadas o invertidas, por lo que no se puede comprobar la fresa. Repare el escaneo cerca de la preparación y prepare el muñón de nuevo."
     },
     "prepDieTitle": "1 · Muñón preparado",
     "prepDieNote": "Recorta el muñón cerrado del escaneo objetivo alrededor del margen. Todos los pasos siguientes diseñan sobre él, nunca sobre el escaneo completo.",
@@ -561,7 +564,36 @@
     "qcAcknowledge": "Reconocer",
     "qcAcknowledged": "reconocido",
     "axisPlaceholderWarning": "Eje de inserción no confirmado — diseñando contra la dirección predeterminada [0,0,1]. Confirme el eje en la herramienta de eje de inserción para un manejo correcto de retenciones.",
-    "qcStale": "El QC está obsoleto — el diseño cambió tras este informe. Vuelva a ejecutar el QC."
+    "qcStale": "El QC está obsoleto — el diseño cambió tras este informe. Vuelva a ejecutar el QC.",
+    "milling": {
+      "methodLabel": "Fabricación",
+      "milled": "Fresada",
+      "notMilled": "No fresada",
+      "choose": "Elija cómo se fabrica esta corona. Antes no se puede construir la superficie interna.",
+      "toolLabel": "Fresa",
+      "toolPlaceholder": "Elija una fresa…",
+      "factorLabel": "Factor de ampliación (de la etiqueta del bloque, {{min}}–{{max}})",
+      "toolMissing": "Elija la fresa.",
+      "factorMissing": "Introduzca el factor de ampliación de la etiqueta del bloque.",
+      "finalSize": "Este material se fresa a su tamaño final, pero el factor de ampliación guardado es {{factor}}.",
+      "useFinalSize": "Usar factor 1",
+      "finishedSize": "Tamaño de la fresa en la corona terminada: {{size}} mm",
+      "pitchHint": "Con este paso de vóxel, la comprobación del acceso de la fresa puede fallar: en el peor de los casos quedan hasta {{bound}} µm de material y el límite es {{limit}} µm. Un paso más fino es más seguro.",
+      "overcut": "Mayor espacio adicional: {{gap}} mm",
+      "overcutToggle": "Mostrar el espacio adicional en el modelo (azul: 0, rojo: {{gap}} mm)",
+      "access": "Acceso de la fresa: {{status}}",
+      "status": {
+        "pending": "se comprueba en el paso 7 (control de calidad)",
+        "passed": "correcto",
+        "failed": "fallo",
+        "acknowledged": "reconocido"
+      },
+      "clipped": "La fresa necesita más espacio cerca del margen, donde no se puede quitar material. Puede quedar allí material que la fresa no alcanza.",
+      "shankBlocked": "Un reborde de la superficie interna obstruye el paso del vástago de la fresa.",
+      "tooMuchLeft": "La fresa no alcanza toda la superficie interna.",
+      "waysOut": "Redondee el borde de la preparación, use una fresa más pequeña o reconozca el resultado en el control de calidad.",
+      "oldCase": "Acceso de la fresa no comprobado: esta corona se construyó antes de que existiera la elección de fabricación. Puede seguir trabajando con ella. Para comprobarla, elija cómo se fabrica y construya de nuevo la superficie interna."
+    }
   },
   "cavity": {
     "panelTitle": "Diseño de inlay / onlay",
@@ -918,5 +950,9 @@
     "libraryAvailable": "Biblioteca de dientes: FDI {{fdi}}, versión {{version}} ({{kind}}) disponible.",
     "libraryUnavailable": "Biblioteca de dientes: no disponible — {{reason}}",
     "useLibrary": "Usar la plantilla de la biblioteca de dientes, ajustada al margen"
+  },
+  "toolAccess": {
+    "label": "Acceso de la fresa",
+    "notChecked": "no comprobado"
   }
 }

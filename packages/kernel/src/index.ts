@@ -641,6 +641,7 @@ export {
   type InnerSurfaceToolRelief,
   applyToolRelief,
   effectiveToolRadiusMm,
+  toolReliefErrorBoundMm,
   InconsistentCavityFieldError,
   ToolCannotEnterError,
   ToolReliefTooLargeError,

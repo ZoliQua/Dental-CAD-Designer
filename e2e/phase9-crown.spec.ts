@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseStl } from '@dqcad/io';
 import { buildBvh, closestPoint, intake, type Vec3 } from '@dqcad/kernel';
-import { skipOnboardingTour } from './support';
+import { chooseNotMilled, skipOnboardingTour } from './support';
 
 // Phase 9 Task 7 — the crown phase-gate walkthrough on the REAL arch-case-01
 // upper jaw (tooth 11), through the real UI: its proximal neighbours 12 / 21
@@ -186,6 +186,7 @@ test.describe.serial('Phase 9 — a crown on the real arch-case-01 with captured
     expect(dieOp.params['clearanceMm']).toBeGreaterThanOrEqual(dieOp.params['requiredClearanceMm'] as number);
     expect(dieOp.inputHashes[0]).toMatch(/^[0-9a-f]{64}$/);
 
+    await chooseNotMilled(page);
     await page.getByTestId('crown-inner-pitch').fill('150');
     await page.getByTestId('crown-inner-run').click();
     await expect(page.getByTestId('crown-inner-readout')).toBeVisible({ timeout: 300_000 });

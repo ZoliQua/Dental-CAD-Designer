@@ -18,6 +18,7 @@ import { isCavityQcStale } from '../engine/cavityWorkflow';
 import { insertionAxisIsPlaceholder } from '../engine/restorations';
 import { useCaseStore } from '../state/caseStore';
 import { GateProvenanceNote, StandInDisclosure } from './StandInDisclosure';
+import { ToolAccessNotChecked } from './ToolAccessNotChecked';
 import { NeighbourCapture } from './NeighbourCapture';
 import { useCavityStore, type CavityPrerequisiteCode, type CavityStageName } from '../state/cavityStore';
 
@@ -410,6 +411,7 @@ function QcStage({ busy, restoration }: { busy: boolean; restoration: Restoratio
                   </td>
                 </tr>
               ))}
+              <ToolAccessNotChecked gates={qc.gates} testId="cavity-qc-toolaccess-notchecked" />
             </tbody>
           </table>
         </>

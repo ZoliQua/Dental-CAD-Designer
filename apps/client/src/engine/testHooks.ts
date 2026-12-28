@@ -52,6 +52,7 @@ import type { MarginLine, Operation, Restoration, Vec3 } from '@dqcad/shared-typ
 import { KERNEL_VERSION } from '@dqcad/kernel-workers';
 import { axisEngine } from './axis';
 import { caseStore } from './caseStore';
+import { crownDesignEngine } from './crownDesign';
 import { marginEditor } from './marginEditor';
 import { getActiveSceneManager } from './viewerController';
 import { useAxisStore } from '../state/axisStore';
@@ -69,6 +70,9 @@ export interface DqcadCanvasPoint {
 }
 
 export interface DqcadTestHooks {
+  /** Read-only: the extra-gap heatmap on the crown's inner surface (ADR-028)
+   * as it is rendered now, or `null` while it is not shown. */
+  getCrownOvercutOverlay(): { colorCount: number; hasVariation: boolean } | null;
   /** Read-only: the crown panel's morph summary (per-contact residuals and
    * flags, ADR-026), or `null` before the morph ran. */
   getCrownMorphSummary(): MorphSummary | null;
@@ -191,6 +195,10 @@ declare global {
 }
 
 const hooks: DqcadTestHooks = {
+  getCrownOvercutOverlay() {
+    const colors = crownDesignEngine.getDesignRenderNodes().find((n) => n.id.startsWith('crown-overcut-'))?.colors;
+    return colors ? { colorCount: colors.length, hasVariation: colors.some((c, i) => c !== colors[i % 3]) } : null;
+  },
   getCameraState() {
     return getActiveSceneManager()?.getCameraState() ?? null;
   },

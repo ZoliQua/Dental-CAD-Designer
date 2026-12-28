@@ -12,6 +12,7 @@ import {
   TOOL_ACCESS_GATE_NAME,
   TOOL_ACCESS_GATE_THRESHOLD_MM,
   toolAccessGate,
+  toolAccessGateCauses,
   type ToolAccessInput,
 } from './toolAccess.ts';
 
@@ -200,6 +201,8 @@ describe('toolAccessGate', () => {
     expect(result.passed).toBe(false);
     expect(result.value).toBeLessThan(0.025);
     expect(result.message).toMatch(/clipped/);
+    expect(toolAccessGateCauses(result)).toEqual({ shankBlocked: false, reliefClipped: true });
+    expect(toolAccessGateCauses({ ...result, passed: true })).toEqual({ shankBlocked: false, reliefClipped: false });
   });
 
   it('nothing to measure fails, with no value', async () => {
@@ -264,6 +267,7 @@ describe('toolAccessGate — sharp die at 0.02 mm (ADR-028 acceptance 4 and 6)',
     expect(result.passed).toBe(false);
     expect(result.value).toBeLessThanOrEqual(0.025); // the ball itself gets there
     expect(result.message).toMatch(/shank/);
+    expect(toolAccessGateCauses(result)).toEqual({ shankBlocked: true, reliefClipped: false });
   });
 
   it('under a thin occlusal wall the relief fails minWallThickness, which passed before', { timeout: 300_000 }, async () => {

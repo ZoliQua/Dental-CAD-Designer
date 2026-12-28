@@ -51,6 +51,7 @@ export {
 export {
   applyToolRelief,
   effectiveToolRadiusMm,
+  toolReliefErrorBoundMm,
   InconsistentCavityFieldError,
   ToolCannotEnterError,
   ToolReliefTooLargeError,

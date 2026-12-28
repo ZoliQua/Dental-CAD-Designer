@@ -1906,6 +1906,11 @@ body {
   color: var(--color-text-muted);
 }
 
+/* A fieldset is as wide as its widest content unless told otherwise. */
+.crown-stage__manual {
+  min-width: 0;
+}
+
 .axis-panel__checkbox,
 .crown-stage__checkbox,
 .cavity-stage__checkbox,

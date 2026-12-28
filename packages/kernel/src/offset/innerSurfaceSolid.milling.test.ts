@@ -8,6 +8,7 @@ import { createHash } from 'node:crypto';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import type { Vec3 } from '../bvh/geometry.ts';
 import { buildBvh } from '../bvh/build.ts';
+import { closestPoint } from '../bvh/closestPoint.ts';
 import { buildHalfedge } from '../halfedge/build.ts';
 import { destinationVertex, findBoundaryLoops } from '../halfedge/iterate.ts';
 import { shoulderPrepMesh, taperedBoxPrepMesh, type TaperedBoxPrepMeshOptions } from '../margin/marginRidge.test-fixtures.ts';
@@ -122,6 +123,34 @@ function cornerOvercutMm(taperDeg: number): number {
   return (RADIUS_MM - GAP.cementGapMm) * (1 - 1 / Math.sqrt(1 + 2 * lateral * lateral));
 }
 
+/** `overcutMm`, checked against the uncompensated surface built on its own. */
+function expectOvercutPerVertex(milled: InnerSurfaceSolidResult, plain: InnerSurfaceSolidResult): void {
+  const { overcutMm, maxOvercutMm } = milled.toolRelief!;
+  const { positions } = milled.mesh;
+  const vertexCount = positions.length / 3;
+  expect(overcutMm).toBeInstanceOf(Float64Array);
+  expect(overcutMm).toHaveLength(vertexCount);
+  const key = (p: Float64Array, v: number): string => `${p[v * 3]},${p[v * 3 + 1]},${p[v * 3 + 2]}`;
+  const plainPositions = plain.mesh.positions;
+  const unchanged = new Set(Array.from({ length: plainPositions.length / 3 }, (_, v) => key(plainPositions, v)));
+  const bvh = buildBvh(plain.mesh);
+  let max = 0;
+  let worstError = 0;
+  for (let v = 0; v < vertexCount; v++) {
+    max = Math.max(max, overcutMm[v]!);
+    if (unchanged.has(key(positions, v))) {
+      if (overcutMm[v] !== 0) throw new Error(`vertex ${v} did not move, but reads ${overcutMm[v]}`);
+      continue;
+    }
+    const point: Vec3 = [positions[v * 3]!, positions[v * 3 + 1]!, positions[v * 3 + 2]!];
+    worstError = Math.max(worstError, Math.abs(overcutMm[v]! - closestPoint(plain.mesh, bvh, point).distance));
+  }
+  expect(worstError).toBeLessThan(1e-9);
+  expect(max).toBeCloseTo(maxOvercutMm, 9);
+  // The margin vertices come last.
+  expect(overcutMm.subarray(vertexCount - milled.marginVertexCount).every((mm) => mm === 0)).toBe(true);
+}
+
 describe('buildInnerSurface without milling', () => {
   // The analytic test's fixtures, hashed at kernel 0.45.0 before this option
   // existed. The first one is that file's GOLDEN_COMPACT_DIE_HASH.
@@ -151,6 +180,7 @@ describe('buildInnerSurface with milling — rounded die', () => {
     expect(hashMesh(milled.mesh)).toBe(hashMesh(plain.mesh));
     expect(milled.toolRelief).toMatchObject({ maxOvercutMm: 0, addedVolumeMm3: 0, marginReliefClipped: false });
     expect(milled.toolRelief!.radiusMm).toBeCloseTo(RADIUS_MM, 12);
+    expect(milled.toolRelief!.overcutMm).toEqual(new Float64Array(milled.mesh.positions.length / 3));
   });
 });
 
@@ -169,6 +199,7 @@ describe('buildInnerSurface with milling — sharp die with a chamfer', () => {
     expect(Math.abs(relief.maxOvercutMm - cornerOvercutMm(taperDeg))).toBeLessThanOrEqual(relief.errorBoundMm);
     expect(relief.addedVolumeMm3).toBeGreaterThan(0);
     expect(relief.marginReliefClipped).toBe(false);
+    expectOvercutPerVertex(milled, plain);
 
     expect(skirtCoordinates(milled)).toEqual(skirtCoordinates(plain));
     expectUsableSurface(milled, die.marginLoop);

@@ -547,6 +547,7 @@ describe('ExportPanel — QC recap rendering branches', () => {
     );
     render(<ExportPanel />);
     await selectRestoration(id);
+    expect(screen.getByTestId('export-qc-toolaccess-notchecked').textContent).toContain('not checked');
     const ack = screen.getByTestId('export-qc-gate-minWallThickness');
     expect(ack.getAttribute('data-acknowledged')).toBe('true');
     // The measured value·unit renders per the project mm+µm convention (1 µm

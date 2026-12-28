@@ -134,6 +134,7 @@ import {
 import {
   applyToolReliefCooperatively,
   effectiveToolRadiusMm,
+  overcutPerVertex,
   ToolReliefTooLargeError,
   type MillingToolParams,
   type ToolReliefInput,
@@ -200,6 +201,10 @@ export interface InnerSurfaceToolRelief {
   /** Upper bound on the material the tool still leaves, mm, where nothing was
    * clipped. Separate from the offset's own bounds. */
   readonly errorBoundMm: number;
+  /** One value per vertex of the finished `mesh`: its distance to the
+   * uncompensated surface, mm. 0 where nothing changed, the margin included.
+   * For display only; see `overcutPerVertex` for the measure and its bound. */
+  readonly overcutMm: Float64Array;
 }
 
 /** Optional progress/cancellation hooks — a WORKER (kernel-workers) passes
@@ -446,6 +451,7 @@ interface BuiltFieldPatch {
   patch: IndexedMesh; // rotated (axis) frame
   flatZoneErrorBoundMm: number;
   errorBoundMm: number;
+  /** `overcutMm` covers the patch only. */
   toolRelief?: InnerSurfaceToolRelief;
 }
 
@@ -551,19 +557,19 @@ async function buildBlockedPatch(
   }
 
   const lgap = blendZoneLipschitz(gapParams);
-  let fieldGrid: ScalarGrid = { grid, dims, origin, pitchMm };
-  let toolRelief: InnerSurfaceToolRelief | undefined;
+  const cavityField: ScalarGrid = { grid, dims, origin, pitchMm };
+  let fieldGrid = cavityField;
+  let relief: ToolReliefResult | undefined;
   if (milling) {
     if (hooks?.checkCancel) await hooks.checkCancel();
-    const radiusMm = effectiveToolRadiusMm(milling.tool);
-    const relief = await relieveForTool(
+    relief = await relieveForTool(
       {
         field: fieldGrid,
         fieldLipschitz: 1 + lgap,
         zCutIndex: marginZIndex,
         marginLoop: marginLoopRot,
         protectMm: milling.marginExclusionMm,
-        radiusMm,
+        radiusMm: effectiveToolRadiusMm(milling.tool),
         approach: milling.tool.approach,
       },
       frame,
@@ -573,8 +579,6 @@ async function buildBlockedPatch(
       },
     );
     fieldGrid = relief.field;
-    const { maxOvercutMm, addedVolumeMm3, marginReliefClipped, errorBoundMm } = relief;
-    toolRelief = { radiusMm, maxOvercutMm, addedVolumeMm3, marginReliefClipped, errorBoundMm };
     if (hooks?.checkCancel) await hooks.checkCancel();
   }
 
@@ -583,6 +587,19 @@ async function buildBlockedPatch(
     throw new EmptyOffsetResultError(0);
   }
   const welded = weldVertices({ positions: soup.positions, normals: null, triangleCount: soup.triangleCount });
+
+  let toolRelief: InnerSurfaceToolRelief | undefined;
+  if (milling && relief) {
+    const { maxOvercutMm, addedVolumeMm3, marginReliefClipped, errorBoundMm } = relief;
+    toolRelief = {
+      radiusMm: effectiveToolRadiusMm(milling.tool),
+      maxOvercutMm,
+      addedVolumeMm3,
+      marginReliefClipped,
+      errorBoundMm,
+      overcutMm: await overcutPerVertex(welded.positions, cavityField, relief, { checkCancel: hooks?.checkCancel }),
+    };
+  }
 
   const maxAbs = maxAbsCoordOf({ min: roi.min, max: roi.max }, spec.padding);
   const flatZoneErrorBoundMm = offsetErrorBoundMm(pitchMm, maxAbs);
@@ -916,6 +933,14 @@ export async function buildInnerSurface(
   const oriented = orientNormalsConsistently(combined).mesh;
   const finalMesh = flipOutwardIfNeeded(oriented, axisUnit);
   const stats = analyzeMesh(finalMesh);
+  let { toolRelief } = built;
+  if (toolRelief) {
+    // The skirt appended the margin vertices, which do not move; orienting
+    // changed only the triangles.
+    const overcutMm = new Float64Array(finalMesh.positions.length / 3);
+    overcutMm.set(toolRelief.overcutMm);
+    toolRelief = { ...toolRelief, overcutMm };
+  }
   hooks?.onProgress?.(1);
 
   return {
@@ -931,6 +956,6 @@ export async function buildInnerSurface(
     spacerStartMm,
     blendWidthMm,
     pitchMm,
-    ...(built.toolRelief ? { toolRelief: built.toolRelief } : {}),
+    ...(toolRelief ? { toolRelief } : {}),
   };
 }

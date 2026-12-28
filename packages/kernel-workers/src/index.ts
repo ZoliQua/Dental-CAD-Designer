@@ -160,3 +160,7 @@ export { detSin, detCos, detAtan, detAtan2, detAsin, detAcos, detExp, detPow, de
 // emerges. A pure function of profile values — the same precedent.
 export { cervicalEmergenceOffsetMm } from '@dqcad/kernel';
 export { effectiveToolRadiusMm, type MillingToolParams, type ToolApproach } from '@dqcad/kernel';
+// What the milling panel needs to say before a build that the pitch is too
+// coarse: the relief's bound at a pitch, and the limit the QC gate holds it to.
+export { blendZoneLipschitz, toolReliefErrorBoundMm } from '@dqcad/kernel';
+export { TOOL_ACCESS_GATE_NAME, TOOL_ACCESS_GATE_THRESHOLD_MM, toolAccessGateCauses } from '@dqcad/cad-pipeline';
