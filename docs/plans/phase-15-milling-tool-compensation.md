@@ -251,11 +251,127 @@ The layout is section 6 of the ADR. The radio group, tool list and factor field 
 - [ ] **Step 4: Run** the e2e and `npx vitest run i18n`. Expected: PASS.
 - [ ] **Step 5: Commit** `feat(ui): milling choice, extra gap heatmap, tool access result`
 
-## Task 8 — Phase gate
+## Tasks 9–11 — The intaglio follows a wavy margin (ADR-029)
 
-- [ ] Run in full: `npm run lint`, `npm run typecheck`, `npm test`, `npm run build`, `npm run test:real-scan`, `DQCAD_E2E_PORT=5180 npm run test:e2e`.
+Added on 2026-12-28 after the user approved [ADR-029](../adr/029-the-intaglio-follows-a-wavy-margin.md), which is the spec for these three tasks. **They run before Task 8.** For them, ADR-029 replaces two global constraints: `notMilled` geometry stays byte-identical, and a moved crown or bridge geometry hash is an alarm. Inlay, onlay and every other geometry hash still must not move.
+
+Order: 9 builds the cut and skirt as pure functions, 10 puts them into the construction, 11 adds the gate.
+
+**Review focus**
+1. A margin with a local step or a concave stretch, where the nearest margin point jumps. Expected: a clean skirt, or the typed error with its place. (Task 9)
+2. A voxel pitch coarser than the cut length. Expected: one clean loop, as at a fine pitch. (Tasks 9 and 10)
+3. A tilted insertion axis. Expected: the same surface as with the die rotated instead, within the error bound. (Task 10)
+4. A crown saved before this change. Expected: it opens unchanged; a new QC run may fail `cementGap`, and says to rebuild the inner surface. (Task 11)
+5. Gap settings changed after the intaglio was built. Expected: the gate never judges it by the new settings and passes; the stage is stale or the export is refused. (Task 11)
+
+## Task 9 — Margin-following cut and skirt
+
+**Files:** create `packages/kernel/src/offset/marginCut.ts` and `marginCut.test.ts`; add wavy dies to `packages/kernel/src/margin/marginRidge.test-fixtures.ts`. Nothing calls the module yet, so no hash moves and the kernel version stays.
+
+**Produces** (axis frame, +Z = insertion axis; ties to the lowest index):
+```ts
+export const MARGIN_CUT_LENGTH_MM = 0.07;
+export function marginCutLengthMm(pitchMm: number): number; // max(MARGIN_CUT_LENGTH_MM, 1.4 * pitchMm)
+export interface MarginFoot { insideMm: number; heightMm: number; arc: number; point: Vec3 } // insideMm > 0 inside the outline; arc in [0, 1)
+export interface MarginOutline { readonly loop: readonly Vec3[]; foot(x: number, y: number): MarginFoot; pointAt(arc: number): Vec3 }
+export function marginOutline(loop: readonly Vec3[]): MarginOutline; // deduplicated loop, counter-clockwise from above
+export function marginCutValue(outline: MarginOutline, p: Vec3): number; // hypot(max(insideMm, 0), max(p.z - heightMm, 0))
+export function clipAtMargin(surface: IndexedMesh, outline: MarginOutline, cutMm: number): IndexedMesh; // the part with value >= cutMm that holds the highest vertex
+export function skirtAlongMargin(patch: IndexedMesh, outline: MarginOutline, o: { cutMm: number; signedDistance: (p: Vec3) => { distanceMm: number; foot: Vec3 }; marginalGapMm: number }): { mesh: IndexedMesh; skirtTriangleCount: number; intermediateRings: 0 | 2 };
+export class MarginCutError extends Error {} // fields: reason: 'ringRunsBackwards' | 'notOneRing' | 'emptyPatch', pointMm
+```
+
+- The clip is exact on the mesh: a crossing edge is split where the linear interpolation of the cut value reaches `cutMm`, once per edge, from the lower vertex index to the higher, so both neighbours share the vertex. No sliver may degenerate or tear the surface.
+- The skirt pairs each ring vertex with the arc position of its nearest margin point and zips by arc. The margin vertices are appended last, bit-equal to the loop.
+- Backward steps of the arc: up to 0.05 mm along the margin they are flattened (the prototype saw harmless steps of that size on one real tooth); above that, `ringRunsBackwards` with the place.
+- Two intermediate rings are added only if a sample of the plain skirt lies less than 0 from the die. They are pushed along the die's distance direction to at most the marginal gap. The rule and its threshold are derived and documented in the module.
+- `docs/adr/029` lists what was measured with a throwaway prototype. Write the module fresh to the repo's standards; the prototype is not product code.
+
+- [ ] **Step 1: Write failing tests**
+  - `marginOutline`: circle and square loops give the exact signed distance, height and arc; a reversed input loop gives the same outline orientation; a point equally near to two segments takes the lower index.
+  - `marginCutLengthMm`: 0.07 at 0.02 and 0.05, 0.14 at 0.1.
+  - `clipAtMargin` on an analytic cone over a wavy loop: every new boundary vertex has a cut value within 1e-9 of linear interpolation; one loop, one component, manifold; two runs give the same bytes; a detached second component is dropped.
+  - `skirtAlongMargin` on that cone, margin drops 0, 0.5 and 1.5 mm: one boundary loop equal to the margin points bit for bit, manifold, no self-intersection, no triangle spanning more than 1 mm of the margin's length.
+  - A skirt that would cut a bulged die gets two rings, and no sample lies more than 1 µm inside the die; an unbulged die gets none.
+  - A ring folded back by 0.3 mm throws `ringRunsBackwards` with `pointMm` at the fold; two rings throw `notOneRing`; an empty clip throws `emptyPatch`.
+  - Property (random smooth loops, drops 0–2 mm): manifold, one loop, boundary equal to the margin.
+- [ ] **Step 2: Run** `npx vitest run --project kernel marginCut`. Expected: FAIL, module not found.
+- [ ] **Step 3: Implement**, with the error bound in the module doc. The nearest-point query must not be a full scan per grid column in Task 10's use: give it a spatial index or a bounded search, bit-equal to the full scan (tested).
+- [ ] **Step 4: Run** the same command and `npm run test:golden`. Expected: PASS, no golden change.
+- [ ] **Step 5: Commit** `feat(kernel): cut and skirt that follow the margin`
+
+## Task 10 — `buildInnerSurface` follows the margin *(kernel 0.47.0)*
+
+**Files:** modify `packages/kernel/src/offset/innerSurfaceSolid.ts`, `toolRelief.ts`, their tests, `packages/kernel/src/index.ts`, `docs/CHANGELOG-kernel.md`, `docs/TECHNICAL.md`, and the pinned crown and bridge goldens. `skirtToMargin` stays as it is for the cavity.
+
+**Consumes:** Task 9. **Produces:** the same `InnerSurfaceSolidParams` and `InnerSurfaceSolidResult`. In `ToolReliefInput`, `zCutIndex` is replaced by
+```ts
+follow: { wall: IndexedMesh; ownVertexCount: number; ownTriangleCount: number; cutMm: number; outline: MarginOutline };
+```
+`wall` is the finished uncompensated patch with its skirt; its own (patch) vertices and triangles come first.
+
+- **Field.** Columns run from the top to below the lowest margin point. Outside the margin outline a column ends four pitches below its nearest margin height. A column may stop early once its running minimum is deeper than any cell that marching cubes or the relief can read; the bound is derived from the field's Lipschitz constant and written down, and it differs with and without a tool.
+- **Relief.** "Inside" below the cut means inside the margin outline. Entry, protection and clipping use the height above the local margin instead of a slice. Protected are the zone within `protectMm` of the margin and cells with a cut value up to `cutMm + 2 * pitchMm`. Nothing under the rim counts as clipped.
+- **Overcut per vertex** covers the final vertices, including skirt rings: 0 on ring and margin vertices.
+- `errorBoundMm` keeps its meaning; what changes near the margin is documented.
+- Cancellation and progress stay as fine-grained as today.
+
+- [ ] **Step 1: Write failing tests** for planar, drop 0.5, drop 1.5 (chamfer, sharp, flat shoulder, undercut groove), each at 0.05 mm
+  - One boundary loop, one component, manifold, no self-intersection, boundary equal to the deduplicated margin.
+  - Skirt to die between 0 and 25 µm. The distance beyond the skirt to the draft-closed target is within ±25 µm, measured in the test, not with the construction's own field.
+  - No facing undercut along the axis (the existing re-scan test).
+  - Planar margin: beyond 0.2 mm above the margin the surface equals the old one within 1 µm, and nowhere differs by more than 20 µm.
+  - Early column stop on and off gives the same bytes, with and without a tool.
+  - Tilted axis (20°) against the rotated die: within `errorBoundMm`.
+  - Pitch 0.1 and 0.15: one clean loop, boundary equal to the margin.
+  - Sharp die, drop 1.5, r = 0.40, both approaches: `measureToolAccess` miss plus bound ≤ 0.025 at 0.02 mm pitch, `marginReliefClipped === false`, not shank-blocked. Gate it by an environment variable if it takes more than a minute, and run it.
+  - The existing tool tests of `toolRelief.test.ts` keep their numbers; only the way the opening is described changes.
+- [ ] **Step 2: Run** `npx vitest run --project kernel innerSurfaceSolid toolRelief`. Expected: the new tests FAIL.
+- [ ] **Step 3: Implement.** If `die/extractPrepDie.ts`'s certificate (`requiredClearanceMm`, crop band) no longer covers what the field reads below the margin, fix it here with a test.
+- [ ] **Step 4: Version and goldens.** Bump to 0.47.0 with a changelog entry. For every moved geometry pin give old hash, new hash and the cause; for real-tooth and bridge pins also the skirt gap before and after. Prove that no cavity, inlay, onlay, anatomy-only, intake or margin geometry moved. A gate verdict that changes in a golden is reported, not accepted silently.
+- [ ] **Step 5: Time and memory** at 0.02 mm on tooth 11, no tool and 1.0 mm tool, against 354 s and 371/375 s. Same machine load for both, or measure the old build again. No slower than before.
+- [ ] **Step 6: Inlay and onlay:** measure (not change) the skirt-to-tooth gap of the existing cavity fixtures and report the numbers.
+- [ ] **Step 7: Run** `npm test`, `npm run test:real-scan` and `npm run typecheck`. Expected: PASS.
+- [ ] **Step 8: Commit** `feat(kernel): the intaglio follows a wavy margin`
+
+## Task 11 — The `cementGap` gate
+
+**Files:** create `packages/kernel/src/offset/cementGapDeviation.ts`, `packages/cad-pipeline/src/gates/cementGap.ts` and tests; modify `gates/report.ts`, `gates/index.ts`, `kernel-workers/src/jobs/runQc.ts`, `apps/client/src/engine/{crownDesign,exportContext}.ts`, `apps/server/src/{schemas,export-route}.ts` with a new `export-cement-gap.ts`, the four locale files, traceability strings, e2e.
+
+**Produces:**
+```ts
+export function measureCementGapDeviation(inner: IndexedMesh, die: IndexedMesh, p: InnerSurfaceGapParams & { insertionAxis: Vec3; marginLoop: readonly Vec3[]; marginExclusionMm: number }, hooks?: StepHooks): Promise<{ minMm: number; maxMm: number; tightestAtMm: Vec3 | null; widestAtMm: Vec3 | null; sampleCount: number; sampleSpacingMm: number; workLimitReached: boolean }>;
+export const CEMENT_GAP_GATE_NAME = 'cementGap';
+export const CEMENT_GAP_GATE_THRESHOLD_MM = 0.025;
+export const CEMENT_GAP_MARGIN_EXCLUSION_MM = 0.2;
+// RunCrownQcInput, required: no crown report without this gate
+cementGap: InnerSurfaceGapParams & { overcutMm: number }; // overcutMm 0 when not milled
+```
+The value of a sample is the minimum over u ≥ 0 of (signed distance to the die − intended gap) at the sample moved by u along the axis: the draft-closed target, computed from die, gap, axis and margin only. The module must not import the construction (`innerSurfaceSolid.ts`, `marginCut.ts`, `toolRelief.ts`). Positive is too wide.
+
+- Pass: `minMm ≥ −0.025` and `maxMm ≤ 0.025 + overcutMm`. The message gives both ends and the place of the worse one, the zone left out, the sample spacing, that it is sampled, and the overcut allowance if any. No sample, or the work limit: the gate fails.
+- Soft gate, right after `marginFit`. Crown reports only; bridges get the corrected surface but not this gate.
+- **Server.** The gap parameters come from the saved restoration, as at every other place, and must equal both the riding values and those journaled in the latest `crown-inner-surface` op that made the saved intaglio. The overcut comes from that op's `maxOvercutMm`, 0 if the crown is not milled. A difference is 409 `export-cement-gap-mismatch`. An old case whose op lacks a parameter is measured with the saved ones; say in the module doc what that proves.
+- **UI.** The QC table shows the gate with a translated name if other gates have one, and a failed gate says in four languages: the inner surface does not follow the preparation with the intended gap; build it again, or acknowledge.
+
+- [ ] **Step 1: Write failing tests**
+  - Analytic: a die offset by exactly the gap reads 0 ± 2 µm; offset by gap + 0.05 reads +0.05; an undercut groove filled along the axis reads 0.
+  - Task 10's surface passes on every synthetic die of Task 10. The old surface at drop 1.5 fails; so does an intaglio built 0.35 mm too wide. Keep the old surface as a small committed test fixture or rebuild it in the test from `skirtToMargin`; state which.
+  - A compensated sharp die passes with its overcut and fails with `overcutMm: 0`.
+  - `minMm` −0.03 fails; an empty measurement fails; the acknowledged gate behaves like other soft gates.
+  - Server: changed gap, changed overcut and a missing `cementGap` are refused; client and server reports are deep-equal.
+- [ ] **Step 2: Run** `npx vitest run cementGap report export`. Expected: FAIL.
+- [ ] **Step 3: Implement.** Cooperative steps with progress and cancellation; the work limit counts steps, not time.
+- [ ] **Step 4: Measure** the gate's time at 0.02 mm pitch on tooth 11's surface, and its verdict on teeth 11, 12 and 21.
+- [ ] **Step 5: Run** `npm test`, `npm run test:real-scan`, typecheck, eslint, build, and the crown e2e specs with `DQCAD_E2E_PORT=5187`. Report hashes that contain a crown report move; geometry hashes must not.
+- [ ] **Step 6: Commit** `feat: cementGap gate`
+
+## Task 8 — Phase gate (last)
+
+- [ ] Run in full: `npm run lint`, `npm run typecheck`, `npm test`, `npm run build`, `npm run test:real-scan`, `DQCAD_E2E_PORT=5187 npm run test:e2e` (5180 is taken by another project on this machine).
+- [ ] Time a sharp preparation with a 1.5 mm margin drop at 0.02 mm pitch, in Node and in the browser.
 - [ ] Real tooth 11 with the 1.0 mm tool at 1.25, both approaches: record overcut, run-down, thinnest wall, gate verdicts and time. A failing gate is reported with its cause.
-- [ ] Write `docs/demos/phase-15.md`, update `PLAN.md` and the README row, and set ADR-028 to Accepted with the measured outcomes.
+- [ ] Write `docs/demos/phase-15.md`, update `PLAN.md` and the README row, and set ADR-028 and ADR-029 to Accepted with the measured outcomes.
 - [ ] State in the README and the demo: **not proven on a machine**. The author mills test crowns before labs use it.
 - [ ] Commit `docs: phase 15 outcomes`
 
