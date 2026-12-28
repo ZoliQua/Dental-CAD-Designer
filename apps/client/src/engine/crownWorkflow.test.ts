@@ -5,17 +5,22 @@
 // the stage-prerequisite matrix.
 import { describe, expect, it } from 'vitest';
 import type { MarginLine, QcReport, Restoration, RestorationParams, Vec3 } from '@dqcad/shared-types';
+import { EMAX_LITHIUM_DISILICATE_PROFILE, KNOWN_MILLING_PROFILES, STANDARD_ZIRCONIA_PROFILE } from '@dqcad/clinical-profiles';
+import * as workflow from './crownWorkflow';
 import {
   CROWN_STAGES,
-  canRunStage,
   downstreamInvalidations,
   firstMarginLoop,
   isQcStale,
   isStageComplete,
-  nextRunnableStage,
-  stageGate,
-  workflowGates,
+  type CrownStage,
 } from './crownWorkflow';
+
+// The material matters only for the milling choice, tested at the end.
+const canRunStage = (stage: CrownStage, r: Restoration) => workflow.canRunStage(stage, r, STANDARD_ZIRCONIA_PROFILE);
+const stageGate = (stage: CrownStage, r: Restoration, material = STANDARD_ZIRCONIA_PROFILE) => workflow.stageGate(stage, r, material);
+const workflowGates = (r: Restoration) => workflow.workflowGates(r, STANDARD_ZIRCONIA_PROFILE);
+const nextRunnableStage = (r: Restoration) => workflow.nextRunnableStage(r, STANDARD_ZIRCONIA_PROFILE);
 
 const PARAMS: RestorationParams = {
   cementGapMm: 0.05,
@@ -66,6 +71,7 @@ function restoration(overrides: Partial<Restoration> = {}): Restoration {
     params: PARAMS,
     stages: {},
     qc: null,
+    manufacturing: { method: 'notMilled' },
     ...overrides,
   };
 }
@@ -232,5 +238,43 @@ describe('isQcStale', () => {
   it('is true when the design changed under the report (hash mismatch / absent finalMesh)', () => {
     expect(isQcStale(restoration({ stages: { finalMesh: 'hNEW' }, qc: { ...EMPTY_QC, journalHash: 'hOLD' } }))).toBe(true);
     expect(isQcStale(restoration({ stages: {}, qc: { ...EMPTY_QC, journalHash: 'hOLD' } }))).toBe(true);
+  });
+});
+
+describe('the milling choice (ADR-028)', () => {
+  const [tool] = KNOWN_MILLING_PROFILES;
+  const { id, version, checksum } = tool!;
+  const milled = { method: 'milled', millingProfile: { id, version, checksum }, enlargementFactor: 1.25 } as const;
+  const DIE = { prepDie: 'd' };
+  const DONE = { prepDie: 'd', innerSurface: 'h', anatomyPlacement: 'h', morphState: 'h', finalMesh: 'h' };
+
+  it('a new crown without a choice cannot build its inner surface; the die comes first', () => {
+    const without = { manufacturing: undefined };
+    expect(stageGate('innerSurface', restoration(without)).reason).toBe('prepDieIncomplete');
+    expect(stageGate('innerSurface', restoration({ ...without, stages: DIE }))).toMatchObject({
+      allowed: false,
+      reason: 'manufacturingNotChosen',
+    });
+    expect(nextRunnableStage(restoration({ ...without, stages: DIE }))).toBeNull();
+  });
+
+  it('an old crown that has its inner surface is not blocked anywhere', () => {
+    const gates = workflowGates(restoration({ manufacturing: undefined, stages: DONE }));
+    expect(gates.every((g) => g.allowed)).toBe(true);
+  });
+
+  it('a factor outside the range of the material blocks the inner surface, and QC once the material was changed', () => {
+    expect(stageGate('innerSurface', restoration({ manufacturing: milled, stages: DIE })).allowed).toBe(true);
+    for (const stage of ['innerSurface', 'qc'] as const) {
+      expect(stageGate(stage, restoration({ manufacturing: milled, stages: DONE }), EMAX_LITHIUM_DISILICATE_PROFILE)).toMatchObject({
+        allowed: false,
+        reason: 'enlargementFactorOutOfRange',
+      });
+    }
+  });
+
+  it('a tool that is no longer in the registry blocks: the choice must be made again', () => {
+    const manufacturing = { ...milled, millingProfile: { id, version: '0.9.0', checksum } };
+    expect(stageGate('innerSurface', restoration({ manufacturing, stages: DIE })).reason).toBe('millingProfileUnknown');
   });
 });

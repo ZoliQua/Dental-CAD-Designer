@@ -50,10 +50,12 @@ import {
   CERVICAL_RING_SPLIT_TOLERANCE_MM,
   DEFAULT_OFFSET_VOXEL_PITCH_MM,
   proximalContactBand,
+  type MaterialProfile,
 } from '@dqcad/clinical-profiles';
 import {
   ANTAGONIST_CONFIRM_OP,
   CROWN_DIE_EXTRACT_OP,
+  CROWN_INNER_SURFACE_OP,
   NEIGHBOUR_CAPTURE_OP,
   type FdiTooth,
   type GeometryProvenance,
@@ -81,6 +83,7 @@ import {
 import { boxMesh, builtinLibraryTooth, flattenLoop, type BuiltinLibraryTooth, type IndexedBuffers } from './crownGeometry';
 import { loopJson, meshJson, type CrownExportQcContext } from './exportContext';
 import type { RenderNode } from './renderNode';
+import { resolveMillingTool } from './millingTool';
 import { getPool } from './workers';
 import {
   adjacentTeeth,
@@ -287,6 +290,9 @@ interface Session {
   dieBvhBuilt: boolean;
   anatomyInput: AnatomyPlacementInput | null;
   inner: DerivedMesh | null;
+  /** The milling tool `inner` was built for (ADR-028), for QC and the export;
+   * null if the crown is not milled, or without an `inner`. */
+  innerToolAccess: CrownExportQcContext['toolAccess'] | null;
   placed: DerivedMesh | null;
   morphOuter: DerivedMesh | null;
   morphPlanId: string | null;
@@ -418,6 +424,10 @@ class CrownDesignEngine {
     this.testPool = pool;
   }
 
+  private materialProfile(): MaterialProfile {
+    return resolveFullMaterialProfile(caseStore.getDocument());
+  }
+
   private requireSession(): Session {
     if (!this.session) throw new CrownNoSessionError();
     return this.session;
@@ -472,6 +482,7 @@ class CrownDesignEngine {
       dieBvhBuilt: false,
       anatomyInput: null,
       inner: null,
+      innerToolAccess: null,
       placed: null,
       morphOuter: null,
       morphPlanId: null,
@@ -515,11 +526,23 @@ class CrownDesignEngine {
     useCrownStore.getState().reset();
   }
 
+  /** Does a stage of this restoration run now? */
+  isBusy(restorationId: string): boolean {
+    return this.session?.restorationId === restorationId && useCrownStore.getState().busyStage !== null;
+  }
+
+  /** The milling choice of a restoration changed (manufacturing.ts, which
+   * updated the document): drops what the session built for the old one. */
+  manufacturingChanged(restorationId: string): void {
+    if (this.session?.restorationId !== restorationId) return;
+    this.invalidateDownstream(downstreamInvalidations('prepDie'));
+    this.refreshGates();
+  }
+
   // ---- publishing -------------------------------------------------------
 
   private gateSnapshot(): CrownStageGateSnapshot[] {
-    const restoration = this.restoration();
-    return workflowGates(restoration).map((g) => ({
+    return workflowGates(this.restoration(), this.materialProfile()).map((g) => ({
       stage: g.stage,
       allowed: g.allowed,
       complete: g.complete,
@@ -538,15 +561,16 @@ class CrownDesignEngine {
     const restoration = this.restoration();
     this.publish({
       gates: this.gateSnapshot(),
-      nextStage: nextRunnableStage(restoration),
+      nextStage: nextRunnableStage(restoration, this.materialProfile()),
       designGeneration: useCrownStore.getState().designGeneration + 1,
     });
   }
 
   private assertRunnable(stage: CrownStage): void {
     const restoration = this.restoration();
-    if (!canRunStage(stage, restoration)) {
-      const gate = workflowGates(restoration).find((g) => g.stage === stage);
+    const material = this.materialProfile();
+    if (!canRunStage(stage, restoration, material)) {
+      const gate = workflowGates(restoration, material).find((g) => g.stage === stage);
       throw new CrownStageOrderError(stage, gate?.reason ?? 'blocked');
     }
   }
@@ -604,7 +628,10 @@ class CrownDesignEngine {
     const storePatch: Parameters<ReturnType<typeof useCrownStore.getState>['apply']>[0] = {};
     for (const field of invalidation.stageFields) {
       if (field === 'innerSurface') {
-        if (session) session.inner = null;
+        if (session) {
+          session.inner = null;
+          session.innerToolAccess = null;
+        }
         storePatch.inner = null;
       } else if (field === 'anatomyPlacement') {
         if (session) {
@@ -788,15 +815,21 @@ class CrownDesignEngine {
    * die's certificate covers this intaglio (the larger gap plus four pitches
    * — kernel `assertPrepDieCoversInnerSurface`). Default pitch = the clinical
    * 20 µm (`DEFAULT_OFFSET_VOXEL_PITCH_MM`); a coarser pitch may be passed
-   * (it is a journaled parameter — CLAUDE.md). One coalesced
+   * (it is a journaled parameter — CLAUDE.md). For a milled crown it is opened
+   * where the tool could not reach (ADR-028). One coalesced
    * `crown-inner-surface` op.
    */
   async runInnerSurface(opts: { pitchMm?: number } = {}): Promise<void> {
     const session = this.requireSession();
-    this.assertRunnable('innerSurface');
     const pitchMm = opts.pitchMm ?? DEFAULT_OFFSET_VOXEL_PITCH_MM;
     this.publish({ busyStage: 'innerSurface', progress: 0, error: null, errorStage: null });
     try {
+      // Inside the try, as in runQc: the panel's gates do not follow a change of
+      // the material, so the click can come while the stage is blocked.
+      this.assertRunnable('innerSurface');
+      const material = this.materialProfile();
+      const { manufacturing } = this.restoration();
+      const tool = resolveMillingTool(this.restoration(), material);
       const die = await this.requireDie('innerSurface');
       if (!session.dieBvhBuilt) {
         const positionsCopy = die.positions.slice();
@@ -820,16 +853,22 @@ class CrownDesignEngine {
           marginLoop: session.marginLoopFlat,
           insertionAxis: session.insertionAxis,
           prepDieCertificate: die.certificate,
+          ...(tool ? { milling: { tool, marginExclusionMm: material.marginExclusionMm } } : {}),
         },
         { affinityKey: die.contentHash, onProgress: (f) => this.publish({ progress: f }) },
       );
       const contentHash = await this.hashMesh(result.positions, result.indices);
+      const relief = result.toolRelief;
       session.inner = { positions: result.positions, indices: result.indices, contentHash };
+      session.innerToolAccess =
+        tool && relief
+          ? { radiusMm: relief.radiusMm, approach: tool.approach, marginReliefClipped: relief.marginReliefClipped }
+          : null;
       this.commitStage(
         'innerSurface',
         'innerSurface',
         contentHash,
-        'crown-inner-surface',
+        CROWN_INNER_SURFACE_OP,
         {
           pitchMm,
           marginalGapMm: session.params.marginalGapMm,
@@ -837,6 +876,18 @@ class CrownDesignEngine {
           spacerStartMm: session.params.spacerStartMm,
           blendWidthMm: INNER_SURFACE_BLEND_WIDTH_MM,
           errorBoundMm: result.errorBoundMm,
+          ...(manufacturing?.method === 'milled' && relief
+            ? {
+                millingProfileId: manufacturing.millingProfile.id,
+                millingProfileVersion: manufacturing.millingProfile.version,
+                enlargementFactor: manufacturing.enlargementFactor,
+                radiusMm: relief.radiusMm,
+                maxOvercutMm: relief.maxOvercutMm,
+                addedVolumeMm3: relief.addedVolumeMm3,
+                marginReliefClipped: relief.marginReliefClipped,
+                toolReliefErrorBoundMm: relief.errorBoundMm,
+              }
+            : {}),
         },
         [die.contentHash],
       );
@@ -1883,6 +1934,7 @@ class CrownDesignEngine {
         // residual so the gate is honest; the export re-validation gets the same
         // value. `null` (no heal) ⇒ undefined ⇒ 0 ⇒ pre-heal-identical.
         healErrorBoundMm: session.shellHealErrorBoundMm ?? undefined,
+        ...(session.innerToolAccess ? { toolAccess: session.innerToolAccess } : {}),
         kernelVersion: KERNEL_VERSION,
         profileVersion,
         journalHash: session.shell.contentHash,
@@ -1944,6 +1996,7 @@ class CrownDesignEngine {
         // Same journaled heal @errorBound as runQc — re-supplied on the ack
         // re-run so the acknowledged report's contact residual is unchanged.
         healErrorBoundMm: session.shellHealErrorBoundMm ?? undefined,
+        ...(session.innerToolAccess ? { toolAccess: session.innerToolAccess } : {}),
         kernelVersion: KERNEL_VERSION,
         profileVersion,
         journalHash: session.shell.contentHash,
@@ -2044,6 +2097,7 @@ class CrownDesignEngine {
       ...(session.shellHealErrorBoundMm !== null
         ? { healErrorBoundMm: session.shellHealErrorBoundMm }
         : {}),
+      ...(session.innerToolAccess ? { toolAccess: session.innerToolAccess } : {}),
     };
   }
 

@@ -14,10 +14,19 @@
 // - the relief was clipped at the margin zone (`marginReliefClipped`): the
 //   cavity may then hold a ledge that the measured region does not show;
 // - a ledge blocks the shank of an `axisParallel` tool;
-// - nothing was measured. "No sample" is a failed measurement, not a pass.
+// - nothing was measured. "No sample" is a failed measurement, not a pass;
+// - the measurement hit its work limit (`TOOL_ACCESS_WORK_LIMIT`), which counts
+//   steps, not time, so that client and server stop at the same place.
 //
 // A soft gate: it may be acknowledged (runner.ts).
-import { measureToolAccess, type IndexedMesh, type ToolApproach, type Vec3 } from '@dqcad/kernel';
+import {
+  measureToolAccessCooperatively,
+  type IndexedMesh,
+  type StepHooks,
+  type ToolAccessMeasurement,
+  type ToolApproach,
+  type Vec3,
+} from '@dqcad/kernel';
 import type { QcGateResult } from '@dqcad/shared-types';
 
 /** The gate name (stable — used in the QcReport, acknowledgment lookup, UI). */
@@ -28,7 +37,7 @@ export const TOOL_ACCESS_GATE_NAME = 'toolAccess';
  * Not overridable. */
 export const TOOL_ACCESS_GATE_THRESHOLD_MM = 0.025;
 
-export interface ToolAccessGateInput {
+export interface ToolAccessInput {
   /** The crown's inner (intaglio) surface. */
   readonly innerSurfaceMesh: IndexedMesh;
   /** The confirmed margin's dense on-surface polyline (`resampledPoints`). */
@@ -43,23 +52,37 @@ export interface ToolAccessGateInput {
   readonly marginReliefClipped: boolean;
 }
 
+/** The measurement the gate judges. It can take many seconds, so it is taken up
+ * front, in steps (report.ts).
+ *
+ * @throws {ToolAccessInputError} for an invalid radius, exclusion, axis or margin loop. */
+export function measureToolAccessForGate(input: ToolAccessInput, hooks?: StepHooks): Promise<ToolAccessMeasurement> {
+  return measureToolAccessCooperatively(
+    input.innerSurfaceMesh,
+    {
+      radiusMm: input.radiusMm,
+      approach: input.approach,
+      insertionAxis: input.insertionAxis,
+      marginLoop: input.marginResampledPoints,
+      marginExclusionMm: input.marginExclusionMm ?? 0,
+    },
+    hooks,
+  );
+}
+
+export interface ToolAccessGateInput
+  extends Pick<ToolAccessInput, 'radiusMm' | 'approach' | 'marginReliefClipped' | 'marginExclusionMm'> {
+  /** From `measureToolAccessForGate` with the same input. */
+  readonly measurement: ToolAccessMeasurement;
+}
+
 /**
  * The toolAccess QC gate. `value` is the measured depth plus the error bound,
  * null if nothing could be measured. Pure and deterministic; Node- and
- * worker-callable.
- *
- * @throws {RangeError} for an invalid radius, exclusion, axis or margin loop.
- */
+ * worker-callable. */
 export function toolAccessGate(input: ToolAccessGateInput): QcGateResult {
-  const { radiusMm, approach, marginReliefClipped, marginExclusionMm = 0 } = input;
-  const m = measureToolAccess(input.innerSurfaceMesh, {
-    radiusMm,
-    approach,
-    insertionAxis: input.insertionAxis,
-    marginLoop: input.marginResampledPoints,
-    marginExclusionMm,
-  });
-  const measured = m.sampleCount > 0;
+  const { measurement: m, radiusMm, approach, marginReliefClipped, marginExclusionMm = 0 } = input;
+  const measured = m.sampleCount > 0 && !m.workLimitReached;
   // Without a position the miss reads r or more, also for a tiny r.
   const positionEverywhere = m.maxMissMm < radiusMm;
   const depthMm = m.maxMissMm + m.errorBoundMm;
@@ -67,7 +90,12 @@ export function toolAccessGate(input: ToolAccessGateInput): QcGateResult {
 
   const um = (mm: number, digits = 1): string => `${(mm * 1000).toFixed(digits)} µm`;
   const reasons: string[] = [];
-  if (!measured) {
+  if (m.workLimitReached) {
+    reasons.push(
+      `MEASUREMENT STOPPED at its limit of ${m.workCount} steps, so nothing is proven — ` +
+        'this happens where the preparation is about as narrow as the tool',
+    );
+  } else if (!measured) {
     reasons.push('MEASUREMENT FAILED — no part of the intaglio lies outside the excluded zone');
   } else if (!withinThreshold) {
     const place = m.worstPointMm ? ` at (${m.worstPointMm.map((c) => c.toFixed(2)).join(', ')})` : '';
@@ -76,15 +104,15 @@ export function toolAccessGate(input: ToolAccessGateInput): QcGateResult {
         (positionEverywhere ? '' : ' (the preparation is narrower than the tool there)'),
     );
   }
-  if (m.noEntryAtMm) {
+  if (measured && m.noEntryAtMm) {
     reasons.push(`no way in for the tool was found to the surface at (${m.noEntryAtMm.map((c) => c.toFixed(2)).join(', ')})`);
   }
-  if (m.shankBlocked) reasons.push('a ledge blocks the shank of an axis-parallel tool');
+  if (measured && m.shankBlocked) reasons.push('a ledge blocks the shank of an axis-parallel tool');
   if (marginReliefClipped) reasons.push('the relief for the tool was clipped at the margin zone');
   const passed = reasons.length === 0;
 
   const scope =
-    `ball radius ${radiusMm.toFixed(3)} mm, error bound ${um(m.errorBoundMm)} included; not checked: ` +
+    `ball radius ${radiusMm.toFixed(3)} mm, ${measured ? `error bound ${um(m.errorBoundMm)} included; ` : ''}not checked: ` +
     `the zone within ${um(marginExclusionMm, 0)} of the margin` +
     (approach === 'tilting' ? '; shank clearance is left to the CAM' : '');
   const message = passed

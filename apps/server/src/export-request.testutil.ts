@@ -28,6 +28,7 @@ import type {
   CaseDocument,
   ExportAcknowledgment,
   FdiTooth,
+  Manufacturing,
   Operation,
   QcReport,
   Restoration,
@@ -149,6 +150,9 @@ export interface ExportHarnessOptions {
    * tampered riding intaglio has CONSISTENT bookkeeping and only its geometry
    * can give it away. */
   innerSurfaceStageHash?: string;
+  /** Crown only (ADR-028): the saved milling choice. Default: none, a case from
+   * before Phase 15. Its ops go in through `mutateHistory`. */
+  manufacturing?: Manufacturing;
 }
 
 /** The content hash of a qcContext mesh (plain number arrays). */
@@ -391,6 +395,7 @@ export async function buildExportHarness(options: ExportHarnessOptions): Promise
           }
         : { finalMesh: finalMeshHash },
     qc: clientReport,
+    ...(options.manufacturing ? { manufacturing: options.manufacturing } : {}),
   };
   const persistedDocument: CaseDocument = {
     id: caseId,

@@ -93,6 +93,7 @@ import { STARTER_TOOTH_ASSETS } from '@dqcad/tooth-library';
 import { CROWN_DIE_EXTRACT_OP, NEIGHBOUR_CAPTURE_OP, type FdiTooth, type QcReport, type Vec3 } from '@dqcad/shared-types';
 import { caseStore } from '../../apps/client/src/engine/caseStore.ts';
 import { crownDesignEngine, type RunnablePool } from '../../apps/client/src/engine/crownDesign.ts';
+import { setManufacturing } from '../../apps/client/src/engine/manufacturing.ts';
 import { createRestoration } from '../../apps/client/src/engine/restorations.ts';
 import { useServerStatusStore } from '../../apps/client/src/state/serverStatusStore.ts';
 import { useCrownStore } from '../../apps/client/src/state/crownStore.ts';
@@ -264,6 +265,7 @@ async function setupCase(
       timestamp: new Date(0).toISOString(),
     },
   );
+  setManufacturing(restoration.id, { method: 'notMilled' });
   return { restorationId: restoration.id, scanMeshId: contentHash };
 }
 

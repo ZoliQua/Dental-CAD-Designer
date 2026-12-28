@@ -159,3 +159,4 @@ export { detSin, detCos, detAtan, detAtan2, detAsin, detAcos, detExp, detPow, de
 // its synthetic placeholder neighbours around where a fitted template
 // emerges. A pure function of profile values — the same precedent.
 export { cervicalEmergenceOffsetMm } from '@dqcad/kernel';
+export { effectiveToolRadiusMm, type MillingToolParams, type ToolApproach } from '@dqcad/kernel';

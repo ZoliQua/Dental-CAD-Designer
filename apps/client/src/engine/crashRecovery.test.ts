@@ -207,7 +207,32 @@ describe('writeLocalSnapshot — when it captures state', () => {
 
 describe('FALSIFIABLE #1 — crash mid-edit → detect → state-IDENTICAL recovery', () => {
   it('detects the unclean shutdown and recovers a document deep-equal to the pre-crash one, journal-replay bit-identical', async () => {
-    const preCrash = buildDocument('case-1');
+    const preCrash: CaseDocument = {
+      ...buildDocument('case-1'),
+      restorations: [
+        {
+          id: 'r1',
+          type: 'crown',
+          teeth: [11],
+          pontics: [],
+          targetNodeId: 'n1',
+          insertionAxis: [0, 0, 1],
+          marginLines: {},
+          params: {
+            cementGapMm: 0.05,
+            marginalGapMm: 0.02,
+            spacerStartMm: 1,
+            minWallThicknessMm: 0.5,
+            proximalContactPenetrationMm: 0.02,
+            occlusalContactMm: 0,
+          },
+          stages: {},
+          qc: null,
+          // ADR-028: the milling choice must survive a crash.
+          manufacturing: { method: 'milled', millingProfile: { id: 'tool', version: '1.0.0', checksum: 'c' }, enlargementFactor: 1.2315 },
+        },
+      ],
+    };
     activateCase('case-1', 'unsaved', preCrash);
     await writeLocalSnapshot();
     // (a crash: no markCleanShutdown, no server save — marker stays cleanShutdown=false)

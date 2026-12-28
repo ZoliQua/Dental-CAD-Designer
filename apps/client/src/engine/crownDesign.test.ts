@@ -9,10 +9,12 @@
 // lane split.
 import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { WorkerPool } from '@dqcad/kernel-workers';
-import { EMAX_LITHIUM_DISILICATE_PROFILE, STANDARD_ZIRCONIA_PROFILE } from '@dqcad/clinical-profiles';
+import { EMAX_LITHIUM_DISILICATE_PROFILE, KNOWN_MILLING_PROFILES, STANDARD_ZIRCONIA_PROFILE } from '@dqcad/clinical-profiles';
+import type { Manufacturing } from '@dqcad/shared-types';
 import type { MeshStats } from './repair';
 import { caseStore } from './caseStore';
 import { createRestoration } from './restorations';
+import { setManufacturing } from './manufacturing';
 import { crownDesignEngine, CrownNoSessionError, CrownStageOrderError, type RunnablePool } from './crownDesign';
 import { boxMesh, buildFrustum, builtinLibraryTooth, marginCircleVecs } from './crownGeometry';
 import { canRunStage } from './crownWorkflow';
@@ -73,6 +75,8 @@ class FakePool {
   /** The die's certificate (`Infinity`: the scan closed the die itself). */
   dieClearanceMm = 0.73;
   failDie = false;
+  /** ADR-028: the relief for the tool was clipped at the margin zone. */
+  reliefClipped = false;
 
   readonly run: RunnablePool['run'] = (async (job: string, payload: unknown): Promise<unknown> => {
     this.calls.push({ job, payload });
@@ -170,8 +174,17 @@ class FakePool {
           requiredClearanceMm: 0.25,
         };
       }
-      case 'innerSurface':
-        return { ...tetra(2), stats: STATS, errorBoundMm: 0.005, flatZoneErrorBoundMm: 0.005, patchTriangleCount: 4, skirtTriangleCount: 2, marginVertexCount: 64, marginalGapMm: 0.02, cementGapMm: 0.05, spacerStartMm: 0.8, blendWidthMm: 0.3, pitchMm: 0.1 };
+      case 'innerSurface': {
+        const milling = (payload as { milling?: { tool: { toolDiameterMm: number; enlargementFactor: number } } }).milling;
+        const toolRelief = milling && {
+          radiusMm: milling.tool.toolDiameterMm / 2 / milling.tool.enlargementFactor,
+          maxOvercutMm: 0.1,
+          addedVolumeMm3: 0.2,
+          marginReliefClipped: this.reliefClipped,
+          errorBoundMm: 0.018,
+        };
+        return { ...(toolRelief ? { toolRelief } : {}), ...tetra(2), stats: STATS, errorBoundMm: 0.005, flatZoneErrorBoundMm: 0.005, patchTriangleCount: 4, skirtTriangleCount: 2, marginVertexCount: 64, marginalGapMm: 0.02, cementGapMm: 0.05, spacerStartMm: 0.8, blendWidthMm: 0.3, pitchMm: 0.1 };
+      }
       case 'placeAnatomy': {
         // ADR-027: with the neighbour datum, the fake reports a 0.4 mm floor lift.
         const withDatum = (payload as { neighbourOcclusalDatum?: unknown }).neighbourOcclusalDatum !== undefined;
@@ -253,6 +266,7 @@ function setup(): string {
     { ...restoration, marginLines: { 11: { anchors: [], closed: true, resampledPoints: marginCircleVecs(0, 0, 1.2, 0.5, 64) } } },
     { id: 'm', name: 'margin-edit', params: {}, inputHashes: [], outputHashes: [], kernelVersion: 'test', timestamp: new Date().toISOString() },
   );
+  setManufacturing(restoration.id, { method: 'notMilled' });
   return restoration.id;
 }
 
@@ -1141,7 +1155,7 @@ describe('crownDesign controller — invalidation cascade (stale QC can never di
     expect(r.stages.finalMesh).toBeUndefined(); // shell hash cleared
     expect(r.qc).toBeNull();
     // Shell + QC are order-blocked again until the shell is reconstructed.
-    expect(canRunStage('qc', r)).toBe(false);
+    expect(canRunStage('qc', r, STANDARD_ZIRCONIA_PROFILE)).toBe(false);
   });
 
   it('re-running the inner surface invalidates anatomy, morph, shell AND qc', async () => {
@@ -1377,6 +1391,7 @@ describe('crownDesign controller — QC is tied to the crown\'s own intaglio (Ph
       { ...restoration, marginLines: { 11: { anchors: [], closed: true, resampledPoints: marginCircleVecs(0, 0, 1.2, 0.5, 96) } } },
       { id: 'm', name: 'margin-edit', params: {}, inputHashes: [], outputHashes: [], kernelVersion: 'test', timestamp: new Date(0).toISOString() },
     );
+    setManufacturing(restoration.id, { method: 'notMilled' });
     crownDesignEngine.start(restoration.id);
     await crownDesignEngine.runPrepDie();
     await crownDesignEngine.runInnerSurface({ pitchMm: 0.1 });
@@ -1422,4 +1437,126 @@ describe('crownDesign controller — QC is tied to the crown\'s own intaglio (Ph
     await crownDesignEngine.runQc();
     expect(qcOf(id)!.gates).toHaveLength(8);
   }, 120_000);
+});
+
+describe('crownDesign controller — the milling choice (ADR-028)', () => {
+  const [TILTING, AXIS_PARALLEL] = KNOWN_MILLING_PROFILES;
+  const milled = (enlargementFactor = 1.25, { id, version, checksum } = TILTING!): Manufacturing => ({
+    method: 'milled',
+    millingProfile: { id, version, checksum },
+    enlargementFactor,
+  });
+  const lastOp = (name: string) => caseStore.getDocument().history.filter((op) => op.name === name).at(-1)!;
+  const lastPayload = (job: string) => fake.calls.filter((c) => c.job === job).at(-1)!.payload as Record<string, unknown>;
+  const gateReason = () => useCrownStore.getState().gates.find((g) => g.stage === 'innerSurface')!.reason;
+
+  async function runToQc(): Promise<void> {
+    crownDesignEngine.start(restorationId);
+    await crownDesignEngine.runPrepDie();
+    await crownDesignEngine.runInnerSurface({ pitchMm: 0.1 });
+    await crownDesignEngine.placeAnatomy(anatomyInput());
+    await crownDesignEngine.runMorph();
+    await crownDesignEngine.constructShell();
+    await crownDesignEngine.runQc();
+  }
+
+  it('without a choice the intaglio is blocked, and no job is sent', async () => {
+    const without = { ...currentRestoration() };
+    delete without.manufacturing;
+    caseStore.updateRestoration(without, { ...lastOp('margin-edit'), id: 'drop' });
+    crownDesignEngine.start(restorationId);
+    await crownDesignEngine.runPrepDie();
+    expect(gateReason()).toBe('manufacturingNotChosen');
+    await expect(crownDesignEngine.runInnerSurface()).rejects.toMatchObject({ reason: 'manufacturingNotChosen' });
+    expect(fake.calls.some((c) => c.job === 'innerSurface')).toBe(false);
+    setManufacturing(restorationId, { method: 'notMilled' });
+    expect(gateReason()).toBeNull();
+  });
+
+  it('factor 1.25 on e.max blocks the intaglio', async () => {
+    caseStore.setMaterialProfile(EMAX_LITHIUM_DISILICATE_PROFILE.id);
+    setManufacturing(restorationId, milled());
+    crownDesignEngine.start(restorationId);
+    await crownDesignEngine.runPrepDie();
+    expect(gateReason()).toBe('enlargementFactorOutOfRange');
+    await expect(crownDesignEngine.runInnerSurface()).rejects.toMatchObject({ reason: 'enlargementFactorOutOfRange' });
+    // Not a silent click.
+    expect(useCrownStore.getState()).toMatchObject({ errorStage: 'innerSurface', busyStage: null });
+  });
+
+  it('a milled crown sends the tool to the job and journals tool, factor and relief', async () => {
+    setManufacturing(restorationId, milled());
+    fake.reliefClipped = true;
+    await runToQc();
+    expect(lastPayload('innerSurface')['milling']).toEqual({
+      tool: { toolDiameterMm: 1, allowanceMm: 0, enlargementFactor: 1.25, approach: 'tilting' },
+      marginExclusionMm: STANDARD_ZIRCONIA_PROFILE.marginExclusionMm,
+    });
+    expect(lastOp('crown-inner-surface').params).toMatchObject({
+      millingProfileId: TILTING!.id,
+      millingProfileVersion: TILTING!.version,
+      enlargementFactor: 1.25,
+      radiusMm: 0.4,
+      maxOvercutMm: 0.1,
+      addedVolumeMm3: 0.2,
+      marginReliefClipped: true,
+      toolReliefErrorBoundMm: 0.018,
+    });
+  });
+
+  it('QC, its re-run on an acknowledgment, and the export context carry the same toolAccess', async () => {
+    setManufacturing(restorationId, milled(1.25, AXIS_PARALLEL));
+    await runToQc();
+    const toolAccess = { radiusMm: 0.4, approach: 'axisParallel', marginReliefClipped: false };
+    expect(lastPayload('runQc')['toolAccess']).toEqual(toolAccess);
+    await crownDesignEngine.acknowledgeGate('minWallThickness');
+    expect(lastPayload('runQc')).toMatchObject({ toolAccess, acknowledgedGates: ['minWallThickness'] });
+    expect(crownDesignEngine.exportQcContext(restorationId)!.toolAccess).toEqual(toolAccess);
+  });
+
+  it('"not milled": the job, the op, QC and the export context are those of before', async () => {
+    await runToQc();
+    expect(lastPayload('innerSurface')).not.toHaveProperty('milling');
+    expect(Object.keys(lastOp('crown-inner-surface').params)).toEqual([
+      'restorationId', 'tooth', 'pitchMm', 'marginalGapMm', 'cementGapMm', 'spacerStartMm', 'blendWidthMm', 'errorBoundMm',
+    ]);
+    expect(lastPayload('runQc')).not.toHaveProperty('toolAccess');
+    expect(crownDesignEngine.exportQcContext(restorationId)).not.toHaveProperty('toolAccess');
+  });
+
+  it('a new choice drops the intaglio, everything after it, QC and its acknowledgments; the die stays', async () => {
+    await runToQc();
+    await crownDesignEngine.acknowledgeGate('minWallThickness');
+    const opsBefore = caseStore.getDocument().history.length;
+    setManufacturing(restorationId, milled());
+    const r = currentRestoration();
+    expect(Object.keys(r.stages)).toEqual(['prepDie']);
+    expect(r.qc).toBeNull();
+    expect(caseStore.getDocument().history.slice(opsBefore).map((op) => op.name)).toEqual(['crown-manufacturing']);
+    // Nothing of the old crown is left in the session either.
+    expect(crownDesignEngine.finalMeshForExport(restorationId)).toBeNull();
+    expect(crownDesignEngine.exportQcContext(restorationId)).toBeNull();
+    expect(crownDesignEngine.getDesignRenderNodes()).toEqual([]);
+    expect(useCrownStore.getState()).toMatchObject({ inner: null, anatomy: null, morph: null, shell: null, qc: null, nextStage: 'innerSurface' });
+  });
+
+  it('refuses a new choice while a stage runs: its result would belong to the old one', async () => {
+    crownDesignEngine.start(restorationId);
+    await crownDesignEngine.runPrepDie();
+    const running = crownDesignEngine.runInnerSurface({ pitchMm: 0.1 });
+    expect(() => setManufacturing(restorationId, milled())).toThrow(/running/);
+    await running;
+    expect(currentRestoration().manufacturing).toEqual({ method: 'notMilled' });
+  });
+
+  it('a material the factor does not fit, chosen afterwards, blocks QC with a visible reason', async () => {
+    setManufacturing(restorationId, milled());
+    await runToQc();
+    caseStore.setMaterialProfile(EMAX_LITHIUM_DISILICATE_PROFILE.id);
+    await expect(crownDesignEngine.runQc()).rejects.toMatchObject({ reason: 'enlargementFactorOutOfRange' });
+    // The old report is gone, so there is nothing to acknowledge.
+    expect(currentRestoration().qc).toBeNull();
+    await expect(crownDesignEngine.acknowledgeGate('minWallThickness')).rejects.toBeInstanceOf(CrownStageOrderError);
+    expect(useCrownStore.getState().errorStage).toBe('qc');
+  });
 });

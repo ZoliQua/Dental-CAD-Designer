@@ -99,6 +99,7 @@ import { weldVertices } from '../intake/weld.ts';
 import { detHypot } from '../math/detMath.ts';
 import { marchingCubesSlab, muClampEpsilon, type MarchingCubesSoup, type ScalarGrid } from './marchingCubes.ts';
 import { offsetErrorBoundMm } from './offsetMesh.ts';
+import { runSteps, runStepsCooperatively, within, type StepHooks, type Steps } from './steps.ts';
 import type { ToolApproach } from './toolApproach.ts';
 
 export interface MillingToolParams {
@@ -218,6 +219,13 @@ const MAX_CENTRE_ITERATIONS = 64;
 /** Largest first-order gap, in pitches, left between the balls of a wall
  * triangle's corners. Part of `errorBoundMm`. */
 const WATERSHED_ALLOWANCE_PITCHES = 0.25;
+/** So many wall points or triangles, or columns, are worked through between two
+ * pauses. */
+const ITEMS_PER_PAUSE = 1024;
+
+/** Where the phases after the extraction of S start in the progress: P, the
+ * relief axes, writing, measuring. A guess; only the display depends on it. */
+const PHASE_STARTS = [0.05, 0.3, 0.8, 0.95] as const;
 
 export interface Surface {
   readonly mesh: IndexedMesh;
@@ -348,9 +356,12 @@ function samplePosition(field: ScalarGrid, ix: number, iy: number, iz: number): 
 
 /** S, and how many of its vertices and triangles (the first ones) lie on the
  * cavity proper rather than on the continuation. */
-export function extractCavitySurface(
-  cavity: OpenCavity,
-): Surface & { readonly ownVertexCount: number; readonly ownTriangleCount: number } {
+export interface CavitySurface extends Surface {
+  readonly ownVertexCount: number;
+  readonly ownTriangleCount: number;
+}
+
+export function extractCavitySurface(cavity: OpenCavity): CavitySurface {
   const { field, zCutIndex, belowCount } = cavity;
   const [nx, ny, nz] = field.dims;
   const soups: MarchingCubesSoup[] = [];
@@ -387,6 +398,10 @@ export function extractCavitySurface(
  * their real value; the others get ±1 by side, which gives the same mesh.
  * Exported for tests, like the other steps below. */
 export function extractReachableCentres(cavity: OpenCavity, wall: Surface, radiusMm: number, lipschitz: number): Surface {
+  return runSteps(reachableCentresSteps(cavity, wall, radiusMm, lipschitz));
+}
+
+function* reachableCentresSteps(cavity: OpenCavity, wall: Surface, radiusMm: number, lipschitz: number): Steps<Surface> {
   const { field, zCutIndex, belowCount } = cavity;
   const { pitchMm } = field;
   const [nx, ny, nz] = field.dims;
@@ -436,6 +451,7 @@ export function extractReachableCentres(cavity: OpenCavity, wall: Surface, radiu
       pitchMm,
     };
     for (let k = 0; k < zHigh - zLow - 1; k++) soups.push(marchingCubesSlab(layerGrid, 0, k));
+    yield (zHigh - 1 - zStart) / (nz - 1 - zStart);
   }
   if (!entered) throw new ToolCannotEnterError(radiusMm);
   return weldSoups(soups);
@@ -581,12 +597,11 @@ interface ServedPoint {
  * are S's vertices and, where the balls of a triangle's corners come from too
  * different directions to cover what lies between them (a watershed between
  * parts of P), midpoints down to the size where they do. */
-export function findReliefAxes(
-  wall: Surface & { readonly ownVertexCount: number; readonly ownTriangleCount: number },
-  centres: Surface,
-  radiusMm: number,
-  pitchMm: number,
-): Float64Array {
+export function findReliefAxes(wall: CavitySurface, centres: Surface, radiusMm: number, pitchMm: number): Float64Array {
+  return runSteps(reliefAxesSteps(wall, centres, radiusMm, pitchMm));
+}
+
+function* reliefAxesSteps(wall: CavitySurface, centres: Surface, radiusMm: number, pitchMm: number): Steps<Float64Array> {
   const deadBand = pitchMm / 2;
   const axes: number[] = [];
   let worst: { point: Vec3; shift: number } | null = null;
@@ -645,7 +660,11 @@ export function findReliefAxes(
   };
 
   const directions = new Float64Array(wall.ownVertexCount * 3);
-  for (let v = 0; v < wall.ownVertexCount; v++) directions.set(serve(vertexAt(wall.mesh, v)).direction, v * 3);
+  const items = wall.ownVertexCount + wall.ownTriangleCount;
+  for (let v = 0; v < wall.ownVertexCount; v++) {
+    directions.set(serve(vertexAt(wall.mesh, v)).direction, v * 3);
+    if ((v + 1) % ITEMS_PER_PAUSE === 0) yield (v + 1) / items;
+  }
   const served = (corner: number): ServedPoint => {
     const v = wall.mesh.indices[corner]!;
     return { q: vertexAt(wall.mesh, v), direction: [directions[v * 3]!, directions[v * 3 + 1]!, directions[v * 3 + 2]!] };
@@ -653,6 +672,7 @@ export function findReliefAxes(
   // A cavity with a refused point is not relieved: no need to look between.
   for (let t = 0; worst === null && t < wall.ownTriangleCount; t++) {
     coverTriangle(served(t * 3), served(t * 3 + 1), served(t * 3 + 2));
+    if ((t + 1) % ITEMS_PER_PAUSE === 0) yield (wall.ownVertexCount + t + 1) / items;
   }
   const refused = worst as { point: Vec3; shift: number } | null; // assigned in `serve`
   if (refused !== null) throw new ToolReliefTooLargeError(refused.point, refused.shift, radiusMm);
@@ -700,11 +720,11 @@ function valueBefore(before: ScalarGrid, shift: Index3, ix: number, iy: number, 
 
 /** Lowers `field` in place (the caller's own copy, from `growField`) to the
  * union with the reliefs. `touched` marks the columns that changed. */
-function writeReliefs(
+function* writeReliefsSteps(
   field: ScalarGrid,
   axes: Float64Array,
   input: ToolReliefInput,
-): { touched: Uint8Array; clipped: boolean } {
+): Steps<{ touched: Uint8Array; clipped: boolean }> {
   const { zCutIndex, radiusMm, protectMm, fieldLipschitz, approach, marginLoop } = input;
   const { grid, dims, pitchMm } = field;
   const [nx, ny, nz] = dims;
@@ -741,7 +761,7 @@ function writeReliefs(
   };
 
   const capsules = segmentSurface(axes);
-  visitBlocks([0, 0, zCutIndex], [nx, ny, nz], (_lo, _hi, middle, reachSamples) => {
+  const visit = (_lo: Index3, _hi: Index3, middle: Index3, reachSamples: number): boolean => {
     const [ix, iy, iz] = middle;
     const reach = reachSamples * pitchMm;
     if (-grid[iz * slice + iy * nx + ix]! >= fieldLipschitz * (reach + margin)) return false; // deep inside C
@@ -749,7 +769,13 @@ function writeReliefs(
     if (d - reach > radiusMm + margin) return false;
     if (reach === 0) lower(ix, iy, iz, d - radiusMm);
     return true;
-  });
+  };
+  // One layer of blocks at a time: the same blocks as in one go.
+  for (let z = zCutIndex; z < nz; z += BLOCK) {
+    const zEnd = Math.min(z + BLOCK, nz);
+    visitBlocks([0, 0, z], [nx, ny, zEnd], visit);
+    yield (zEnd - zCutIndex) / (nz - zCutIndex);
+  }
 
   if (approach === 'axisParallel') {
     // The shank's path: the stage's running minimum, on the columns a relief
@@ -835,19 +861,20 @@ function coverage(value: number, pitchMm: number): number {
 
 /** Largest distance from the new surface to the old one, and the volume between
  * them, over the columns a relief touched. */
-function measureRelief(
+function* measureReliefSteps(
   before: ScalarGrid,
   after: ScalarGrid,
   shift: Index3,
   touched: Uint8Array,
   zCutIndex: number,
   wall: Surface,
-): { maxOvercutMm: number; addedVolumeMm3: number } {
+): Steps<{ maxOvercutMm: number; addedVolumeMm3: number }> {
   const [nx, ny, nz] = after.dims;
   const { grid, pitchMm } = after;
   const muEps = muClampEpsilon(pitchMm);
   let maxOvercutMm = 0;
   let voxels = 0;
+  let columns = 0;
   /** The new surface's vertex, if any, on the edge from a changed sample to a
    * neighbour, placed as marching cubes places it. */
   const measureEdge = (ix: number, iy: number, iz: number, value: number, axis: 0 | 1 | 2, sign: 1 | -1): void => {
@@ -874,6 +901,7 @@ function measureRelief(
           measureEdge(ix, iy, iz, value, axis, -1);
         }
       }
+      if (++columns % ITEMS_PER_PAUSE === 0) yield (iy + 1) / ny;
     }
   }
   return { maxOvercutMm, addedVolumeMm3: voxels * pitchMm * pitchMm * pitchMm };
@@ -894,6 +922,15 @@ function measureRelief(
  * @throws {InconsistentCavityFieldError} if the field is no distance field.
  */
 export function applyToolRelief(input: ToolReliefInput): ToolReliefResult {
+  return runSteps(toolReliefSteps(input));
+}
+
+/** `applyToolRelief` with progress and cancellation; the same bytes. */
+export function applyToolReliefCooperatively(input: ToolReliefInput, hooks?: StepHooks): Promise<ToolReliefResult> {
+  return runStepsCooperatively(toolReliefSteps(input), hooks);
+}
+
+function* toolReliefSteps(input: ToolReliefInput): Steps<ToolReliefResult> {
   validateInput(input);
   const { field, fieldLipschitz, zCutIndex, radiusMm } = input;
   const { pitchMm } = field;
@@ -911,19 +948,22 @@ export function applyToolRelief(input: ToolReliefInput): ToolReliefResult {
   const cavity: OpenCavity = { field, zCutIndex, belowCount: Math.ceil(radiusMm / pitchMm) + 2 };
   const wall = extractCavitySurface(cavity);
   if (wall.ownVertexCount === 0) throw new ToolCannotEnterError(radiusMm);
-  const centres = extractReachableCentres(cavity, wall, radiusMm, fieldLipschitz);
-  const axes = findReliefAxes(wall, centres, radiusMm, pitchMm);
+  const [centresFrom, axesFrom, writeFrom, measureFrom] = PHASE_STARTS;
+  yield centresFrom;
+  const centres = yield* within(reachableCentresSteps(cavity, wall, radiusMm, fieldLipschitz), centresFrom, axesFrom);
+  const axes = yield* within(reliefAxesSteps(wall, centres, radiusMm, pitchMm), axesFrom, writeFrom);
   const residualCount = axes.length / 6;
   const unchanged = { field, maxOvercutMm: 0, addedVolumeMm3: 0, residualCount, errorBoundMm };
   if (residualCount === 0) return { ...unchanged, marginReliefClipped: false };
 
   const grown = growField(field, axes, radiusMm + WRITE_MARGIN_PITCHES * pitchMm);
-  const { touched, clipped } = writeReliefs(grown.field, axes, input);
+  const { touched, clipped } = yield* within(writeReliefsSteps(grown.field, axes, input), writeFrom, measureFrom);
   if (!touched.includes(1)) return { ...unchanged, marginReliefClipped: clipped };
   const takenBack = closeClippedReliefs(field, grown.field, grown.shift, touched, zCutIndex);
+  const measured = yield* within(measureReliefSteps(field, grown.field, grown.shift, touched, zCutIndex, wall), measureFrom, 1);
   return {
     field: grown.field,
-    ...measureRelief(field, grown.field, grown.shift, touched, zCutIndex, wall),
+    ...measured,
     residualCount,
     marginReliefClipped: clipped || takenBack,
     errorBoundMm,

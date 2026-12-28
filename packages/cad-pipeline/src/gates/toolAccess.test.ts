@@ -7,7 +7,13 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { analyzeMesh, buildInnerSurface, type IndexedMesh, type ToolApproach, type Vec3 } from '@dqcad/kernel';
 import { minWallThicknessGate } from './minWallThickness.ts';
-import { TOOL_ACCESS_GATE_NAME, TOOL_ACCESS_GATE_THRESHOLD_MM, toolAccessGate, type ToolAccessGateInput } from './toolAccess.ts';
+import {
+  measureToolAccessForGate,
+  TOOL_ACCESS_GATE_NAME,
+  TOOL_ACCESS_GATE_THRESHOLD_MM,
+  toolAccessGate,
+  type ToolAccessInput,
+} from './toolAccess.ts';
 
 afterEach(() => new Promise<void>((resolve) => setTimeout(resolve, 0)));
 
@@ -145,8 +151,8 @@ function revolved(profile: readonly (readonly [number, number])[], apexMm: numbe
   };
 }
 
-function gate(intaglio: Intaglio, overrides: Partial<ToolAccessGateInput> = {}) {
-  return toolAccessGate({
+async function gate(intaglio: Intaglio, overrides: Partial<ToolAccessInput> = {}) {
+  const input: ToolAccessInput = {
     innerSurfaceMesh: intaglio.mesh,
     marginResampledPoints: intaglio.marginLoop,
     insertionAxis: AXIS,
@@ -155,61 +161,82 @@ function gate(intaglio: Intaglio, overrides: Partial<ToolAccessGateInput> = {}) 
     approach: 'tilting',
     marginReliefClipped: intaglio.marginReliefClipped,
     ...overrides,
-  });
+  };
+  return toolAccessGate({ ...input, measurement: await measureToolAccessForGate(input) });
 }
 
 describe('toolAccessGate', () => {
-  it('a cavity wider than the tool passes; the message names the zone and, for tilting, the shank', { timeout: 60_000 }, () => {
-    const tilting = gate(hemisphere(1));
+  it('a cavity wider than the tool passes; the message names the zone and, for tilting, the shank', { timeout: 60_000 }, async () => {
+    const tilting = await gate(hemisphere(1));
     expect(tilting).toMatchObject({ gate: TOOL_ACCESS_GATE_NAME, passed: true, acknowledged: false, threshold: 0.025, unit: 'mm' });
     expect(TOOL_ACCESS_GATE_THRESHOLD_MM).toBe(0.025);
     expect(tilting.value).toBeGreaterThan(0);
     expect(tilting.message).toContain('200 µm');
     expect(tilting.message).toMatch(/shank clearance is left to the CAM/);
-    const axisParallel = gate(hemisphere(1), { approach: 'axisParallel' });
+    const axisParallel = await gate(hemisphere(1), { approach: 'axisParallel' });
     expect(axisParallel.passed).toBe(true);
     expect(axisParallel.message).not.toMatch(/left to the CAM/);
   });
 
-  it('a cavity narrower than the tool fails', () => {
-    const result = gate(hemisphere(0.3), { marginExclusionMm: 0.05 });
+  it('a cavity narrower than the tool fails', async () => {
+    const result = await gate(hemisphere(0.3), { marginExclusionMm: 0.05 });
     expect(result.passed).toBe(false);
     expect(result.value).toBeGreaterThan(0.16);
   });
 
-  it('a cavity behind a neck narrower than the tool fails: the tool cannot enter', { timeout: 150_000 }, () => {
-    const result = gate(neckedChamber(0.39));
+  it('a cavity behind a neck narrower than the tool fails: the tool cannot enter', { timeout: 150_000 }, async () => {
+    const result = await gate(neckedChamber(0.39));
     expect(result.passed).toBe(false);
     expect(result.message).toMatch(/no way in/);
   });
 
-  it('the same cavity behind a neck wider than the tool passes', { timeout: 150_000 }, () => {
-    const result = gate(neckedChamber(0.41));
+  it('the same cavity behind a neck wider than the tool passes', { timeout: 150_000 }, async () => {
+    const result = await gate(neckedChamber(0.41));
     expect(result.passed, result.message).toBe(true);
   });
 
-  it('a clipped relief fails even where nothing is left', { timeout: 60_000 }, () => {
-    const result = gate(hemisphere(1), { marginReliefClipped: true });
+  it('a clipped relief fails even where nothing is left', { timeout: 60_000 }, async () => {
+    const result = await gate(hemisphere(1), { marginReliefClipped: true });
     expect(result.passed).toBe(false);
     expect(result.value).toBeLessThan(0.025);
     expect(result.message).toMatch(/clipped/);
   });
 
-  it('nothing to measure fails, with no value', () => {
-    const result = gate(hemisphere(1), { marginExclusionMm: 5 });
+  it('nothing to measure fails, with no value', async () => {
+    const result = await gate(hemisphere(1), { marginExclusionMm: 5 });
     expect(result).toMatchObject({ passed: false, value: null });
     expect(result.message).toMatch(/MEASUREMENT FAILED/);
   });
 
-  it('a tool smaller than the threshold cannot pass by finding no position', () => {
+  it('a tool smaller than the threshold cannot pass by finding no position', async () => {
     // A hole 0.03 mm wide: "no position" then reads as only r = 0.02 mm.
     const tiny = hemisphere(1);
     const squeezed = { ...tiny, mesh: { ...tiny.mesh, positions: tiny.mesh.positions.map((c, i) => (i % 3 === 0 ? c * 0.015 : c)) } };
     const marginLoop = tiny.marginLoop.map(([x, y, z]): Vec3 => [x * 0.015, y, z]);
-    expect(gate({ ...squeezed, marginLoop }, { radiusMm: 0.02 })).toMatchObject({
+    expect(await gate({ ...squeezed, marginLoop }, { radiusMm: 0.02 })).toMatchObject({
       passed: false,
       message: expect.stringContaining('narrower than the tool'),
     });
+  });
+});
+
+describe('toolAccessGate — the work limit', () => {
+  it('a measurement that stopped fails, whatever it had found, and says so', async () => {
+    const intaglio = hemisphere(1);
+    const input = {
+      innerSurfaceMesh: intaglio.mesh,
+      marginResampledPoints: intaglio.marginLoop,
+      insertionAxis: AXIS,
+      radiusMm: RADIUS_MM,
+      approach: 'tilting' as const,
+      marginReliefClipped: false,
+    };
+    const measurement = await measureToolAccessForGate(input);
+    expect(toolAccessGate({ ...input, measurement }).passed).toBe(true);
+    const stopped = toolAccessGate({ ...input, measurement: { ...measurement, workLimitReached: true, workCount: 123 } });
+    expect(stopped).toMatchObject({ passed: false, acknowledged: false, value: null });
+    expect(stopped.message).toMatch(/^MEASUREMENT STOPPED at its limit of 123 steps, so nothing is proven/);
+    expect(stopped.message).not.toMatch(/MEASUREMENT FAILED|the tool leaves|error bound/);
   });
 });
 
@@ -220,20 +247,20 @@ describe('toolAccessGate — sharp die at 0.02 mm (ADR-028 acceptance 4 and 6)',
 
   it('not compensated: fails for both approaches', { timeout: 300_000 }, async () => {
     for (const approach of ['tilting', 'axisParallel'] as const) {
-      const result = gate(await sharpIntaglio(null), { approach });
+      const result = await gate(await sharpIntaglio(null), { approach });
       expect(result.passed).toBe(false);
       expect(result.value).toBeGreaterThan(0.15);
     }
   });
 
   it.each(['tilting', 'axisParallel'] as const)('compensated for %s: passes', { timeout: 300_000 }, async (approach) => {
-    const result = gate(await sharpIntaglio(approach), { approach });
+    const result = await gate(await sharpIntaglio(approach), { approach });
     expect(result.passed, result.message).toBe(true);
     expect(result.value).toBeLessThanOrEqual(0.025);
   });
 
   it('a tilting relief on an axis-parallel machine: the shank is blocked', { timeout: 300_000 }, async () => {
-    const result = gate(await sharpIntaglio('tilting'), { approach: 'axisParallel' });
+    const result = await gate(await sharpIntaglio('tilting'), { approach: 'axisParallel' });
     expect(result.passed).toBe(false);
     expect(result.value).toBeLessThanOrEqual(0.025); // the ball itself gets there
     expect(result.message).toMatch(/shank/);

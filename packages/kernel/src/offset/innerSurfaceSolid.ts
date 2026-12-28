@@ -132,13 +132,14 @@ import {
   type InnerSurfaceGapParams,
 } from './innerSurfaceOffset.ts';
 import {
-  applyToolRelief,
+  applyToolReliefCooperatively,
   effectiveToolRadiusMm,
   ToolReliefTooLargeError,
   type MillingToolParams,
   type ToolReliefInput,
   type ToolReliefResult,
 } from './toolRelief.ts';
+import type { StepHooks } from './steps.ts';
 import { detAtan2, detHypot } from '../math/detMath.ts';
 
 /** Slices computed between event-loop yields (pure scheduling — see
@@ -450,9 +451,9 @@ interface BuiltFieldPatch {
 
 /** The milling-tool compensation of the draft-closed field, with a refused
  * point reported in the world frame rather than the axis frame. */
-function relieveForTool(input: ToolReliefInput, frame: AxisFrame): ToolReliefResult {
+async function relieveForTool(input: ToolReliefInput, frame: AxisFrame, hooks: StepHooks): Promise<ToolReliefResult> {
   try {
-    return applyToolRelief(input);
+    return await applyToolReliefCooperatively(input, hooks);
   } catch (error) {
     if (!(error instanceof ToolReliefTooLargeError)) throw error;
     throw new ToolReliefTooLargeError(applyRT(frame, error.pointMm), error.shiftMm, error.radiusMm);
@@ -555,7 +556,7 @@ async function buildBlockedPatch(
   if (milling) {
     if (hooks?.checkCancel) await hooks.checkCancel();
     const radiusMm = effectiveToolRadiusMm(milling.tool);
-    const relief = relieveForTool(
+    const relief = await relieveForTool(
       {
         field: fieldGrid,
         fieldLipschitz: 1 + lgap,
@@ -566,6 +567,10 @@ async function buildBlockedPatch(
         approach: milling.tool.approach,
       },
       frame,
+      {
+        checkCancel: hooks?.checkCancel,
+        onProgress: (fraction) => hooks?.onProgress?.(0.8 + 0.1 * fraction), // 0.80 -> 0.90
+      },
     );
     fieldGrid = relief.field;
     const { maxOvercutMm, addedVolumeMm3, marginReliefClipped, errorBoundMm } = relief;

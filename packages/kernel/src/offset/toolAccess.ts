@@ -65,6 +65,15 @@
 // ways are checked with a ball 1 µm smaller than the tool (`SWEEP_TOLERANCE_MM`),
 // so a neck that is narrower than the tool by less than 1 µm in radius passes.
 //
+// ## The work limit
+//
+// Where the cavity is about as narrow as the tool, nearly every way is blocked
+// and each is searched to the full depth, so the time has no useful bound. The
+// server measures meshes it was sent, hence a limit. It counts work (one
+// closest-point query or ray of a search, one piece of a sweep), never time:
+// client and server then stop at the same step and their reports stay equal.
+// A measurement that stopped proves nothing, so the gate fails on it.
+//
 // ## Scope
 //
 // Everything further than `marginExclusionMm` from the margin loop is measured,
@@ -89,6 +98,7 @@ import { buildBvh } from '../bvh/build.ts';
 import { closestPoint } from '../bvh/closestPoint.ts';
 import { raycast } from '../bvh/raycast.ts';
 import { distanceToClosedPolyline } from './innerSurfaceOffset.ts';
+import { runSteps, runStepsCooperatively, type StepHooks, type Steps } from './steps.ts';
 import { toolEntry } from './toolEntry.ts';
 
 /** Misses below this are not searched further; part of the error bound, mm. */
@@ -107,9 +117,29 @@ const SMALLEST_PIECE_FRACTION = 1 / 64;
 /** Sine of the slope from which a surface facing the occlusal side is a ledge:
  * it steps out by 1 µm over 10 mm of wall. */
 const LEDGE_SINE = 1e-4;
+/** The work after which the measurement gives up; see "The work limit". Measured
+ * at r = 0.4 mm: real teeth at most 0.7 million (also with 497 000 triangles),
+ * dies and wavy margins at most 1.4, chambers behind a neck of about the tool's
+ * width at most 3.1. A million takes 5 to 10 s. */
+export const TOOL_ACCESS_WORK_LIMIT = 10_000_000;
+/** Work between two pauses: some 30 ms. */
+const WORK_PER_PAUSE = 4096;
+/** Share of the progress the triangles take; the ways in take the rest. */
+const MEASURE_SHARE = 0.9;
 /** Per triangle, so many pairs of a position without a way in and one with it are
  * tried, the closest first. */
 const MAX_ENTRY_TRIES = 32;
+
+/** The parameters describe no tool, axis or margin. */
+export class ToolAccessInputError extends RangeError {
+  constructor(message: string) {
+    super(message);
+    this.name = 'ToolAccessInputError';
+  }
+}
+
+/** Thrown and caught in this file only. */
+class WorkLimitReached extends Error {}
 
 export interface ToolAccessParams {
   /** Effective tool radius in the finished crown, mm. */
@@ -120,6 +150,8 @@ export interface ToolAccessParams {
   readonly marginLoop: readonly Vec3[];
   /** Nothing within this distance of the margin is measured, mm. */
   readonly marginExclusionMm: number;
+  /** Default `TOOL_ACCESS_WORK_LIMIT`; see "The work limit". */
+  readonly workLimit?: number;
 }
 
 export interface ToolAccessMeasurement {
@@ -139,6 +171,11 @@ export interface ToolAccessMeasurement {
   readonly shankBlocked: boolean;
   /** The true miss is at most `maxMissMm + errorBoundMm` — see `@errorBound`. */
   readonly errorBoundMm: number;
+  /** Units of work done — see "The work limit". */
+  readonly workCount: number;
+  /** The measurement stopped at the limit. The other values then describe only
+   * a part of the surface and prove nothing. */
+  readonly workLimitReached: boolean;
 }
 
 const dot = (a: Vec3, b: Vec3): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -239,11 +276,13 @@ function searchPosition(
   start: Vec3,
   missFrom: (centre: Vec3) => number,
   goodEnough: number,
+  spend: () => void,
   contacts: Vec3[] = [x],
 ): Candidate | null {
   let centre = start;
   let best: Candidate | null = null;
   for (let step = 0; step < MAX_SEARCH_STEPS; step++) {
+    spend();
     const nearest = closestPoint(mesh, bvh, centre);
     if (nearest.distance >= radius) {
       const miss = missFrom(centre);
@@ -340,34 +379,23 @@ function marginZoneTest(loop: readonly Vec3[], axis: Vec3): (p: Vec3, limit: num
 
 function validateParams({ radiusMm, insertionAxis, marginLoop, marginExclusionMm }: ToolAccessParams): void {
   if (!(Number.isFinite(radiusMm) && radiusMm > 0)) {
-    throw new RangeError(`measureToolAccess: radiusMm must be finite and > 0, got ${radiusMm}`);
+    throw new ToolAccessInputError(`measureToolAccess: radiusMm must be finite and > 0, got ${radiusMm}`);
   }
   if (!(Number.isFinite(marginExclusionMm) && marginExclusionMm >= 0)) {
-    throw new RangeError(`measureToolAccess: marginExclusionMm must be finite and >= 0, got ${marginExclusionMm}`);
+    throw new ToolAccessInputError(`measureToolAccess: marginExclusionMm must be finite and >= 0, got ${marginExclusionMm}`);
   }
   const axisLength = length(insertionAxis);
   if (!(Number.isFinite(axisLength) && axisLength > 0)) {
-    throw new RangeError('measureToolAccess: insertionAxis must be a finite, non-zero vector');
+    throw new ToolAccessInputError('measureToolAccess: insertionAxis must be a finite, non-zero vector');
   }
   if (marginLoop.length < 3) {
-    throw new RangeError(`measureToolAccess: marginLoop must have >= 3 points, got ${marginLoop.length}`);
+    throw new ToolAccessInputError(`measureToolAccess: marginLoop must have >= 3 points, got ${marginLoop.length}`);
   }
 }
 
-/**
- * Measures the largest depth of material a ball-end tool leaves on a finished
- * intaglio — see the module doc. Deterministic: triangles are visited in a fixed
- * order, spreading from the lowest index, and a neighbour's tool position is
- * tried before a new search.
- *
- * With no triangle outside the excluded zone, `sampleCount` is 0 and the other
- * values mean nothing; the caller must not read that as a pass.
- *
- * @errorBound see the module doc; returned as `errorBoundMm`.
- */
-export function measureToolAccess(inner: IndexedMesh, params: ToolAccessParams): ToolAccessMeasurement {
+function* accessSteps(inner: IndexedMesh, params: ToolAccessParams): Steps<ToolAccessMeasurement> {
   validateParams(params);
-  const { radiusMm: radius, approach, marginLoop, marginExclusionMm } = params;
+  const { radiusMm: radius, approach, marginLoop, marginExclusionMm, workLimit = TOOL_ACCESS_WORK_LIMIT } = params;
   const axis = normalize(params.insertionAxis);
   const cavity = describeCavity(inner, axis);
   const nearMargin = marginZoneTest(marginLoop, axis);
@@ -382,7 +410,19 @@ export function measureToolAccess(inner: IndexedMesh, params: ToolAccessParams):
   let shankBlocked = false;
   /** Some place has no tool position. The gate fails, so searching stops. */
   let unreachable = false;
-  const entry = toolEntry(inner, bvh, radius, axis, (p) => searchPosition(inner, bvh, radius, p, p, () => 0, 0, [])?.centre ?? null);
+  let workCount = 0;
+  const spend = (): void => {
+    if (workCount >= workLimit) throw new WorkLimitReached();
+    workCount++;
+  };
+  let pausedAt = 0;
+  const pauseIsDue = (): boolean => {
+    if (workCount - pausedAt < WORK_PER_PAUSE) return false;
+    pausedAt = workCount;
+    return true;
+  };
+  const freeNear = (p: Vec3): Vec3 | null => searchPosition(inner, bvh, radius, p, p, () => 0, 0, spend, [])?.centre ?? null;
+  const entry = toolEntry(inner, bvh, radius, axis, freeNear, spend);
   /** Per triangle, the numbers of the positions that serve it. */
   const positionsOf: number[][] = Array.from({ length: cavity.triangleCount }, () => []);
 
@@ -395,19 +435,25 @@ export function measureToolAccess(inner: IndexedMesh, params: ToolAccessParams):
     worstPointMm = x;
   };
 
-  const measureTriangle = (triangle: number): void => {
+  let doneCount = 0; // triangles
+  /** Pauses between the pieces of a triangle. */
+  function* measureTriangle(triangle: number): Steps<void> {
     const normal = cavity.normals[triangle]!;
     const smooth = cavity.smoothNormal(triangle);
     const isLedge = approach === 'axisParallel' && dot(normal, axis) > LEDGE_SINE;
     const known = [...new Set(cavity.around(triangle).flatMap((t) => positionsOf[t]!.slice(0, 1)))];
 
-    const measurePiece = (a: Vec3, b: Vec3, c: Vec3): void => {
+    // Pieces still to do, the next one last.
+    const pieces: (readonly [Vec3, Vec3, Vec3])[] = [cavity.corners(triangle)];
+    for (let piece = pieces.pop(); piece !== undefined; piece = pieces.pop()) {
+      if (pauseIsDue()) yield (MEASURE_SHARE * doneCount) / cavity.triangleCount;
+      const [a, b, c] = piece;
       const x = scale(add(add(a, b), c), 1 / 3);
       const size = Math.max(distance(a, x), distance(b, x), distance(c, x));
       // Only a piece that lies in the zone as a whole is left out.
       if (nearMargin(x, marginExclusionMm - size)) {
         excludedCount++;
-        return;
+        continue;
       }
       const goodEnough = Math.max(largestBound, TOOL_ACCESS_RESOLUTION_MM);
 
@@ -416,6 +462,7 @@ export function measureToolAccess(inner: IndexedMesh, params: ToolAccessParams):
       /** Infinity if the position is outside the cavity: seen from there, the
        * first surface on the way to x shows its other side. */
       const missFrom = (centre: Vec3): number => {
+        spend();
         const hit = raycast(inner, bvh, centre, subtract(x, centre));
         const inside = hit !== null && dot(subtract(centre, x), cavity.normals[hit.triangleIndex]!) > 0;
         return inside ? boundFrom(centre) : Infinity;
@@ -435,7 +482,7 @@ export function measureToolAccess(inner: IndexedMesh, params: ToolAccessParams):
         const starts = [smooth, normal].map((n) => add(x, scale(n, radius + SEARCH_CLEARANCE_MM)));
         if (best) starts.unshift((best as Candidate).centre);
         for (const start of starts) {
-          const candidate = searchPosition(inner, bvh, radius, x, start, missFrom, goodEnough);
+          const candidate = searchPosition(inner, bvh, radius, x, start, missFrom, goodEnough, spend);
           if (candidate && candidate.miss < ((best as Candidate | null)?.miss ?? Infinity)) [best, bestKnown] = [candidate, null];
           if (settled()) break;
         }
@@ -456,59 +503,68 @@ export function measureToolAccess(inner: IndexedMesh, params: ToolAccessParams):
       // A piece on the zone's border counts as a ledge only if it must.
       const splitForZone = isLedge && nearMargin(x, marginExclusionMm + size);
       if (((!settled() && !unreachable) || splitForZone) && size > radius * SMALLEST_PIECE_FRACTION) {
-        for (const [p, q, r] of halves(a, b, c)) measurePiece(p, q, r);
-        return;
+        pieces.push(...halves(a, b, c).reverse());
+        continue;
       }
       sampleCount++;
       if (isLedge) shankBlocked = true;
-      if (unreachable) return;
+      if (unreachable) continue;
       if (found) {
         record(distance(x, found.centre) - radius, found.miss, x);
       } else {
         unreachable = true;
         record(radius, Math.max(radius, largestBound), x);
       }
-    };
+    }
+  }
 
-    const [a, b, c] = cavity.corners(triangle);
-    measurePiece(a, b, c);
-  };
-
-  const queued = new Uint8Array(cavity.triangleCount);
-  for (let seed = 0; seed < cavity.triangleCount; seed++) {
-    if (queued[seed]) continue;
-    queued[seed] = 1;
-    const queue = [seed];
-    for (let next = 0; next < queue.length; next++) {
-      const triangle = queue[next]!;
-      measureTriangle(triangle);
-      if (positionsOf[triangle]!.length === 0) continue; // nothing to hand on
-      for (const t of cavity.around(triangle)) {
-        if (queued[t]) continue;
-        queued[t] = 1;
-        queue.push(t);
+  let noEntryAtMm: Vec3 | null = null;
+  let workLimitReached = false;
+  try {
+    const queued = new Uint8Array(cavity.triangleCount);
+    for (let seed = 0; seed < cavity.triangleCount; seed++) {
+      if (queued[seed]) continue;
+      queued[seed] = 1;
+      const queue = [seed];
+      for (let next = 0; next < queue.length; next++) {
+        const triangle = queue[next]!;
+        yield* measureTriangle(triangle);
+        doneCount++;
+        if (positionsOf[triangle]!.length === 0) continue; // nothing to hand on
+        for (const t of cavity.around(triangle)) {
+          if (queued[t]) continue;
+          queued[t] = 1;
+          queue.push(t);
+        }
       }
     }
-  }
 
-  entry.leave();
-  // A position found before its neighbours' may be entered through them.
-  const waiting = (t: number): number[] => positionsOf[t]!.filter((position) => !entry.isEntered(position));
-  let open = positionsOf.flatMap((_, t) => (waiting(t).length > 0 ? [t] : []));
-  for (let before = Infinity; open.length > 0 && open.length < before; ) {
-    before = open.length;
-    for (const t of open) {
-      const entered = [...new Set(cavity.around(t).flatMap((n) => positionsOf[n]!))].filter(entry.isEntered);
-      const pairs = waiting(t).flatMap((position) =>
-        entered.map((other) => ({ position, other, away: distance(entry.centreOf(position), entry.centreOf(other)) })),
-      );
-      pairs.sort((p, q) => p.away - q.away);
-      for (const { position, other } of pairs.slice(0, MAX_ENTRY_TRIES)) entry.connect(other, position, true);
+    const leaving = entry.leave();
+    while (!leaving.next().done) if (pauseIsDue()) yield MEASURE_SHARE;
+    // A position found before its neighbours' may be entered through them.
+    const waiting = (t: number): number[] => positionsOf[t]!.filter((position) => !entry.isEntered(position));
+    let open = positionsOf.flatMap((_, t) => (waiting(t).length > 0 ? [t] : []));
+    for (let before = Infinity; open.length > 0 && open.length < before; ) {
+      before = open.length;
+      for (const t of open) {
+        const entered = [...new Set(cavity.around(t).flatMap((n) => positionsOf[n]!))].filter(entry.isEntered);
+        const pairs = waiting(t).flatMap((position) =>
+          entered.map((other) => ({ position, other, away: distance(entry.centreOf(position), entry.centreOf(other)) })),
+        );
+        pairs.sort((p, q) => p.away - q.away);
+        for (const { position, other } of pairs.slice(0, MAX_ENTRY_TRIES)) {
+          entry.connect(other, position, true);
+          if (pauseIsDue()) yield MEASURE_SHARE;
+        }
+      }
+      open = open.filter((t) => waiting(t).length > 0);
     }
-    open = open.filter((t) => waiting(t).length > 0);
+    const [noEntry] = open;
+    if (noEntry !== undefined) noEntryAtMm = scale(cavity.corners(noEntry).reduce(add), 1 / 3);
+  } catch (error) {
+    if (!(error instanceof WorkLimitReached)) throw error;
+    workLimitReached = true;
   }
-  const [noEntry] = open;
-  const noEntryAtMm = noEntry === undefined ? null : scale(cavity.corners(noEntry).reduce(add), 1 / 3);
 
   return {
     maxMissMm,
@@ -518,5 +574,35 @@ export function measureToolAccess(inner: IndexedMesh, params: ToolAccessParams):
     noEntryAtMm,
     shankBlocked,
     errorBoundMm: largestBound - maxMissMm + TOOL_ACCESS_RESOLUTION_MM,
+    workCount,
+    workLimitReached,
   };
+}
+
+/**
+ * Measures the largest depth of material a ball-end tool leaves on a finished
+ * intaglio — see the module doc. Deterministic: triangles are visited in a fixed
+ * order, spreading from the lowest index, and a neighbour's tool position is
+ * tried before a new search.
+ *
+ * With no triangle outside the excluded zone, `sampleCount` is 0 and the other
+ * values mean nothing; the caller must not read that as a pass. The same holds
+ * for `workLimitReached`.
+ *
+ * @errorBound see the module doc; returned as `errorBoundMm`.
+ *
+ * @throws {ToolAccessInputError} for an invalid radius, exclusion, axis or margin loop.
+ */
+export function measureToolAccess(inner: IndexedMesh, params: ToolAccessParams): ToolAccessMeasurement {
+  return runSteps(accessSteps(inner, params));
+}
+
+/** `measureToolAccess` with progress and cancellation; the same result, to the
+ * last bit. */
+export function measureToolAccessCooperatively(
+  inner: IndexedMesh,
+  params: ToolAccessParams,
+  hooks?: StepHooks,
+): Promise<ToolAccessMeasurement> {
+  return runStepsCooperatively(accessSteps(inner, params), hooks);
 }

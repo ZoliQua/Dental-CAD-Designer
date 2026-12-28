@@ -89,10 +89,12 @@ export {
   type PonticReliefGateInput,
 } from './ponticRelief.ts';
 export {
+  measureToolAccessForGate,
   toolAccessGate,
   TOOL_ACCESS_GATE_NAME,
   TOOL_ACCESS_GATE_THRESHOLD_MM,
   type ToolAccessGateInput,
+  type ToolAccessInput,
 } from './toolAccess.ts';
 export { runCrownQc, type RunCrownQcInput } from './report.ts';
 export { NON_CASE_INPUT_MARKER, failClosedOnNonCaseInput, worstProvenance } from './provenance.ts';

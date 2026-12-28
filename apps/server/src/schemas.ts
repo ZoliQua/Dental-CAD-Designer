@@ -281,6 +281,34 @@ const restorationStagesSchema = {
 // producible) shapes rather than left permissive. Replaces this section's
 // prior "typed to its known top-level shape but left permissive on nested
 // fields" state (Phase 1) now that Phase 3 actually produces restorations.
+/** `Restoration.manufacturing` (ADR-028). Whether the tool exists and the factor
+ * fits the material is checked at export (export-milling.ts). */
+const manufacturingSchema = {
+  oneOf: [
+    {
+      type: 'object',
+      required: ['method'],
+      additionalProperties: false,
+      properties: { method: { type: 'string', enum: ['notMilled'] } },
+    },
+    {
+      type: 'object',
+      required: ['method', 'millingProfile', 'enlargementFactor'],
+      additionalProperties: false,
+      properties: {
+        method: { type: 'string', enum: ['milled'] },
+        millingProfile: {
+          type: 'object',
+          required: ['id', 'version', 'checksum'],
+          additionalProperties: false,
+          properties: { id: { type: 'string' }, version: { type: 'string' }, checksum: { type: 'string' } },
+        },
+        enlargementFactor: { type: 'number', minimum: 1 },
+      },
+    },
+  ],
+} as const;
+
 const restorationSchema = {
   type: 'object',
   required: [
@@ -316,6 +344,7 @@ const restorationSchema = {
     params: restorationParamsSchema,
     stages: restorationStagesSchema,
     qc: { anyOf: [{ type: 'null' }, qcReportSchema] },
+    manufacturing: manufacturingSchema,
   },
 } as const;
 
@@ -750,6 +779,18 @@ export const crownValidateQcBodySchema = {
     // Rides into the export context too (NOT in EXPORT_CONTEXT_FORBIDDEN_KNOBS).
     // Absent ⇒ 0.
     healErrorBoundMm: { type: 'number', minimum: 0 },
+    // The milling tool (ADR-028) — adds the toolAccess gate. Rides into the
+    // export context too, where export-milling.ts checks every value.
+    toolAccess: {
+      type: 'object',
+      required: ['radiusMm', 'approach', 'marginReliefClipped'],
+      additionalProperties: false,
+      properties: {
+        radiusMm: { type: 'number', exclusiveMinimum: 0 },
+        approach: { type: 'string', enum: ['tilting', 'axisParallel'] },
+        marginReliefClipped: { type: 'boolean' },
+      },
+    },
     marginFitThresholdMm: { type: 'number' },
     seatingInterferenceVolumeToleranceMm3: { type: 'number' },
     contactToleranceMm: { type: 'number' },

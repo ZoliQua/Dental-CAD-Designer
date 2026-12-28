@@ -91,6 +91,16 @@ describe('POST /api/restorations/:id/validate-qc — input-shaped errors map to 
     expect(String(json.message)).toContain('10.000 µm');
   }, 120_000);
 
+  it('crown branch: toolAccess adds the gate, last; its radius must be positive (ADR-028)', async () => {
+    const toolAccess = { radiusMm: 0.4, approach: 'tilting', marginReliefClipped: true };
+    const ok = await post({ ...crownBody, toolAccess });
+    expect(ok.statusCode).toBe(200);
+    const last = (ok.json.gates as { gate: string; passed: boolean; message: string }[]).at(-1)!;
+    expect(last).toMatchObject({ gate: 'toolAccess', passed: false });
+    expect(last.message).toContain('clipped');
+    expect((await post({ ...crownBody, toolAccess: { ...toolAccess, radiusMm: 0 } })).statusCode).toBe(400);
+  }, 300_000);
+
   it('inlay branch: cavityOutlineResampledPoints: [] (schema-valid) → 400 with the MarginFitInputError message', async () => {
     const { statusCode, json } = await post({ ...inlayBody, cavityOutlineResampledPoints: [] });
 

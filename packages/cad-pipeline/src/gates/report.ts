@@ -51,7 +51,7 @@ import { marginFitGate } from './marginFit.ts';
 import { measureSeating, seatingGate, type SeatingMeasurement } from './seating.ts';
 import { connectorCrossSectionGate, type ConnectorCrossSection } from './connectorCrossSection.ts';
 import { contactGate, type ContactResidualInput } from './contact.ts';
-import { toolAccessGate } from './toolAccess.ts';
+import { measureToolAccessForGate, toolAccessGate, type ToolAccessInput } from './toolAccess.ts';
 
 export interface RunCrownQcInput {
   /** The finished watertight crown solid (T7 shell / T8 sculpt output). */
@@ -126,12 +126,19 @@ interface CrownQcContext {
  *
  * @param onProgress optional [0..1] progress callback — emitted at the two WASM
  * measurement phases and once per gate (for the worker job's progress UI).
+ * @param checkCancel awaited now and then during the toolAccess measurement, the
+ * one that can take many seconds; throws to cancel.
  *
  * @throws {IntaglioBindingError} before any gate runs, if `innerSurfaceMesh` is
  * not the intaglio inside `crownSolid`: the gates that measure it would then
  * describe another crown.
+ * @throws {ToolAccessInputError} if `toolAccess` or the margin loop is unusable.
  */
-export async function runCrownQc(input: RunCrownQcInput, onProgress?: (fraction: number) => void): Promise<QcReport> {
+export async function runCrownQc(
+  input: RunCrownQcInput,
+  onProgress?: (fraction: number) => void,
+  checkCancel?: () => Promise<void>,
+): Promise<QcReport> {
   onProgress?.(0);
   const binding = measureIntaglioBinding(input.crownSolid, input.innerSurfaceMesh);
   if (!binding.bound) throw new IntaglioBindingError(binding);
@@ -143,7 +150,30 @@ export async function runCrownQc(input: RunCrownQcInput, onProgress?: (fraction:
   const selfIntersection = await measureSelfIntersection(input.crownSolid);
   onProgress?.(0.6);
 
+  // The gates share the rest of the progress; the tool measurement, if any, takes
+  // the first half of it.
   const { toolAccess } = input;
+  const gatesFrom = toolAccess ? 0.8 : 0.6;
+  const toolInput: ToolAccessInput | null = toolAccess
+    ? {
+        innerSurfaceMesh: input.innerSurfaceMesh,
+        marginResampledPoints: input.marginResampledPoints,
+        insertionAxis: input.insertionAxis,
+        marginExclusionMm: input.marginExclusionMm,
+        // Named one by one: the payload may come from outside and must not
+        // replace the fields above.
+        radiusMm: toolAccess.radiusMm,
+        approach: toolAccess.approach,
+        marginReliefClipped: toolAccess.marginReliefClipped,
+      }
+    : null;
+  const toolMeasurement =
+    toolInput &&
+    (await measureToolAccessForGate(toolInput, {
+      onProgress: (fraction) => onProgress?.(0.6 + (gatesFrom - 0.6) * fraction),
+      checkCancel,
+    }));
+
   const baseGates: readonly QcGate<CrownQcContext>[] = [
     (c) => watertightGate({ stats: c.stats }),
     (c) => manifoldGate({ stats: c.stats }),
@@ -173,30 +203,15 @@ export async function runCrownQc(input: RunCrownQcInput, onProgress?: (fraction:
         toleranceMm: c.input.contactToleranceMm,
         outerShiftBoundMm: c.input.healErrorBoundMm,
       }),
-    ...(toolAccess
-      ? [
-          (c: CrownQcContext) =>
-            toolAccessGate({
-              innerSurfaceMesh: c.input.innerSurfaceMesh,
-              marginResampledPoints: c.input.marginResampledPoints,
-              insertionAxis: c.input.insertionAxis,
-              marginExclusionMm: c.input.marginExclusionMm,
-              // Named one by one: the payload may come from outside and must not
-              // replace the fields above.
-              radiusMm: toolAccess.radiusMm,
-              approach: toolAccess.approach,
-              marginReliefClipped: toolAccess.marginReliefClipped,
-            }),
-        ]
-      : []),
+    ...(toolInput && toolMeasurement ? [() => toolAccessGate({ ...toolInput, measurement: toolMeasurement })] : []),
   ];
 
-  // Per-gate progress over the [0.6..1.0] band — pure wrapping, no effect on the
+  // Per-gate progress over the [gatesFrom..1.0] band — pure wrapping, no effect on the
   // computed result (each wrapped gate delegates to the real gate).
   const total = baseGates.length;
   const gates: readonly QcGate<CrownQcContext>[] = baseGates.map((gate, i) => (c: CrownQcContext) => {
     const result = gate(c);
-    onProgress?.(0.6 + (0.4 * (i + 1)) / total);
+    onProgress?.(gatesFrom + ((toolAccess ? 0.2 : 0.4) * (i + 1)) / total);
     return result;
   });
 

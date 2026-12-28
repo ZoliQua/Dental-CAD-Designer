@@ -116,6 +116,64 @@ describe('innerSurface job', () => {
     expect(hashBuffers(second.positions, second.indices)).toBe(hashBuffers(first.positions, first.indices));
   });
 
+  it('milling (ADR-028): runs that differ only in the tool do not share a cache entry; one without a tool stays as it was', { timeout: 240_000 }, async () => {
+    const pool = createPool({ size: 1 });
+    const die = frustumDie(MARGIN_R, TOP_R, MARGIN_Z, TOP_Z);
+    const { flat, vecs } = marginLoop(MARGIN_R, MARGIN_Z, 120);
+    const contentHash = 'inner-surface-milling';
+    await buildBvhFor(pool, contentHash, die.positions.slice(), die.indices.slice());
+    const payload = { contentHash, ...GAPS, pitchMm: 0.08, insertionAxis: AXIS } as const;
+    const run = (milling?: { tool: { toolDiameterMm: number; allowanceMm: number; enlargementFactor: number; approach: 'tilting' }; marginExclusionMm: number }) =>
+      pool.run('innerSurface', { ...payload, marginLoop: flat.slice(), ...(milling ? { milling } : {}) });
+    const milling = { tool: { toolDiameterMm: 1, allowanceMm: 0, enlargementFactor: 1.25, approach: 'tilting' }, marginExclusionMm: 0.2 } as const;
+
+    const plain = await run();
+    expect(plain).not.toHaveProperty('toolRelief');
+    const milled = await run(milling);
+    const direct = await buildInnerSurface(die, { ...GAPS, pitchMm: 0.08, marginLoop: vecs, insertionAxis: AXIS, milling });
+    expect(hashBuffers(milled.positions, milled.indices)).toBe(hashBuffers(direct.mesh.positions, direct.mesh.indices));
+    expect(milled.toolRelief).toEqual(direct.toolRelief);
+    expect(milled.toolRelief!.maxOvercutMm).toBeGreaterThan(0.05);
+    expect(hashBuffers(milled.positions, milled.indices)).not.toBe(hashBuffers(plain.positions, plain.indices));
+
+    const other = await run({ ...milling, tool: { ...milling.tool, enlargementFactor: 1.2 } });
+    expect(other.toolRelief!.radiusMm).toBeCloseTo(1 / 2.4, 12);
+    const otherZone = await run({ ...milling, marginExclusionMm: 0.3 });
+    // From the cache, relief included.
+    expect(await run(milling)).toEqual(milled);
+    expect(await run({ ...milling, marginExclusionMm: 0.3 })).toEqual(otherZone);
+    expect(await run()).toEqual(plain);
+  });
+
+  it('milling: can be cancelled during the compensation, which reports its progress', { timeout: 240_000 }, async () => {
+    const pool = createPool({ size: 1 });
+    const die = frustumDie(MARGIN_R, TOP_R, MARGIN_Z, TOP_Z);
+    await buildBvhFor(pool, 'inner-surface-milling-cancel', die.positions.slice(), die.indices.slice());
+    const controller = new AbortController();
+    const seen: number[] = [];
+    const run = pool.run(
+      'innerSurface',
+      {
+        contentHash: 'inner-surface-milling-cancel',
+        ...GAPS,
+        pitchMm: 0.08,
+        insertionAxis: AXIS,
+        marginLoop: marginLoop(MARGIN_R, MARGIN_Z, 120).flat,
+        milling: { tool: { toolDiameterMm: 1, allowanceMm: 0, enlargementFactor: 1.25, approach: 'tilting' }, marginExclusionMm: 0.2 },
+      },
+      {
+        signal: controller.signal,
+        onProgress: (fraction) => {
+          seen.push(fraction);
+          if (fraction > 0.8) controller.abort();
+        },
+      },
+    );
+    await expect(run).rejects.toBeInstanceOf(JobCancelledError);
+    expect(seen.at(-1)).toBeGreaterThan(0.8);
+    expect(seen.at(-1)).toBeLessThan(0.9);
+  });
+
   it('rejects a contentHash with no cached BVH on this worker', async () => {
     const pool = createPool({ size: 1 });
     const { flat } = marginLoop(MARGIN_R, MARGIN_Z, 32);

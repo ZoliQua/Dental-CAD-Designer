@@ -6,7 +6,7 @@ import { PrismaClient } from '@prisma/client';
 import type { Case } from '@prisma/client';
 import Fastify from 'fastify';
 import type { FastifyInstance, onRouteHookHandler } from 'fastify';
-import { IntaglioBindingError, KERNEL_VERSION } from '@dqcad/kernel';
+import { IntaglioBindingError, KERNEL_VERSION, ToolAccessInputError } from '@dqcad/kernel';
 import type { CaseDocument, GeometryProvenance, QcReport, RestorationType } from '@dqcad/shared-types';
 import {
   runBridgeQc,
@@ -195,6 +195,8 @@ interface CrownValidateQcBody {
    * residual by the gate; the server uses the exact client value (invariant 6
    * riding param), never re-measures it. */
   healErrorBoundMm?: number;
+  /** ADR-028: the milling tool; adds the toolAccess gate. */
+  toolAccess?: RunCrownQcInput['toolAccess'];
   marginFitThresholdMm?: number;
   seatingInterferenceVolumeToleranceMm3?: number;
   contactToleranceMm?: number;
@@ -319,6 +321,7 @@ function reconstructCrownQcInput(b: CrownValidateQcBody): RunCrownQcInput {
     contacts: b.contacts,
     contactClampWarning: b.contactClampWarning,
     healErrorBoundMm: b.healErrorBoundMm,
+    toolAccess: b.toolAccess,
     marginExclusionMm: b.marginExclusionMm,
     marginFitThresholdMm: b.marginFitThresholdMm,
     seatingInterferenceVolumeToleranceMm3: b.seatingInterferenceVolumeToleranceMm3,
@@ -884,6 +887,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
           error instanceof IntaglioBindingError ||
           error instanceof MarginFitInputError ||
           error instanceof MinWallThicknessInputError ||
+          error instanceof ToolAccessInputError ||
           error instanceof NonCavityRestorationTypeError ||
           error instanceof MeshIndexOutOfBoundsError
         ) {

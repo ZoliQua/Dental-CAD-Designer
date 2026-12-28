@@ -28,8 +28,14 @@ import type { FastifyInstance } from 'fastify';
 import { PrismaClient } from '@prisma/client';
 import { KERNEL_VERSION, type IndexedMesh } from '@dqcad/kernel';
 import { runCrownQc, type RunCrownQcInput } from '@dqcad/cad-pipeline';
-import type { QcReport } from '@dqcad/shared-types';
-import { STANDARD_ZIRCONIA_PROFILE } from '@dqcad/clinical-profiles';
+import {
+  CROWN_INNER_SURFACE_OP,
+  CROWN_MANUFACTURING_OP,
+  type Manufacturing,
+  type Operation,
+  type QcReport,
+} from '@dqcad/shared-types';
+import { KNOWN_MILLING_PROFILES, STANDARD_ZIRCONIA_PROFILE } from '@dqcad/clinical-profiles';
 import { buildApp } from './app.js';
 import { buildCrownQcInput, toValidateQcBody, TOOTH } from './crown-qc-fixture.testutil.js';
 import {
@@ -739,6 +745,100 @@ describe('POST /api/restorations/:id/export — crown fixture (pass loop + falsi
   });
 
   // --- download integrity ---------------------------------------------------
+
+  describe('a milled crown (ADR-028)', () => {
+    const { id, version, checksum } = KNOWN_MILLING_PROFILES[0]!;
+    const manufacturing: Manufacturing = { method: 'milled', millingProfile: { id, version, checksum }, enlargementFactor: 1.25 };
+    let input: RunCrownQcInput;
+    let report: QcReport;
+
+    beforeAll(async () => {
+      // The fixture's intaglio is not compensated, so its gate fails and is
+      // acknowledged. That is enough here: the server must find the same.
+      input = {
+        ...standinInput,
+        marginExclusionMm: STANDARD_ZIRCONIA_PROFILE.marginExclusionMm,
+        toolAccess: { radiusMm: 0.4, approach: 'tilting', marginReliefClipped: true },
+        acknowledgedGates: [...(standinInput.acknowledgedGates ?? []), 'toolAccess'],
+      };
+      report = await runCrownQc(input);
+    }, 300_000);
+
+    const milledHarness = (overrides: Partial<Parameters<typeof buildExportHarness>[0]> = {}) => {
+      const op = (name: string, params: object, outputHashes: string[]): Operation => ({
+        id: `milled-${name}`,
+        name,
+        params: { restorationId: 'resto-milled', ...params },
+        inputHashes: [],
+        outputHashes,
+        kernelVersion: KERNEL_VERSION,
+        timestamp: '2026-01-01T00:00:00.000Z',
+      });
+      const relief = {
+        millingProfileId: id,
+        millingProfileVersion: version,
+        enlargementFactor: 1.25,
+        radiusMm: 0.4,
+        marginReliefClipped: true,
+      };
+      return standinHarness({
+        restorationId: 'resto-milled',
+        clientReport: report,
+        qcContext: toExportQcContext(toValidateQcBody(input), 'crownSolid'),
+        manufacturing,
+        mutateHistory: (history) => [
+          op(CROWN_MANUFACTURING_OP, { manufacturing }, []),
+          op(CROWN_INNER_SURFACE_OP, relief, [hashMesh(input.innerSurfaceMesh)]),
+          ...history,
+        ],
+        ...overrides,
+      });
+    };
+
+    it('is released; the server measures the tool access itself and finds the same', async () => {
+      const harness = await milledHarness();
+      expect(harness.persistedDocument.restorations[0]!.manufacturing).toEqual(manufacturing);
+      const res = await post(harness);
+      expect(res.statusCode, res.body).toBe(200);
+      const body = res.json() as ExportOkBody;
+      expect(body.qcReport.gates.at(-1)).toMatchObject({ gate: 'toolAccess', acknowledged: true });
+      expect(canonical(body.qcReport)).toBe(canonical(report));
+    }, 300_000);
+
+    it('with the tool left out or changed in the context → 409 export-tool-mismatch + persisted bundle', async () => {
+      const harness = await milledHarness();
+      for (const toolAccess of [undefined, { ...input.toolAccess, radiusMm: 0.1 }, { ...input.toolAccess, marginReliefClipped: false }]) {
+        const body = cloneBody(harness.body);
+        body.qcContext = { ...body.qcContext, toolAccess };
+        const res = await post(harness, JSON.parse(JSON.stringify(body)) as typeof body);
+        expect(res.statusCode).toBe(409);
+        const json = res.json() as { error: string; details: { diagnosticId: string } };
+        expect(json.error).toBe('export-tool-mismatch');
+        const row = await prisma.exportDiagnostic.findUniqueOrThrow({ where: { id: json.details.diagnosticId } });
+        expect(row.reason).toBe('tool-mismatch');
+      }
+    }, 300_000);
+
+    it('a malformed toolAccess or manufacturing → 400', async () => {
+      const harness = await milledHarness();
+      for (const bad of [{ radiusMm: 0 }, { approach: 'bullnose' }, { extra: 1 }, { marginReliefClipped: 'yes' }]) {
+        const body = cloneBody(harness.body);
+        body.qcContext = { ...body.qcContext, toolAccess: { ...input.toolAccess, ...bad } };
+        expect((await post(harness, body)).statusCode).toBe(400);
+      }
+      for (const bad of [
+        { method: 'milled' },
+        { method: 'notMilled', enlargementFactor: 1.2 },
+        { method: 'cast' },
+        { ...manufacturing, enlargementFactor: 0.5 },
+      ]) {
+        const document = structuredClone(harness.persistedDocument);
+        (document.restorations[0] as { manufacturing?: unknown }).manufacturing = bad;
+        const put = await app.inject({ method: 'PUT', url: `/api/cases/${harness.caseId}`, payload: document });
+        expect(put.statusCode, JSON.stringify(bad)).toBe(400);
+      }
+    }, 300_000);
+  });
 
   describe('GET /api/exports/:hash/download integrity', () => {
     it('404s for a hash never released', async () => {

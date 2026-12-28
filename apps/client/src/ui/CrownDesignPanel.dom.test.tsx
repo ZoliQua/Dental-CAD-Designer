@@ -15,6 +15,7 @@ import '../i18n';
 import { caseStore } from '../engine/caseStore';
 import { crownDesignEngine } from '../engine/crownDesign';
 import { buildFrustum, boxMesh, marginCircleVecs } from '../engine/crownGeometry';
+import { setManufacturing } from '../engine/manufacturing';
 import { createRestoration } from '../engine/restorations';
 import { type MeshStats } from '../engine/repair';
 import { useCrownStore } from '../state/crownStore';
@@ -74,6 +75,7 @@ function setupCrownCase(marginLiftMm = 0): string {
     { ...restoration, marginLines: { 11: { anchors: [], closed: true, resampledPoints: marginCircleVecs(0, 0, MARGIN_R, MARGIN_Z + marginLiftMm, 96) } } },
     { id: 'op-margin', name: 'margin-edit', params: { tooth: 11 }, inputHashes: [], outputHashes: [], kernelVersion: '0.0.0-test', timestamp: new Date().toISOString() },
   );
+  setManufacturing(restoration.id, { method: 'notMilled' });
   return restoration.id;
 }
 
@@ -238,5 +240,19 @@ describe('CrownDesignPanel — browser-lane critical path (real WorkerPool, synt
     expect(screen.getByTestId('crown-error-hint').textContent).toContain('check that the margin lies on this scan');
     expect(restoration(id).stages.prepDie).toBeUndefined();
     expect(screen.getByTestId('crown-innerSurface-blocked')).toBeTruthy();
+  }, 60_000);
+
+  it('names the missing milling choice as the reason the inner surface is blocked (ADR-028)', async () => {
+    const user = userEvent.setup();
+    const id = setupCrownCase();
+    const without = { ...restoration(id) };
+    delete without.manufacturing;
+    caseStore.updateRestoration(without, { ...caseStore.getDocument().history.at(-1)!, id: 'drop' });
+    render(<CrownDesignPanel />);
+    await user.selectOptions(screen.getByTestId('crown-restoration-select'), id);
+    await user.click(screen.getByTestId('crown-start-button'));
+    await user.click(screen.getByTestId('crown-prepdie-run'));
+    await waitFor(() => expect(screen.getByTestId('crown-prepdie-readout')).toBeTruthy(), { timeout: 30_000 });
+    expect(screen.getByTestId('crown-innerSurface-blocked').textContent).toContain('choose first how the crown is made');
   }, 60_000);
 });

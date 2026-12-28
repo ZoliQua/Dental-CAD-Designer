@@ -287,7 +287,23 @@ export interface Restoration {
     bridgeFramework?: string;
   };
   qc: QcReport | null;
+  /** Crown only: how the crown is made (ADR-028 section 5). Absent = a case from
+   * before Phase 15, or a new crown for which nothing was chosen yet. */
+  manufacturing?: Manufacturing;
 }
+
+/** Whether a crown is milled, and with what. The intaglio is widened where the
+ * tool could not reach it, so the choice is made before the intaglio is built. */
+export type Manufacturing =
+  | { method: 'notMilled' }
+  | {
+      method: 'milled';
+      /** A tool of `@dqcad/clinical-profiles`' `KNOWN_MILLING_PROFILES`. */
+      millingProfile: { id: string; version: string; checksum: string };
+      /** Linear scale at which the blank is milled; 1 = at final size. From the
+       * blank's label, within the material profile's `enlargementFactorRange`. */
+      enlargementFactor: number;
+    };
 
 // ---------------------------------------------------------------------------
 // Measurements
@@ -403,6 +419,22 @@ export const BRIDGE_PONTIC_OP = 'bridge-pontic';
  * from the stored scan and refuses an export whose die differs.
  */
 export const CROWN_DIE_EXTRACT_OP = 'crown-die-extract';
+
+/**
+ * Journal op name of the milling choice of a crown (ADR-028 section 5).
+ * `params` carry `restorationId` and `manufacturing`, the whole new value.
+ */
+export const CROWN_MANUFACTURING_OP = 'crown-manufacturing';
+
+/**
+ * Journal op name of a crown's intaglio stage (Phase 4). `outputHashes[0]` is
+ * `stages.innerSurface`. For a milled crown `params` also carry
+ * `millingProfileId`, `millingProfileVersion`, `enlargementFactor` and what the
+ * compensation did: `radiusMm`, `maxOvercutMm`, `addedVolumeMm3`,
+ * `marginReliefClipped`, `toolReliefErrorBoundMm`. The server compares an
+ * export's tool with them.
+ */
+export const CROWN_INNER_SURFACE_OP = 'crown-inner-surface';
 
 export interface QcGateResult {
   gate: string;

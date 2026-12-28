@@ -154,6 +154,11 @@ describe('case archive export/import — round-trip identity (Phase 7 Task 6 Par
     const document = current.json() as CaseDocument;
     const withScan: CaseDocument = {
       ...document,
+      // ADR-028: the milling choice rides through PUT, GET and the archive.
+      restorations: document.restorations.map((r) => ({
+        ...r,
+        manufacturing: { method: 'milled', millingProfile: { id: 'tool', version: '1.0.0', checksum: 'c' }, enlargementFactor: 1.2315 },
+      })),
       meshes: [
         {
           id: 'scan-1',
@@ -216,6 +221,7 @@ describe('case archive export/import — round-trip identity (Phase 7 Task 6 Par
     const targetDocRes = await target.app.inject({ method: 'GET', url: `/api/cases/${harness.caseId}` });
     const targetDoc = targetDocRes.json() as CaseDocument;
     expect(targetDoc).toEqual(document);
+    expect(targetDoc.restorations[0]!.manufacturing).toMatchObject({ method: 'milled', enlargementFactor: 1.2315 });
 
     // 2. Journal replay-identical (the journal rides in the document; a
     //    hashCaseJournal match proves the reproducible view is preserved).

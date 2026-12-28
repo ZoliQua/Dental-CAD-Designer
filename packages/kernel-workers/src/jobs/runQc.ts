@@ -78,7 +78,8 @@ function rebuildLoop(flat: Float64Array): Vec3[] {
 
 /**
  * `runCrownQc` worker job — see this file's module doc. Progress spans the two
- * WASM measurements + one tick per gate; cancellation checked before and after.
+ * WASM measurements + one tick per gate; cancellation checked before and after,
+ * and during the tool measurement (the longest part of a milled crown's report).
  *
  * @throws {JobCancelledError} if cancelled.
  */
@@ -111,6 +112,9 @@ export const runQcJob = async (payload: RunQcPayload, ctx: JobContext): Promise<
       acknowledgedGates: payload.acknowledgedGates,
     },
     (f) => ctx.progress(f),
+    async () => {
+      if (await ctx.cancelled()) throw new JobCancelledError();
+    },
   );
 
   if (await ctx.cancelled()) throw new JobCancelledError();

@@ -14,8 +14,10 @@ import type { IntakeReport, MeshStats } from '@dqcad/kernel-workers';
 import type { CaseDocument, Measurement, Operation, Restoration } from '@dqcad/shared-types';
 import { useCaseStore } from '../state/caseStore';
 import { usePersistenceStore } from '../state/persistenceStore';
-import { STANDARD_ZIRCONIA_PROFILE } from '@dqcad/clinical-profiles';
+import { KNOWN_MILLING_PROFILES, STANDARD_ZIRCONIA_PROFILE } from '@dqcad/clinical-profiles';
 import { caseStore } from './caseStore';
+import { setManufacturing } from './manufacturing';
+import { createRestoration } from './restorations';
 import { resolveMaterialProfile } from './materialProfile';
 import {
   __setFinalMeshSourceForTests,
@@ -397,6 +399,23 @@ describe('save / openCase round trip', () => {
     expect(renderNodes[0]!.role).toBe('upperJaw');
     expect(renderNodes[0]!.visible).toBe(false);
     expect(renderNodes[0]!.opacity).toBe(0.5);
+  });
+
+  it('keeps the milling choice of a crown, and its op (ADR-028)', async () => {
+    await createCase('Milled crown');
+    const { nodeId } = buildRepresentativeCase();
+    const { id } = createRestoration({ type: 'crown', teeth: [11], targetNodeId: nodeId });
+    const { id: profileId, version, checksum } = KNOWN_MILLING_PROFILES[0]!;
+    const choice = { method: 'milled', millingProfile: { id: profileId, version, checksum }, enlargementFactor: 1.2315 } as const;
+    setManufacturing(id, choice);
+    await save();
+    const { activeCaseId, activeCaseName } = usePersistenceStore.getState();
+    caseStore.resetForTests();
+    resetPersistenceForTests();
+    await openCase(activeCaseId!, activeCaseName!);
+    const loaded = useCaseStore.getState().document;
+    expect(loaded.restorations[0]!.manufacturing).toEqual(choice);
+    expect(loaded.history.at(-1)).toMatchObject({ name: 'crown-manufacturing', params: { restorationId: id, manufacturing: choice } });
   });
 
   it('is a no-op (does not re-upload) when saving an unchanged document a second time', async () => {

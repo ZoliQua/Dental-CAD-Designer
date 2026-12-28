@@ -9,7 +9,14 @@ import type { Vec3 } from '../bvh/geometry.ts';
 import { taperedBoxPrepMesh } from '../margin/marginRidge.test-fixtures.ts';
 import { detCos, detSin } from '../math/detMath.ts';
 import type { IndexedMesh } from '../mesh/types.ts';
-import { buildInnerSurface, measureToolAccess, type ToolAccessParams, type ToolApproach } from './index.ts';
+import {
+  buildInnerSurface,
+  measureToolAccess,
+  measureToolAccessCooperatively,
+  TOOL_ACCESS_WORK_LIMIT,
+  type ToolAccessParams,
+  type ToolApproach,
+} from './index.ts';
 
 afterEach(() => new Promise<void>((resolve) => setTimeout(resolve, 0)));
 
@@ -129,15 +136,12 @@ function moved({ mesh, marginLoop }: Cup, angle: number): Cup & { axis: Vec3 } {
   return { mesh: { positions, indices: mesh.indices }, marginLoop: marginLoop.map(place), axis: [s, 0, c] };
 }
 
-function measure({ mesh, marginLoop }: Cup, overrides: Partial<ToolAccessParams> = {}) {
-  return measureToolAccess(mesh, {
-    radiusMm: RADIUS_MM,
-    approach: 'tilting',
-    insertionAxis: [0, 0, 1],
-    marginLoop,
-    marginExclusionMm: 0.2,
-    ...overrides,
-  });
+function paramsFor({ marginLoop }: Cup, overrides: Partial<ToolAccessParams> = {}): ToolAccessParams {
+  return { radiusMm: RADIUS_MM, approach: 'tilting', insertionAxis: [0, 0, 1], marginLoop, marginExclusionMm: 0.2, ...overrides };
+}
+
+function measure(cup: Cup, overrides: Partial<ToolAccessParams> = {}) {
+  return measureToolAccess(cup.mesh, paramsFor(cup, overrides));
 }
 
 /** The nearest free position leaves (√3 − 1) r in a corner of three walls. */
@@ -270,6 +274,61 @@ describe('measureToolAccess — closed-form cavities', () => {
   ])('rejects an invalid %s', (name, overrides) => {
     expect(() => measure(squareHole(1, 1), overrides)).toThrow(RangeError);
     expect(() => measure(squareHole(1, 1), overrides)).toThrow(name);
+  });
+});
+
+describe('measureToolAccess — in steps', () => {
+  it('with progress and pauses: the same result, progress never falls', { timeout: 150_000 }, async () => {
+    const cup = neckedChamber(0.41);
+    const progress: number[] = [];
+    let pauses = 0;
+    const result = await measureToolAccessCooperatively(cup.mesh, paramsFor(cup), {
+      onProgress: (fraction) => progress.push(fraction),
+      checkCancel: async () => void pauses++,
+    });
+    expect(result).toEqual(measure(cup));
+    expect(pauses).toBeGreaterThan(10);
+    expect(progress).toHaveLength(pauses);
+    expect(progress).toEqual([...progress].sort((a, b) => a - b));
+    expect(progress.at(-1)).toBeLessThanOrEqual(1);
+  });
+
+  it('can be cancelled in the middle', async () => {
+    const cup = neckedChamber(0.41);
+    let pauses = 0;
+    const checkCancel = async (): Promise<void> => {
+      if (++pauses === 3) throw new Error('cancelled');
+    };
+    await expect(measureToolAccessCooperatively(cup.mesh, paramsFor(cup), { checkCancel })).rejects.toThrow('cancelled');
+    expect(pauses).toBe(3);
+  });
+});
+
+describe('measureToolAccess — the work limit', () => {
+  it('stops at exactly the limit, at the same place each time, also in steps', async () => {
+    const cup = squareHole(1.1, 1.2);
+    const { workCount, workLimitReached } = measure(cup);
+    expect(workLimitReached).toBe(false);
+    expect(workCount).toBeGreaterThan(100);
+    // Exactly enough is enough.
+    expect(measure(cup, { workLimit: workCount })).toEqual(measure(cup));
+    for (const workLimit of [0, 1, Math.floor(workCount / 2), workCount - 1]) {
+      const stopped = measure(cup, { workLimit });
+      expect(stopped).toMatchObject({ workLimitReached: true, workCount: workLimit });
+      expect(await measureToolAccessCooperatively(cup.mesh, paramsFor(cup, { workLimit }))).toEqual(stopped);
+    }
+  });
+
+  it('stops while it looks for the way in, too', { timeout: 150_000 }, () => {
+    const cup = neckedChamber(0.39);
+    const { workCount } = measure(cup);
+    expect(measure(cup, { workLimit: workCount - 1 })).toMatchObject({ workLimitReached: true, noEntryAtMm: null });
+  });
+
+  it('is far above what a cavity takes whose neck is nearly as narrow as the tool', { timeout: 150_000 }, () => {
+    for (const neckRadiusMm of [0.402, 0.41]) {
+      expect(measure(neckedChamber(neckRadiusMm)).workCount).toBeLessThan(TOOL_ACCESS_WORK_LIMIT / 5);
+    }
   });
 });
 

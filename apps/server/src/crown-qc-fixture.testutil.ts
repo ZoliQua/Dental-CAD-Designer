@@ -325,6 +325,8 @@ export function toValidateQcBody(
     contacts: input.contacts.map((c) => ({ ...c })),
     contactClampWarning: input.contactClampWarning,
     ...(input.healErrorBoundMm !== undefined ? { healErrorBoundMm: input.healErrorBoundMm } : {}),
+    ...(input.marginExclusionMm !== undefined ? { marginExclusionMm: input.marginExclusionMm } : {}),
+    ...(input.toolAccess ? { toolAccess: { ...input.toolAccess } } : {}),
     kernelVersion: input.kernelVersion,
     profileVersion: input.profileVersion,
     journalHash: input.journalHash,

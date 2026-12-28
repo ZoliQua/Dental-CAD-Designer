@@ -61,7 +61,11 @@ export {
 export type { ToolApproach } from './toolApproach.ts';
 export {
   measureToolAccess,
+  measureToolAccessCooperatively,
+  TOOL_ACCESS_WORK_LIMIT,
+  ToolAccessInputError,
   TOOL_ACCESS_RESOLUTION_MM,
   type ToolAccessMeasurement,
   type ToolAccessParams,
 } from './toolAccess.ts';
+export type { StepHooks } from './steps.ts';

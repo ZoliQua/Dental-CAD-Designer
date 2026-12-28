@@ -82,6 +82,10 @@
 //  8. material-profile pinning (F1): resolve by
 //     id+version, verify checksum, verify every
 //     riding profile-derived threshold            → 409 (three codes)
+//  8.5 crown only (ADR-028): the milling tool in the
+//     context is the one the saved case names, from
+//     this server's registry (export-milling.ts)   → 409 (five codes;
+//     export-tool-mismatch + PERSISTED ExportDiagnostic bundle)
 //  9. delivered STL header vs journaled
 //     headerText (N1)                             → 400 export-header-mismatch
 // 10. parse + intake + cleanliness                → 400 (two codes)
@@ -169,7 +173,7 @@
 // tamper-on-disk is a 500, corrupt bytes are never served.
 import { PrismaClient } from '@prisma/client';
 import type { FastifyInstance } from 'fastify';
-import { INTAGLIO_BINDING_TOLERANCE_MM, KERNEL_VERSION, measureIntaglioBinding } from '@dqcad/kernel';
+import { INTAGLIO_BINDING_TOLERANCE_MM, KERNEL_VERSION, measureIntaglioBinding, ToolAccessInputError } from '@dqcad/kernel';
 import type {
   CaseDocument,
   GeometryProvenance,
@@ -206,6 +210,7 @@ import {
 import { readFinalMesh } from './final-mesh-storage.js';
 import { assertTraceableProvenance } from './export-provenance.js';
 import { verifyCrownExportDie } from './export-die.js';
+import { verifyCrownExportTool, type RidingToolAccess } from './export-milling.js';
 import { renderTraceabilityHtml, type TraceabilityLocale } from '@dqcad/traceability';
 import { validateTraceabilityDocument } from '@dqcad/traceability/validate';
 import { resolveExportMaterialProfile, verifyProfileThresholds } from './export-profile.js';
@@ -262,6 +267,8 @@ export interface CrownExportQcContext {
    * design-time), SUMMED by the contact gate exactly as the client did so the
    * client-attested contact verdict agrees. Omitted ⇒ 0. */
   healErrorBoundMm?: number;
+  /** ADR-028 — the milling tool; never trusted, see export-milling.ts. */
+  toolAccess?: RidingToolAccess;
 }
 
 export interface InlayExportQcContext {
@@ -477,6 +484,8 @@ async function runExportQc(
     contactClampWarning: k.contactClampWarning,
     healErrorBoundMm: k.healErrorBoundMm,
     marginExclusionMm: k.marginExclusionMm,
+    // Equal to what the server derived itself (verifyCrownExportTool).
+    toolAccess: k.toolAccess,
     ...meta,
   };
   return runCrownQc(input);
@@ -530,7 +539,37 @@ function verifyCrownExportIntaglio(restoration: Restoration, ridingInner: MeshDa
 const CROWN_INPUT_MISMATCH_REASON: Partial<Record<ExportRejectionCode, string>> = {
   'export-die-mismatch': 'die-mismatch',
   'export-intaglio-mismatch': 'intaglio-mismatch',
+  'export-tool-mismatch': 'tool-mismatch',
 };
+
+/** Persists the diagnostic bundle of a crown-input mismatch and returns the
+ * error to throw, with the bundle's id. Any other error comes back as it is. */
+async function withCrownInputDiagnostic(
+  prisma: PrismaClient,
+  request: RestorationExportRequest,
+  error: unknown,
+): Promise<unknown> {
+  const reason = error instanceof ExportRejectionError ? CROWN_INPUT_MISMATCH_REASON[error.code] : undefined;
+  if (!(error instanceof ExportRejectionError) || reason === undefined) return error;
+  const { caseId, restorationId, bytesSha256 } = request;
+  const diagnostic = await prisma.exportDiagnostic.create({
+    data: {
+      caseId,
+      restorationId,
+      reason,
+      bytesSha256,
+      bundleJson: JSON.stringify({
+        reason,
+        caseId,
+        restorationId,
+        kernelVersion: KERNEL_VERSION,
+        message: error.message,
+        ...error.details,
+      }),
+    },
+  });
+  return new ExportRejectionError(error.code, error.httpStatus, error.message, { ...error.details, diagnosticId: diagnostic.id });
+}
 
 /** Deterministic download filename from ledger-row fields only (no
  * timestamps): `<type>-<teeth>-<hash12>.<format>`. */
@@ -689,6 +728,16 @@ export function registerExportRoutes(app: FastifyInstance, deps: ExportRouteDeps
         const profile = resolveExportMaterialProfile(exportRequest.materialProfile);
         verifyProfileThresholds(exportRequest, qcContext, profile, restoration);
 
+        // 8.5 (crown — ADR-028): the toolAccess gate below is only as good as the
+        // tool it is given.
+        if (exportRequest.restorationType === 'crown') {
+          try {
+            verifyCrownExportTool(document, restoration, profile, (qcContext as CrownExportQcContext).toolAccess);
+          } catch (error) {
+            throw await withCrownInputDiagnostic(prisma, exportRequest, error);
+          }
+        }
+
         // 9. Delivered STL header must be the journaled headerText's exact
         // writer rendering (review N1) — a header tamper is refused even
         // with fully consistent hash bookkeeping.
@@ -802,30 +851,7 @@ export function registerExportRoutes(app: FastifyInstance, deps: ExportRouteDeps
               reimport.mesh,
             );
           } catch (error) {
-            const reason = error instanceof ExportRejectionError ? CROWN_INPUT_MISMATCH_REASON[error.code] : undefined;
-            if (error instanceof ExportRejectionError && reason !== undefined) {
-              const diagnostic = await prisma.exportDiagnostic.create({
-                data: {
-                  caseId: exportRequest.caseId,
-                  restorationId: exportRequest.restorationId,
-                  reason,
-                  bytesSha256: exportRequest.bytesSha256,
-                  bundleJson: JSON.stringify({
-                    reason,
-                    caseId: exportRequest.caseId,
-                    restorationId: exportRequest.restorationId,
-                    kernelVersion: KERNEL_VERSION,
-                    message: error.message,
-                    ...error.details,
-                  }),
-                },
-              });
-              throw new ExportRejectionError(error.code, error.httpStatus, error.message, {
-                ...error.details,
-                diagnosticId: diagnostic.id,
-              });
-            }
-            throw error;
+            throw await withCrownInputDiagnostic(prisma, exportRequest, error);
           }
         }
 
@@ -840,6 +866,7 @@ export function registerExportRoutes(app: FastifyInstance, deps: ExportRouteDeps
             error instanceof BridgeQcInputError ||
             error instanceof MarginFitInputError ||
             error instanceof MinWallThicknessInputError ||
+            error instanceof ToolAccessInputError ||
             error instanceof NonCavityRestorationTypeError ||
             error instanceof MeshIndexOutOfBoundsError
           ) {

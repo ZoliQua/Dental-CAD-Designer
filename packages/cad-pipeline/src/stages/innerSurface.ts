@@ -50,6 +50,7 @@ import {
   marginLoopPolyline,
   INNER_SURFACE_DEFAULT_BLEND_WIDTH_MM,
   type IndexedMesh,
+  type MillingToolParams,
 } from '@dqcad/kernel';
 import type { PipelineContext } from '../pipeline/context.ts';
 import { assertCrownContext } from '../pipeline/context.ts';
@@ -85,6 +86,9 @@ export interface InnerSurfaceStageOptions {
   /** C1 blend width, mm — default `INNER_SURFACE_DEFAULT_BLEND_WIDTH_MM`
    * (kernel algorithmic default; NOT a clinical gap/thickness). */
   readonly blendWidthMm?: number;
+  /** The tool that mills the intaglio (ADR-028); absent = no compensation. The
+   * protected zone is the profile's `marginExclusionMm`. */
+  readonly millingTool?: MillingToolParams;
   /** Content-hash function for the produced mesh — injected by the caller
    * (hashing lives one layer up; see stageResult.ts's doc). Deterministic. */
   readonly hashMesh: (mesh: IndexedMesh) => string;
@@ -195,9 +199,13 @@ export async function runInnerSurfaceStage(
     pitchMm: options.pitchMm,
     marginLoop: loop,
     insertionAxis: context.insertionAxis,
+    ...(options.millingTool
+      ? { milling: { tool: options.millingTool, marginExclusionMm: context.materialProfile.marginExclusionMm } }
+      : {}),
   });
 
   const meshContentHash = options.hashMesh(result.mesh);
+  const relief = result.toolRelief;
 
   return {
     stage: 'innerSurface',
@@ -218,6 +226,16 @@ export async function runInnerSurfaceStage(
       marginVertexCount: result.marginVertexCount,
       errorBoundMm: result.errorBoundMm,
       flatZoneErrorBoundMm: result.flatZoneErrorBoundMm,
+      ...(options.millingTool && relief
+        ? {
+            millingTool: options.millingTool,
+            radiusMm: relief.radiusMm,
+            maxOvercutMm: relief.maxOvercutMm,
+            addedVolumeMm3: relief.addedVolumeMm3,
+            marginReliefClipped: relief.marginReliefClipped,
+            toolReliefErrorBoundMm: relief.errorBoundMm,
+          }
+        : {}),
     },
     inputHashes: [context.targetMesh.contentHash],
     errorBoundMm: result.errorBoundMm,

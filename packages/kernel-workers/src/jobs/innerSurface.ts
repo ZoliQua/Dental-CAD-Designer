@@ -25,7 +25,8 @@
 // for it on THIS worker (jobs/bvh.ts's `requireCachedBvh`) — reusing only the
 // cached MESH (the kernel op builds its own axis-frame BVH internally, so the
 // world-frame cached BVH is not reused here; documented). Keyed by
-// `contentHash` then a `paramKey` (gaps/spacer/blend/pitch/axis + margin loop).
+// `contentHash` then a `paramKey` (gaps/spacer/blend/pitch/axis + margin loop +
+// milling tool).
 //
 // `.ts` extension: reachable from the Node worker entry's import closure —
 // see CLAUDE.md's "Import extension convention".
@@ -37,6 +38,8 @@ import {
   PitchTooSmallError,
   BlendWidthTooNarrowError,
   type InnerSurfaceGapParams,
+  type InnerSurfaceSolidParams,
+  type InnerSurfaceToolRelief,
   type MeshStats,
   type Vec3,
 } from '@dqcad/kernel';
@@ -61,6 +64,8 @@ export interface InnerSurfacePayload {
    * (`PrepDieCoverageError` — kernel `assertPrepDieCoversInnerSurface`). It
    * changes no computed value. */
   prepDieCertificate?: { clearanceMm: number; protectBandMm: number };
+  /** The tool that mills the intaglio (ADR-028); absent = no compensation. */
+  milling?: InnerSurfaceSolidParams['milling'];
 }
 
 export interface InnerSurfaceResult {
@@ -81,6 +86,8 @@ export interface InnerSurfaceResult {
   spacerStartMm: number;
   blendWidthMm: number;
   pitchMm: number;
+  /** Present only when `milling` was given. */
+  toolRelief?: InnerSurfaceToolRelief;
 }
 
 const innerSurfaceCache = new Map<string, Map<string, InnerSurfaceResult>>();
@@ -94,6 +101,7 @@ function paramKey(p: InnerSurfacePayload): string {
     blendWidthMm: p.blendWidthMm,
     insertionAxis: p.insertionAxis,
     marginLoop: Array.from(p.marginLoop),
+    milling: p.milling, // left out of the JSON when absent
   });
 }
 
@@ -116,6 +124,7 @@ function cloneCachedResult(r: InnerSurfaceResult): InnerSurfaceResult {
     spacerStartMm: r.spacerStartMm,
     blendWidthMm: r.blendWidthMm,
     pitchMm: r.pitchMm,
+    ...(r.toolRelief ? { toolRelief: r.toolRelief } : {}),
   };
 }
 
@@ -135,6 +144,8 @@ function rebuildLoop(flat: Float64Array): Vec3[] {
  * @throws {TypeError} for invalid pitch/gaps/spacer/blend/loop/axis (before heavy work).
  * @throws {PitchTooSmallError} / {BlendWidthTooNarrowError} / {NonWatertightMeshError}
  * / {SdfGridTooLargeError} / {EmptyOffsetResultError} / {NoBoundaryLoopError} (@dqcad/kernel).
+ * @throws with `milling`: {ToolCannotEnterError} / {ToolReliefTooLargeError}, and
+ * {RangeError} for an invalid tool (@dqcad/kernel).
  */
 export const innerSurfaceJob = async (payload: InnerSurfacePayload, ctx: JobContext): Promise<InnerSurfaceResult> => {
   const { contentHash, pitchMm, marginalGapMm, cementGapMm, spacerStartMm, blendWidthMm, insertionAxis } = payload;
@@ -185,7 +196,7 @@ export const innerSurfaceJob = async (payload: InnerSurfacePayload, ctx: JobCont
 
   const result = await buildInnerSurface(
     mesh,
-    { marginalGapMm, cementGapMm, spacerStartMm, blendWidthMm, pitchMm, marginLoop, insertionAxis },
+    { marginalGapMm, cementGapMm, spacerStartMm, blendWidthMm, pitchMm, marginLoop, insertionAxis, milling: payload.milling },
     {
       onProgress: (f) => ctx.progress(f),
       checkCancel: async () => {
@@ -208,6 +219,7 @@ export const innerSurfaceJob = async (payload: InnerSurfacePayload, ctx: JobCont
     spacerStartMm: result.spacerStartMm,
     blendWidthMm: result.blendWidthMm,
     pitchMm: result.pitchMm,
+    ...(result.toolRelief ? { toolRelief: result.toolRelief } : {}),
   };
 
   let byParams = innerSurfaceCache.get(contentHash);

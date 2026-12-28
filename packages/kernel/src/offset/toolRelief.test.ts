@@ -19,6 +19,7 @@ import { weldVertices } from '../intake/weld.ts';
 import { marchingCubes, type ScalarGrid } from './marchingCubes.ts';
 import {
   applyToolRelief,
+  applyToolReliefCooperatively,
   effectiveToolRadiusMm,
   extractCavitySurface,
   extractReachableCentres,
@@ -522,6 +523,36 @@ describe('applyToolRelief — axisParallel', () => {
     for (let i = sampled.zCutIndex * slice; i < grid.length - slice; i++) if (grid[i]! > grid[i + slice]!) rising++;
     expect(result.marginReliefClipped).toBe(false);
     expect(rising).toBe(0);
+  });
+});
+
+describe('applyToolReliefCooperatively', () => {
+  // A box with sharp edges at a fine pitch: every phase pauses.
+  const input = () => reliefInput(sampleCavity(boxCavity(3, 3, 2, GAP_MM), 1.8, 1.8, 2.3, 0.05), 0.4);
+
+  it('gives the same bytes, with progress that never falls', async () => {
+    const progress: number[] = [];
+    const stepped = await applyToolReliefCooperatively(input(), { onProgress: (fraction) => progress.push(fraction) });
+    const direct = applyToolRelief(input());
+    expect(direct.residualCount).toBeGreaterThan(0);
+    expect(hashGrid(stepped.field)).toBe(hashGrid(direct.field));
+    expect({ ...stepped, field: null }).toEqual({ ...direct, field: null });
+    expect(progress.length).toBeGreaterThan(10);
+    expect(progress).toEqual([...progress].sort((a, b) => a - b));
+    expect(progress.at(-1)).toBeLessThanOrEqual(1);
+  });
+
+  it('can be cancelled at every pause', async () => {
+    let total = 0;
+    await applyToolReliefCooperatively(input(), { checkCancel: async () => void total++ });
+    for (const at of [1, Math.floor(total / 2), total]) {
+      let pauses = 0;
+      const checkCancel = async (): Promise<void> => {
+        if (++pauses === at) throw new Error('cancelled');
+      };
+      await expect(applyToolReliefCooperatively(input(), { checkCancel })).rejects.toThrow('cancelled');
+      expect(pauses).toBe(at);
+    }
   });
 });
 

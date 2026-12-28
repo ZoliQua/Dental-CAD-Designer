@@ -108,6 +108,15 @@ describe('runQcJob', () => {
     expect(report.gates.at(-1)!.message).toContain('clipped');
   }, 120000);
 
+  it('can be cancelled during the tool measurement, between two gates\' worth of progress', async () => {
+    const payload = await buildPayload();
+    let last = 0;
+    const ctx: JobContext = { progress: (f) => void (last = f), cancelled: () => last >= 0.6 };
+    const milled = { ...payload, toolAccess: { radiusMm: 0.4, approach: 'tilting' as const, marginReliefClipped: false } };
+    await expect(runQcJob(milled, ctx)).rejects.toBeInstanceOf(JobCancelledError);
+    expect(last).toBeLessThan(0.8); // the gates themselves have not started
+  }, 120000);
+
   it('throws JobCancelledError when cancelled up front', async () => {
     const payload = await buildPayload();
     const ctx: JobContext = { progress: () => {}, cancelled: () => true };

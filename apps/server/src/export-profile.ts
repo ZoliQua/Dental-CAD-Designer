@@ -82,11 +82,13 @@
 // suites fail loudly on any drift (a legitimate export starts 409ing).
 import {
   EMAX_LITHIUM_DISILICATE_PROFILE,
+  KNOWN_MILLING_PROFILES,
   STANDARD_ZIRCONIA_PROFILE,
   type MaterialProfile,
+  type MillingProfile,
 } from '@dqcad/clinical-profiles';
 import { connectorPositionalTargetMm2 } from '@dqcad/cad-pipeline';
-import type { FdiTooth, Restoration, RestorationExportRequest } from '@dqcad/shared-types';
+import type { FdiTooth, Manufacturing, Restoration, RestorationExportRequest } from '@dqcad/shared-types';
 import { ExportRejectionError } from './export-validation.js';
 import type {
   BridgeExportQcContext,
@@ -135,6 +137,48 @@ export function resolveExportMaterialProfile(
     );
   }
   return profile;
+}
+
+/**
+ * The milling tool the saved crown names, from this server's registry (ADR-028).
+ *
+ * @throws {ExportRejectionError} `export-milling-profile-unknown` /
+ *   `export-milling-profile-checksum-mismatch` (both 409).
+ */
+export function resolveExportMillingProfile(
+  identity: Extract<Manufacturing, { method: 'milled' }>['millingProfile'],
+): MillingProfile {
+  const { id, version, checksum } = identity;
+  const profile = KNOWN_MILLING_PROFILES.find((p) => p.id === id && p.version === version);
+  if (!profile) {
+    throw new ExportRejectionError(
+      'export-milling-profile-unknown',
+      409,
+      `no milling tool ${id}@${version} is known to this server — choose the tool again and rebuild the inner surface`,
+      { requested: { id, version }, known: KNOWN_MILLING_PROFILES.map((p) => ({ id: p.id, version: p.version })) },
+    );
+  }
+  if (checksum !== profile.checksum) {
+    throw new ExportRejectionError(
+      'export-milling-profile-checksum-mismatch',
+      409,
+      `the saved checksum of ${id}@${version} is not that of the server's profile — the crown was designed for other tool values`,
+      { savedChecksum: checksum, resolvedChecksum: profile.checksum },
+    );
+  }
+  return profile;
+}
+
+/** @throws {ExportRejectionError} 409 `export-enlargement-factor-out-of-range`. */
+export function verifyEnlargementFactor(enlargementFactor: number, material: MaterialProfile): void {
+  const { min, max } = material.enlargementFactorRange;
+  if (enlargementFactor >= min && enlargementFactor <= max) return;
+  throw new ExportRejectionError(
+    'export-enlargement-factor-out-of-range',
+    409,
+    `the enlargement factor ${enlargementFactor} is outside ${min}–${max}, the range of ${material.id}@${material.version}`,
+    { enlargementFactor, min, max },
+  );
 }
 
 interface ThresholdMismatch {

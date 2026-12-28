@@ -20,7 +20,9 @@
 // prerequisite has produced its output — that output is recorded as a
 // content hash in `Restoration.stages` (shared-types), which is the single
 // source of truth this module reads for "has stage N completed?".
+import type { MaterialProfile } from '@dqcad/clinical-profiles';
 import type { FdiTooth, Restoration, Vec3 } from '@dqcad/shared-types';
+import { manufacturingProblem, type ManufacturingProblem } from './millingTool';
 
 /** The seven crown-design stages, in fixed pipeline order. `prepDie` cuts
  * the closed prep die from the target scan (ADR-023); every later stage
@@ -52,8 +54,10 @@ export const CROWN_STAGE_HASH_FIELD = {
 
 /** Why a stage cannot run yet. `no*` codes are external prerequisites from
  * Phase 3 (a target scan + a confirmed margin line); `*Incomplete` codes are
- * earlier crown stages that have not produced their output. */
+ * earlier crown stages that have not produced their output. The rest is about
+ * the milling choice (ADR-028, millingTool.ts). */
 export type CrownPrerequisiteCode =
+  | ManufacturingProblem
   | 'noTargetScan'
   | 'noMarginLine'
   | 'prepDieIncomplete'
@@ -146,15 +150,16 @@ export function isStageComplete(stage: CrownStage, restoration: Restoration): bo
  * clinician always sees it — insertion axis/undercuts are core clinical params
  * (CLAUDE.md). Only the two structurally required external prerequisites (a
  * target scan + a real margin loop) hard-gate stage 1 (the die). */
-export function stageGate(stage: CrownStage, restoration: Restoration): StageGate {
+export function stageGate(stage: CrownStage, restoration: Restoration, material: MaterialProfile): StageGate {
   const complete = isStageComplete(stage, restoration);
-  const reason = firstUnmetPrerequisite(stage, restoration);
+  const reason = firstUnmetPrerequisite(stage, restoration, material);
   return { stage, allowed: reason === null, complete, reason };
 }
 
 function firstUnmetPrerequisite(
   stage: CrownStage,
   restoration: Restoration,
+  material: MaterialProfile,
 ): CrownPrerequisiteCode | null {
   switch (stage) {
     case 'prepDie':
@@ -162,7 +167,8 @@ function firstUnmetPrerequisite(
       if (firstMarginLoop(restoration) === null) return 'noMarginLine';
       return null;
     case 'innerSurface':
-      return isStageComplete('prepDie', restoration) ? null : 'prepDieIncomplete';
+      if (!isStageComplete('prepDie', restoration)) return 'prepDieIncomplete';
+      return manufacturingProblem(restoration, material);
     case 'anatomy':
       return isStageComplete('innerSurface', restoration) ? null : 'innerSurfaceIncomplete';
     case 'morph':
@@ -172,19 +178,21 @@ function firstUnmetPrerequisite(
     case 'freeform':
       return isStageComplete('shell', restoration) ? null : 'shellIncomplete';
     case 'qc':
-      return isStageComplete('shell', restoration) ? null : 'shellIncomplete';
+      if (!isStageComplete('shell', restoration)) return 'shellIncomplete';
+      // The material may have been changed since the intaglio was built.
+      return manufacturingProblem(restoration, material);
   }
 }
 
 /** Whether `stage`'s worker job may be dispatched against `restoration` now. */
-export function canRunStage(stage: CrownStage, restoration: Restoration): boolean {
-  return firstUnmetPrerequisite(stage, restoration) === null;
+export function canRunStage(stage: CrownStage, restoration: Restoration, material: MaterialProfile): boolean {
+  return firstUnmetPrerequisite(stage, restoration, material) === null;
 }
 
 /** All seven gates, in fixed stage order — the whole state-machine snapshot the
  * UI renders (one sub-panel per gate, each enabled/blocked per `allowed`). */
-export function workflowGates(restoration: Restoration): StageGate[] {
-  return CROWN_STAGES.map((stage) => stageGate(stage, restoration));
+export function workflowGates(restoration: Restoration, material: MaterialProfile): StageGate[] {
+  return CROWN_STAGES.map((stage) => stageGate(stage, restoration, material));
 }
 
 /**
@@ -240,10 +248,10 @@ export function isQcStale(restoration: Restoration): boolean {
  * is skipped in favour of `qc` so the suggestion advances to QC rather than
  * parking on the optional sculpt step. `null` when the pipeline is finished
  * (shell + qc done) or fully blocked. */
-export function nextRunnableStage(restoration: Restoration): CrownStage | null {
+export function nextRunnableStage(restoration: Restoration, material: MaterialProfile): CrownStage | null {
   for (const stage of CROWN_STAGES) {
     if (stage === 'freeform') continue;
-    if (canRunStage(stage, restoration) && !isStageComplete(stage, restoration)) {
+    if (canRunStage(stage, restoration, material) && !isStageComplete(stage, restoration)) {
       return stage;
     }
   }

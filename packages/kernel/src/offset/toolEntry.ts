@@ -109,9 +109,10 @@ function isPieceFree(mesh: IndexedMesh, bvh: Bvh, p: Vec3, q: Vec3, radius: numb
 
 /** Can a ball of radius `radius` move straight from p to q without touching the
  * mesh? Exact up to Float64 rounding. */
-export function isSweepFree(mesh: IndexedMesh, bvh: Bvh, p: Vec3, q: Vec3, radius: number): boolean {
+export function isSweepFree(mesh: IndexedMesh, bvh: Bvh, p: Vec3, q: Vec3, radius: number, spend?: () => void): boolean {
   const pieces = Math.max(1, Math.ceil(Math.sqrt(distanceSquared(p, q)) / (radius * SWEEP_PIECE_FRACTION)));
   for (let i = 0; i < pieces; i++) {
+    spend?.();
     if (!isPieceFree(mesh, bvh, between(p, q, i / pieces), between(p, q, (i + 1) / pieces), radius)) return false;
   }
   return true;
@@ -126,20 +127,23 @@ export interface ToolEntry {
   /** Looks for a free way between two positions; `thorough` tries harder. */
   readonly connect: (a: number, b: number, thorough: boolean) => void;
   /** Looks for a free way straight out of the cavity for every group of
-   * connected positions. Call it once they are connected. */
-  readonly leave: () => void;
+   * connected positions. Call it once they are connected, and run it to its end:
+   * it yields between two tries, where the caller may pause. */
+  readonly leave: () => Generator<void, void, void>;
 }
 
-/** `freeNear` gives a free position close to a point, or null. */
+/** `freeNear` gives a free position close to a point, or null. `spend` is called
+ * before each piece of a sweep is checked; it may throw to stop. */
 export function toolEntry(
   mesh: IndexedMesh,
   bvh: Bvh,
   radiusMm: number,
   axis: Vec3,
   freeNear: (p: Vec3) => Vec3 | null,
+  spend?: () => void,
 ): ToolEntry {
   const sweepRadius = radiusMm - Math.min(SWEEP_TOLERANCE_MM, radiusMm / 100);
-  const free = (a: Vec3, b: Vec3): boolean => isSweepFree(mesh, bvh, a, b, sweepRadius);
+  const free = (a: Vec3, b: Vec3): boolean => isSweepFree(mesh, bvh, a, b, sweepRadius, spend);
   let bottom = Infinity;
   for (let i = 0; i < mesh.positions.length; i += 3) {
     bottom = Math.min(bottom, dot([mesh.positions[i]!, mesh.positions[i + 1]!, mesh.positions[i + 2]!], axis));
@@ -192,7 +196,7 @@ export function toolEntry(
       entered[rootA] = entered[rootA]! || entered[rootB]!;
       parent[rootB] = rootA;
     },
-    leave: () => {
+    *leave() {
       const groups = new Map<number, number[]>();
       centres.forEach((_, position) => {
         const root = rootOf(position);
@@ -202,7 +206,10 @@ export function toolEntry(
       });
       for (const [root, group] of groups) {
         const stride = Math.ceil(group.length / MAX_LEAVE_TRIES);
-        for (let i = 0; i < group.length && !entered[root]; i += stride) entered[root] = leaves(centres[group[i]!]!);
+        for (let i = 0; i < group.length && !entered[root]; i += stride) {
+          entered[root] = leaves(centres[group[i]!]!);
+          yield;
+        }
       }
     },
   };
