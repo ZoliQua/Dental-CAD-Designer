@@ -163,9 +163,10 @@ test.describe('Phase 15 — the milling choice of a crown', () => {
       await expect(page.getByTestId(readout)).toBeVisible({ timeout: 300_000 });
       await expect(page.getByTestId('crown-error')).toHaveCount(0);
     }
-    const gatePassed = await page.getByTestId('crown-qc-gate-toolAccess').getAttribute('data-passed');
-    await expect(page.getByTestId('crown-milling-access')).toHaveAttribute('data-status', gatePassed === 'true' ? 'passed' : 'failed');
-    await expect(page.getByTestId('crown-milling-access-hint')).toHaveCount(gatePassed === 'true' ? 0 : 1);
+    // It passes, although the hint said that it may fail at this pitch.
+    await expect(page.getByTestId('crown-qc-gate-toolAccess')).toHaveAttribute('data-passed', 'true');
+    await expect(page.getByTestId('crown-milling-access')).toHaveAttribute('data-status', 'passed');
+    await expect(page.getByTestId('crown-milling-access-hint')).toHaveCount(0);
 
     // Another tool: what was built for the old one is gone.
     await expect(page.getByTestId('crown-innerSurface-done')).toBeVisible();

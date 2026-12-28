@@ -577,6 +577,8 @@
       "factorMissing": "Introduzca el factor de ampliación de la etiqueta del bloque.",
       "finalSize": "Este material se fresa a su tamaño final, pero el factor de ampliación guardado es {{factor}}.",
       "useFinalSize": "Usar factor 1",
+      "noFactorNeeded": "Este material se fresa a su tamaño final y no necesita factor de ampliación.",
+      "useChoice": "Usar esta fresa",
       "finishedSize": "Tamaño de la fresa en la corona terminada: {{size}} mm",
       "pitchHint": "Con este paso de vóxel, la comprobación del acceso de la fresa puede fallar: en el peor de los casos quedan hasta {{bound}} µm de material y el límite es {{limit}} µm. Un paso más fino es más seguro.",
       "overcut": "Mayor espacio adicional: {{gap}} mm",

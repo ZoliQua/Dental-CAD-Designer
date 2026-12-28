@@ -98,8 +98,9 @@ export interface AnatomySummary {
   antagonistUsed: boolean;
   /** Provenance of the proximal neighbour references (ADR-022) — the worse
    * of the two sides: `case` once both are captured from the arch scan
-   * (Phase 9 Task 3), else `placeholder`. */
-  neighbourProvenance: GeometryProvenance;
+   * (Phase 9 Task 3), else `placeholder`; `null` when the tooth was placed
+   * without a neighbour. */
+  neighbourProvenance: GeometryProvenance | null;
   /** Where the anatomy template came from (Phase 9 Task 4) — a verified
    * tooth-library asset, or the built-in placeholder and why; `null` when
    * the caller supplied its own template. Disclosed; never fails a gate. */

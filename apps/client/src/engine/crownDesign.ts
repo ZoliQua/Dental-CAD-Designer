@@ -166,6 +166,29 @@ export class CrownDesignChangedError extends Error {
   }
 }
 
+/** A neighbour given to the anatomy stage without saying where it came from.
+ * Refused: QC takes a `case` contact as measured on the patient (ADR-022). */
+export class CrownNeighbourProvenanceError extends Error {
+  constructor(readonly side: NeighbourSide) {
+    super(`crownDesign: the ${side} neighbour has no provenance`);
+    this.name = 'CrownNeighbourProvenanceError';
+  }
+}
+
+/** Where the neighbours of an anatomy input came from: the worse of the sides
+ * that are there, or null without any.
+ * @throws {CrownNeighbourProvenanceError} for a neighbour that does not say. */
+function neighbourProvenanceOf(input: AnatomyPlacementInput): GeometryProvenance | null {
+  let worst: GeometryProvenance | null = null;
+  for (const side of ['mesial', 'distal'] as const) {
+    if (!(side === 'mesial' ? input.mesialNeighbor : input.distalNeighbor)) continue;
+    const provenance = input.neighbourSides?.[side].provenance ?? input.neighbourProvenance;
+    if (!provenance) throw new CrownNeighbourProvenanceError(side);
+    if (worst === null || worst === 'case') worst = provenance;
+  }
+  return worst;
+}
+
 /** Waits for a part of a stage's work; see `watchDesign`. */
 type Still = <T>(work: Promise<T>) => Promise<T>;
 
@@ -285,8 +308,7 @@ export interface AnatomyPlacementInput {
   mesialNeighbor?: IndexedBuffers;
   distalNeighbor?: IndexedBuffers;
   /** Provenance of `mesialNeighbor` / `distalNeighbor` — the worse of the
-   * two sides. A proximal contact with neither this nor `neighbourSides` is
-   * refused. */
+   * two sides. A neighbour with neither this nor `neighbourSides` is refused. */
   neighbourProvenance?: GeometryProvenance;
   /** Per-side metadata (Phase 9 Task 3); absent ⇒ both sides carry
    * `neighbourProvenance`. */
@@ -722,6 +744,8 @@ class CrownDesignEngine {
     };
     caseStore.updateRestoration(next, operation);
     this.invalidateDownstream(invalidation);
+    // The extra-gap heatmap shows the inner surface alone and would hide this.
+    if (stage !== 'prepDie' && stage !== 'innerSurface') this.publish({ overcutHeatmapVisible: false });
   }
 
   /** Drops the in-memory session geometry + store summaries that a commit's
@@ -1398,6 +1422,7 @@ class CrownDesignEngine {
     this.publish({ busyStage: 'anatomy', progress: 0, error: null, errorStage: null });
     const still = this.watchDesign(session, 'anatomy');
     try {
+      const neighbourProvenance = neighbourProvenanceOf(input);
       const heightDatum = this.neighbourOcclusalDatum(session, input);
       const result = await still(this.pool().run('placeAnatomy', {
         ...(heightDatum.datum !== null ? { neighbourOcclusalDatum: heightDatum.datum } : {}),
@@ -1473,7 +1498,7 @@ class CrownDesignEngine {
           scaleOcclusoGingival: result.scaleOcclusoGingival,
           usedProximalGap: result.usedProximalGap,
           antagonistUsed: result.antagonistUsed,
-          neighbourProvenance: input.neighbourProvenance ?? 'case',
+          neighbourProvenance,
           // ADR-027: journaled only when the neighbour datum was supplied, so
           // a placement without one journals exactly as before.
           ...(heightDatum.datum !== null ? { occlusoGingivalDatum: result.occlusoGingivalDatum } : {}),
@@ -1540,7 +1565,7 @@ class CrownDesignEngine {
           scaleOcclusoGingival: result.scaleOcclusoGingival,
           usedProximalGap: result.usedProximalGap,
           antagonistUsed: result.antagonistUsed,
-          neighbourProvenance: input.neighbourProvenance ?? 'case',
+          neighbourProvenance,
           anatomySource: input.anatomySource ?? null,
           cervicalFit,
           heightDatum: ((): HeightDatumSummary => {
@@ -2336,7 +2361,8 @@ class CrownDesignEngine {
    * design surface (shell > morphed outer > placed > inner), optionally with
    * a ghosted inner-surface overlay, and with per-vertex heatmap colours
    * applied when the matching overlay toggle is on. The extra-gap heatmap shows
-   * the inner surface alone, since every later surface hides it. Consumed by
+   * the inner surface alone, since every later surface hides it; the next result
+   * of a later stage switches it off, and without a gap there is none. Consumed by
    * ui/Viewport.tsx, concatenated with the scan render nodes.
    */
   getDesignRenderNodes(): RenderNode[] {
@@ -2346,7 +2372,7 @@ class CrownDesignEngine {
     const nodes: RenderNode[] = [];
     const session = this.session;
 
-    if (store.overcutHeatmapVisible && session.inner && session.innerOvercut) {
+    if (store.overcutHeatmapVisible && session.inner && session.innerOvercut && session.innerOvercut.maxOvercutMm > 0) {
       const { overcutMm, maxOvercutMm } = session.innerOvercut;
       return [
         {

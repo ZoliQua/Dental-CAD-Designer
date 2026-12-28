@@ -449,7 +449,7 @@ function AnatomyStage({ busy }: { busy: boolean }) {
             </p>
           )}
           {anatomy.anatomySource && <AnatomySourceNote source={anatomy.anatomySource} />}
-          {anatomy.neighbourProvenance !== 'case' && (
+          {anatomy.neighbourProvenance !== null && anatomy.neighbourProvenance !== 'case' && (
             <StandInDisclosure
               messageKey={capture.archScanAvailable ? 'provenance.crownNeighbours' : 'provenance.noNeighbourGeometry'}
               testId="crown-neighbours-placeholder"

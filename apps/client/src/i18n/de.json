@@ -577,6 +577,8 @@
       "factorMissing": "Geben Sie den Vergrößerungsfaktor vom Etikett des Blocks ein.",
       "finalSize": "Dieses Material wird in Endgröße gefräst, der gespeicherte Vergrößerungsfaktor ist aber {{factor}}.",
       "useFinalSize": "Faktor 1 verwenden",
+      "noFactorNeeded": "Dieses Material wird in Endgröße gefräst und braucht keinen Vergrößerungsfaktor.",
+      "useChoice": "Dieses Werkzeug verwenden",
       "finishedSize": "Werkzeuggröße in der fertigen Krone: {{size}} mm",
       "pitchHint": "Bei dieser Voxel-Auflösung kann die Prüfung der Zugänglichkeit fehlschlagen: Im ungünstigsten Fall bleiben bis zu {{bound}} µm Material stehen, die Grenze ist {{limit}} µm. Eine feinere Auflösung ist sicherer.",
       "overcut": "Größter zusätzlicher Spalt: {{gap}} mm",

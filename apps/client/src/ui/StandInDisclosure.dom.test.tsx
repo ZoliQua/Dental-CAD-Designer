@@ -112,6 +112,12 @@ describe('crown anatomy stage — neighbour provenance', () => {
     render(<CrownDesignPanel />);
     expect(screen.queryByTestId('crown-neighbours-placeholder')).toBeNull();
   });
+
+  it('says nothing of a stand-in when the tooth was placed without a neighbour', () => {
+    seed(null);
+    render(<CrownDesignPanel />);
+    expect(screen.queryByTestId('crown-neighbours-placeholder')).toBeNull();
+  });
 });
 
 describe('cavity stages — neighbour + coverage-divider provenance', () => {

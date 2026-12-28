@@ -49,6 +49,11 @@ export function useManufacturingChoice(restoration: Restoration | null) {
   const profile = KNOWN_MILLING_PROFILES.find((p) => p.id === shown.toolId);
   const factor = material.milledPresintered ? parseFactor(shown.factor) : 1;
 
+  const missing = draft === null ? null : !profile ? 'tool' : material.milledPresintered && shown.factor.trim() === '' ? 'factor' : null;
+  /** The material changed to one without a factor, which completed the entered
+   * choice. Storing it drops what is built, so the user does that. */
+  const completedByMaterial = draft !== null && missing === null && !material.milledPresintered;
+
   function store(value: Parameters<typeof setManufacturing>[1]): void {
     if (!restoration) return;
     try {
@@ -67,7 +72,10 @@ export function useManufacturingChoice(restoration: Restoration | null) {
     shown,
     profile,
     factor,
-    problem,
+    missing,
+    completedByMaterial,
+    // A factor was refused; without a factor there is nothing to refuse.
+    problem: completedByMaterial ? null : problem,
     method: draft ? 'milled' : (stored?.method ?? null),
     /** Entered, but not stored yet: nothing may be built meanwhile. */
     pending: draft !== null,
@@ -103,7 +111,7 @@ export function ManufacturingSection({
 }) {
   const { t } = useTranslation();
   const busy = useCrownStore((state) => state.busyStage !== null);
-  const { stored, material, shown, profile, factor, problem, method, pending } = choice;
+  const { stored, material, shown, profile, factor, problem, method, pending, missing, completedByMaterial } = choice;
   const { min, max } = material.enlargementFactorRange;
   const isOldCase = !stored && restoration.stages.innerSurface !== undefined;
   const reliefBoundMm = crownDesignEngine.toolReliefBoundAt(pitchMm);
@@ -173,6 +181,14 @@ export function ManufacturingSection({
                 </button>
               </p>
             )}
+            {completedByMaterial && (
+              <p className="crown-stage__warning" data-testid="crown-milling-completed">
+                {t('crown.milling.noFactorNeeded')}{' '}
+                <button type="button" onClick={() => choice.commit()} data-testid="crown-milling-use-choice">
+                  {t('crown.milling.useChoice')}
+                </button>
+              </p>
+            )}
             {profile && factor >= 1 && Number.isFinite(factor) && (
               <p className="crown-stage__readout" data-testid="crown-milling-finished-size">
                 {t('crown.milling.finishedSize', { size: finishedToolDiameterMm(profile, factor).toFixed(2) })}
@@ -191,9 +207,9 @@ export function ManufacturingSection({
           {t('crown.milling.oldCase')}
         </p>
       )}
-      {pending && (!profile || shown.factor.trim() === '') && (
+      {missing && (
         <p className="crown-stage__warning" data-testid="crown-manufacturing-missing">
-          {profile ? t('crown.milling.factorMissing') : t('crown.milling.toolMissing')}
+          {missing === 'factor' ? t('crown.milling.factorMissing') : t('crown.milling.toolMissing')}
         </p>
       )}
       {problem && (
@@ -237,15 +253,17 @@ export function ToolAccessResult({ restoration }: { restoration: Restoration }) 
           <p className="crown-stage__readout" data-testid="crown-milling-overcut">
             {t('crown.milling.overcut', { gap: relief.maxOvercutMm.toFixed(2) })}
           </p>
-          <label className="crown-stage__checkbox">
-            <input
-              type="checkbox"
-              checked={heatmap}
-              onChange={(event) => crownDesignEngine.setOvercutHeatmapVisible(event.target.checked)}
-              data-testid="crown-milling-overcut-toggle"
-            />
-            {t('crown.milling.overcutToggle', { gap: relief.maxOvercutMm.toFixed(2) })}
-          </label>
+          {relief.maxOvercutMm > 0 && (
+            <label className="crown-stage__checkbox">
+              <input
+                type="checkbox"
+                checked={heatmap}
+                onChange={(event) => crownDesignEngine.setOvercutHeatmapVisible(event.target.checked)}
+                data-testid="crown-milling-overcut-toggle"
+              />
+              {t('crown.milling.overcutToggle', { gap: relief.maxOvercutMm.toFixed(2) })}
+            </label>
+          )}
         </>
       )}
       <p className="crown-stage__readout" data-testid="crown-milling-access" data-status={status}>

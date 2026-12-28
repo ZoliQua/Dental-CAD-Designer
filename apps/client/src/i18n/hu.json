@@ -577,6 +577,8 @@
       "factorMissing": "Adja meg a nagyítási tényezőt a tömb címkéjéről.",
       "finalSize": "Ezt az anyagot végleges méretben marják, de a tárolt nagyítási tényező {{factor}}.",
       "useFinalSize": "Legyen a tényező 1",
+      "noFactorNeeded": "Ezt az anyagot végleges méretben marják, ezért nem kell hozzá nagyítási tényező.",
+      "useChoice": "Legyen ez a maró",
       "finishedSize": "Számított maróméret kész állapotban: {{size}} mm",
       "pitchHint": "Ennél a voxelfelbontásnál a marófej hozzáférésének ellenőrzése sikertelen lehet: legrosszabb esetben {{bound}} µm anyag marad, a határ pedig {{limit}} µm. A finomabb felbontás biztosabb.",
       "overcut": "Legnagyobb többletrés: {{gap}} mm",

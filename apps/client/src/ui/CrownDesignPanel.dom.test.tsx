@@ -345,6 +345,75 @@ describe('CrownDesignPanel — browser-lane critical path (real WorkerPool, synt
       expect(screen.getByTestId('crown-milling-finished-size').textContent).toContain('1.00 mm');
     });
 
+    describe('the material changes while a choice is being entered', () => {
+      const [ZIRCONIA, EMAX] = [KNOWN_PROFILES[0]!.id, KNOWN_PROFILES[1]!.id];
+      const useMaterial = (id: string) => act(() => caseStore.setMaterialProfile(id));
+      const canBuild = () => !(screen.getByTestId('crown-inner-run') as HTMLButtonElement).disabled;
+
+      it('to one without a factor: the entered tool is offered as it is, and stored with one click', async () => {
+        const { user, id } = await open((r) => ({ ...r, manufacturing: { method: 'notMilled' }, stages: { prepDie: 'die' } }));
+        await user.click(screen.getByTestId('crown-manufacturing-milled'));
+        await user.selectOptions(screen.getByTestId('crown-milling-tool'), TILTING);
+        expect(screen.getByTestId('crown-manufacturing-missing').textContent).toContain('factor');
+
+        useMaterial(EMAX);
+        expect(screen.queryByTestId('crown-milling-factor')).toBeNull();
+        expect(screen.queryByTestId('crown-manufacturing-missing')).toBeNull();
+        expect(restoration(id).manufacturing).toEqual({ method: 'notMilled' });
+        await user.click(screen.getByTestId('crown-milling-use-choice'));
+        expect(restoration(id).manufacturing).toEqual(milled(1));
+        expect(screen.queryByTestId('crown-milling-use-choice')).toBeNull();
+        expect(canBuild()).toBe(true);
+      });
+
+      it('a refused factor is no problem for a material without one', async () => {
+        const { user, id } = await open();
+        await user.click(screen.getByTestId('crown-manufacturing-milled'));
+        await user.selectOptions(screen.getByTestId('crown-milling-tool'), TILTING);
+        await user.type(screen.getByTestId('crown-milling-factor'), '0.8{Enter}');
+        useMaterial(EMAX);
+        expect(screen.queryByTestId('crown-manufacturing-problem')).toBeNull();
+        await user.click(screen.getByTestId('crown-milling-use-choice'));
+        expect(restoration(id).manufacturing).toEqual(milled(1));
+      });
+
+      it('to one with a factor: the factor is asked for, and completes the choice', async () => {
+        const { user, id } = await open((r) => ({ ...r, stages: { prepDie: 'die' } }));
+        await user.click(screen.getByTestId('crown-manufacturing-milled'));
+        await user.selectOptions(screen.getByTestId('crown-milling-tool'), TILTING);
+        useMaterial(EMAX);
+        useMaterial(ZIRCONIA);
+        expect(screen.queryByTestId('crown-milling-use-choice')).toBeNull();
+        expect(screen.getByTestId('crown-manufacturing-missing').textContent).toContain('factor');
+        await user.type(screen.getByTestId('crown-milling-factor'), '1.25{Enter}');
+        expect(restoration(id).manufacturing).toEqual(milled(1.25));
+        expect(canBuild()).toBe(true);
+      });
+
+      it('to one with a factor, before a tool is chosen: both are asked for', async () => {
+        useMaterial(EMAX);
+        const { user, id } = await open((r) => ({ ...r, stages: { prepDie: 'die' } }));
+        await user.click(screen.getByTestId('crown-manufacturing-milled'));
+        useMaterial(ZIRCONIA);
+        await user.selectOptions(screen.getByTestId('crown-milling-tool'), TILTING);
+        expect(restoration(id).manufacturing).toBeUndefined();
+        expect(screen.getByTestId('crown-manufacturing-missing').textContent).toContain('factor');
+      });
+    });
+
+    it.each([
+      [0, false],
+      [0.1, true],
+    ])('with a largest extra gap of %s mm the heatmap is offered: %s', async (maxOvercutMm, offered) => {
+      await open((r) => ({ ...r, manufacturing: milled(1.25), stages: { prepDie: 'die', innerSurface: 'i' } }));
+      const toolRelief = { maxOvercutMm, marginReliefClipped: false };
+      act(() =>
+        useCrownStore.setState({ inner: { errorBoundMm: 0.01, patchTriangleCount: 4, marginVertexCount: 3, pitchMm: 0.02, toolRelief } }),
+      );
+      expect(screen.getByTestId('crown-milling-overcut').textContent).toContain(`${maxOvercutMm.toFixed(2)} mm`);
+      expect(screen.queryByTestId('crown-milling-overcut-toggle') !== null).toBe(offered);
+    });
+
     it('warns of a too coarse pitch by the relief bound at that pitch', async () => {
       await open((r) => ({ ...r, manufacturing: milled(1.25), stages: { prepDie: 'die' } }));
       expect(screen.queryByTestId('crown-milling-pitch-hint')).toBeNull(); // 20 µm

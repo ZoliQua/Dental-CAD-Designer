@@ -18,6 +18,7 @@ import {
   EMAX_LITHIUM_DISILICATE_PROFILE,
 } from '@dqcad/clinical-profiles';
 import { TRACEABILITY_LOCALES } from '@dqcad/traceability';
+import { TOOL_ACCESS_GATE_NAME } from './manufacturing';
 import {
   buildTraceabilityPreviewDocument,
   renderTraceabilityPreviewHtml,
@@ -193,5 +194,14 @@ describe('renderTraceabilityPreviewHtml', () => {
     // The watermark label itself is localized (EN vs HU differ).
     expect(renderTraceabilityPreviewHtml(doc, 'resto-1', 'en')).toContain('PREVIEW');
     expect(renderTraceabilityPreviewHtml(doc, 'resto-1', 'hu')).toContain('ELŐNÉZET');
+  });
+
+  // `@dqcad/traceability` may not import the gate, so its id is a literal there.
+  it('knows the tool access gate by the name the gate itself uses', () => {
+    const htmlOf = (qc: QcReport) => renderTraceabilityPreviewHtml(caseDocument(restoration(qc)), 'resto-1', 'en');
+    expect(htmlOf(report([gate({ gate: 'watertight' })]))).toContain('not checked');
+    const html = htmlOf(report([gate({ gate: TOOL_ACCESS_GATE_NAME })]));
+    expect(html).not.toContain('not checked');
+    expect(html.match(/Milling tool access/g)).toHaveLength(1);
   });
 });

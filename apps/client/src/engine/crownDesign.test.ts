@@ -75,6 +75,8 @@ class FakePool {
   /** The die's certificate (`Infinity`: the scan closed the die itself). */
   dieClearanceMm = 0.73;
   failDie = false;
+  /** ADR-028: the largest extra gap the relief for the tool makes. */
+  maxOvercutMm = 0.1;
   /** ADR-028: the relief for the tool was clipped at the margin zone. */
   reliefClipped = false;
 
@@ -178,11 +180,11 @@ class FakePool {
         const milling = (payload as { milling?: { tool: { toolDiameterMm: number; enlargementFactor: number } } }).milling;
         const toolRelief = milling && {
           radiusMm: milling.tool.toolDiameterMm / 2 / milling.tool.enlargementFactor,
-          maxOvercutMm: 0.1,
+          maxOvercutMm: this.maxOvercutMm,
           addedVolumeMm3: 0.2,
           marginReliefClipped: this.reliefClipped,
           errorBoundMm: 0.018,
-          overcutMm: Float64Array.of(0, 0, 0.05, 0.1),
+          overcutMm: Float64Array.of(0, 0, this.maxOvercutMm / 2, this.maxOvercutMm),
         };
         return { ...(toolRelief ? { toolRelief } : {}), ...tetra(2), stats: STATS, errorBoundMm: 0.005, flatZoneErrorBoundMm: 0.005, patchTriangleCount: 4, skirtTriangleCount: 2, marginVertexCount: 64, marginalGapMm: 0.02, cementGapMm: 0.05, spacerStartMm: 0.8, blendWidthMm: 0.3, pitchMm: 0.1 };
       }
@@ -553,13 +555,52 @@ describe('crownDesign controller — neighbour provenance (ADR-022)', () => {
     expect(ctx.contacts.find((c) => c.kind === 'proximalMesial')?.provenance).toBe('placeholder');
   });
 
-  it('an anatomy input without a neighbour provenance (real geometry supplied) is journaled as case', async () => {
+  const neighbour = boxMesh([-3, -1, 0], [-2, 1, 3]);
+  const journaled = () => caseStore.getDocument().history.filter((o) => o.name === 'crown-anatomy').at(-1)!.params.neighbourProvenance;
+
+  async function runToInner(): Promise<void> {
     crownDesignEngine.start(restorationId);
     await crownDesignEngine.runPrepDie();
     await crownDesignEngine.runInnerSurface({ pitchMm: 0.1 });
+  }
+
+  it('without a neighbour the provenance is null: nothing was measured on the patient', async () => {
+    await runToInner();
     await crownDesignEngine.placeAnatomy(anatomyInput());
-    const anatomyOp = caseStore.getDocument().history.filter((o) => o.name === 'crown-anatomy').pop()!;
-    expect(anatomyOp.params.neighbourProvenance).toBe('case');
+    expect(journaled()).toBeNull();
+    expect(useCrownStore.getState().anatomy!.neighbourProvenance).toBeNull();
+    // Also when the caller claims one for a neighbour that is not there.
+    await crownDesignEngine.placeAnatomy({ ...anatomyInput(), neighbourProvenance: 'case' });
+    expect(journaled()).toBeNull();
+  });
+
+  it.each(['mesialNeighbor', 'distalNeighbor'] as const)('a %s without a provenance is refused, and nothing changes', async (side) => {
+    await runToInner();
+    await crownDesignEngine.placeAnatomy(anatomyInput());
+    const before = caseStore.getDocument();
+    const shown = useCrownStore.getState().anatomy;
+    const jobs = fake.calls.length;
+    await expect(crownDesignEngine.placeAnatomy({ ...anatomyInput(), [side]: neighbour })).rejects.toMatchObject({
+      name: 'CrownNeighbourProvenanceError',
+      side: side === 'mesialNeighbor' ? 'mesial' : 'distal',
+    });
+    expect(caseStore.getDocument()).toBe(before);
+    expect(fake.calls).toHaveLength(jobs);
+    expect(useCrownStore.getState()).toMatchObject({ busyStage: null, errorStage: 'anatomy' });
+    expect(useCrownStore.getState().anatomy).toBe(shown);
+    await crownDesignEngine.runMorph(); // the placed tooth is still there
+  });
+
+  it('a neighbour is journaled with the provenance it came with, the worse of the two sides', async () => {
+    await runToInner();
+    await crownDesignEngine.placeAnatomy({ ...anatomyInput(), mesialNeighbor: neighbour, neighbourProvenance: 'demo-fixture' });
+    expect(journaled()).toBe('demo-fixture');
+    const both = { ...anatomyInput(), mesialNeighbor: neighbour, distalNeighbor: neighbour };
+    await crownDesignEngine.placeAnatomy({ ...both, neighbourSides: { mesial: { provenance: 'case' }, distal: { provenance: 'placeholder' } } });
+    expect(journaled()).toBe('placeholder');
+    await crownDesignEngine.placeAnatomy({ ...both, neighbourSides: { mesial: { provenance: 'case' }, distal: { provenance: 'case' } } });
+    expect(journaled()).toBe('case');
+    expect(useCrownStore.getState().anatomy!.neighbourProvenance).toBe('case');
   });
 });
 
@@ -1402,6 +1443,20 @@ describe('crownDesign controller — QC is tied to the crown\'s own intaglio (Ph
     return restoration.id;
   }
 
+  it('the relief bound told before the build is the one the build reports (ADR-028)', async () => {
+    const id = await buildRealShell();
+    const { id: profileId, version, checksum } = KNOWN_MILLING_PROFILES[0]!;
+    setManufacturing(id, { method: 'milled', millingProfile: { id: profileId, version, checksum }, enlargementFactor: 1.25 });
+    for (const pitchMm of [0.1, 0.08]) {
+      const told = crownDesignEngine.toolReliefBoundAt(pitchMm)!;
+      await crownDesignEngine.runInnerSurface({ pitchMm });
+      const op = caseStore.getDocument().history.filter((o) => o.name === 'crown-inner-surface').at(-1)!;
+      const reported = op.params['toolReliefErrorBoundMm'] as number;
+      // Only the Float32 terms differ: the build knows the grid's corners.
+      expect(Math.abs(told - reported)).toBeLessThan(1e-5);
+    }
+  }, 120_000);
+
   const qcOf = (id: string) => caseStore.getDocument().restorations.find((r) => r.id === id)!.qc;
   /** The middle of the intaglio's occlusal cap: the die's top + the cement gap. */
   const FIT_SURFACE_STROKE = { center: [0, 0, 2.05], radiusMm: 0.5, strength: 0.05, brush: 'add' } as const;
@@ -1522,6 +1577,38 @@ describe('crownDesign controller — the milling choice (ADR-028)', () => {
 
     setManufacturing(restorationId, milled(1.25, AXIS_PARALLEL));
     expect(ids()).toEqual([]);
+  });
+
+  it('without an extra gap there is no heatmap: a range of 0 to 0 would be drawn white', async () => {
+    fake.maxOvercutMm = 0;
+    setManufacturing(restorationId, milled(1.25));
+    await runToQc();
+    crownDesignEngine.setOvercutHeatmapVisible(true);
+    expect(crownDesignEngine.getDesignRenderNodes().map((n) => n.id)).toContain(`crown-design-${restorationId}`);
+  });
+
+  it.each([
+    ['anatomy', () => crownDesignEngine.placeAnatomy(anatomyInput())],
+    ['morph', () => crownDesignEngine.runMorph()],
+    ['morph strengths', () => crownDesignEngine.commitMorphStrengths({ proximalMesial: 1, proximalDistal: 1, antagonist: 0.5 })],
+    ['shell', () => crownDesignEngine.constructShell()],
+    ['freeform', () => crownDesignEngine.applySculptStroke({ center: [0, 0, 0], radiusMm: 1, strength: 0.1, brush: 'add' })],
+  ] as const)('the heatmap does not hide the result of a later stage (%s)', async (_stage, run) => {
+    setManufacturing(restorationId, milled(1.25));
+    await runToQc();
+    crownDesignEngine.setOvercutHeatmapVisible(true);
+    await run();
+    expect(useCrownStore.getState().overcutHeatmapVisible).toBe(false);
+    expect(crownDesignEngine.getDesignRenderNodes()[0]!.id).toBe(`crown-design-${restorationId}`);
+  });
+
+  it('the heatmap stays on through QC and a rebuild of the inner surface: neither has a surface it hides', async () => {
+    setManufacturing(restorationId, milled(1.25));
+    await runToQc();
+    crownDesignEngine.setOvercutHeatmapVisible(true);
+    await crownDesignEngine.runQc();
+    await crownDesignEngine.runInnerSurface({ pitchMm: 0.1 });
+    expect(useCrownStore.getState().overcutHeatmapVisible).toBe(true);
   });
 
   it('a crown that is not milled has no extra gap to show', async () => {
