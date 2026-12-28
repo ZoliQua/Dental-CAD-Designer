@@ -1559,4 +1559,207 @@ describe('crownDesign controller — the milling choice (ADR-028)', () => {
     await expect(crownDesignEngine.acknowledgeGate('minWallThickness')).rejects.toBeInstanceOf(CrownStageOrderError);
     expect(useCrownStore.getState().errorStage).toBe('qc');
   });
+
+  it('the gates follow the material, both ways (r1 I2)', async () => {
+    setManufacturing(restorationId, milled());
+    crownDesignEngine.start(restorationId);
+    await crownDesignEngine.runPrepDie();
+    const innerGate = () => useCrownStore.getState().gates.find((g) => g.stage === 'innerSurface')!;
+    expect(innerGate()).toMatchObject({ allowed: true, reason: null });
+    caseStore.setMaterialProfile(EMAX_LITHIUM_DISILICATE_PROFILE.id);
+    expect(innerGate()).toMatchObject({ allowed: false, reason: 'enlargementFactorOutOfRange' });
+    expect(useCrownStore.getState().nextStage).toBeNull();
+    caseStore.setMaterialProfile(STANDARD_ZIRCONIA_PROFILE.id);
+    expect(innerGate()).toMatchObject({ allowed: true, reason: null });
+    expect(useCrownStore.getState().nextStage).toBe('innerSurface');
+  });
+
+  it('a change of the material also takes the old report off the panel', async () => {
+    await runToQc();
+    caseStore.setMaterialProfile(EMAX_LITHIUM_DISILICATE_PROFILE.id);
+    expect(currentRestoration().qc).toBeNull();
+    expect(useCrownStore.getState().qc).toBeNull();
+  });
+});
+
+describe('crownDesign controller — a result that comes too late (ADR-028, r1 I1)', () => {
+  const { id, version, checksum } = KNOWN_MILLING_PROFILES[0]!;
+  const milled: Manufacturing = { method: 'milled', millingProfile: { id, version, checksum }, enlargementFactor: 1.25 };
+  const STRENGTHS = { proximalMesial: 1, proximalDistal: 1, antagonist: 0.5 };
+  const journal = () => caseStore.getDocument().history.map((op) => op.name);
+
+  /** Holds the next result of `job` back until `release`. */
+  function holdBack(job: string): { begun: Promise<void>; release: () => void } {
+    let release!: () => void;
+    let begin!: () => void;
+    const released = new Promise<void>((resolve) => (release = resolve));
+    const begun = new Promise<void>((resolve) => (begin = resolve));
+    let held = false;
+    const run = fake.run as (...args: unknown[]) => Promise<unknown>;
+    crownDesignEngine.__setPoolForTests({
+      run: async (...args: unknown[]) => {
+        const result = await run(...args);
+        if (args[0] === job && !held) {
+          held = true;
+          begin();
+          await released;
+        }
+        return result;
+      },
+    } as unknown as RunnablePool);
+    return { begun, release };
+  }
+
+  /** Every stage, in order: its job, and how the panel runs it. */
+  const STAGES: readonly (readonly [string, string, () => Promise<void>])[] = [
+    ['prepDie', 'extractPrepDie', () => crownDesignEngine.runPrepDie()],
+    ['innerSurface', 'innerSurface', () => crownDesignEngine.runInnerSurface({ pitchMm: 0.1 })],
+    ['anatomy', 'placeAnatomy', () => crownDesignEngine.placeAnatomy(anatomyInput())],
+    ['morph', 'morphAnatomy', () => crownDesignEngine.runMorph()],
+    ['morph', 'resolveMorph', () => crownDesignEngine.commitMorphStrengths(STRENGTHS)],
+    ['shell', 'constructShell', () => crownDesignEngine.constructShell()],
+    ['freeform', 'applySculptStroke', () => crownDesignEngine.applySculptStroke({ center: [0, 0, 0], radiusMm: 1, strength: 0.1, brush: 'add' })],
+    ['qc', 'runQc', () => crownDesignEngine.runQc()],
+    ['qc', 'runQc', () => crownDesignEngine.acknowledgeGate('minWallThickness')],
+  ];
+
+  async function runBefore(index: number): Promise<void> {
+    crownDesignEngine.start(restorationId);
+    for (const [, , run] of STAGES.slice(0, index)) await run();
+  }
+
+  it.each(STAGES.map(([stage, job], index) => ({ stage, job, index })))(
+    '$stage ($job, step $index): closed, another choice, opened again: nothing is stored, and the panel says so',
+    async ({ stage, job, index }) => {
+      await runBefore(index);
+      const { begun, release } = holdBack(job);
+      const running = STAGES[index]![2]();
+      const settled = expect(running).rejects.toMatchObject({ name: 'CrownDesignChangedError', stage });
+      await begun;
+      crownDesignEngine.clear();
+      setManufacturing(restorationId, milled);
+      crownDesignEngine.start(restorationId);
+      const [before, ops] = [currentRestoration(), journal()];
+      release();
+      await settled;
+      expect(currentRestoration()).toBe(before);
+      expect(journal()).toEqual(ops);
+      expect(useCrownStore.getState()).toMatchObject({ errorStage: stage, inner: null, anatomy: null, morph: null, shell: null, qc: null });
+      expect(useCrownStore.getState().error).toMatch(/^CrownDesignChangedError: /);
+    },
+  );
+
+  it('opened again with the same choice: still discarded, the new session has not built it', async () => {
+    await runBefore(1);
+    const { begun, release } = holdBack('innerSurface');
+    const settled = expect(crownDesignEngine.runInnerSurface({ pitchMm: 0.1 })).rejects.toMatchObject({ name: 'CrownDesignChangedError' });
+    await begun;
+    crownDesignEngine.start(restorationId);
+    release();
+    await settled;
+    expect(currentRestoration().stages.innerSurface).toBeUndefined();
+  });
+
+  it('a late result does not end the stage that runs in the new session', async () => {
+    await runBefore(1);
+    const inner = holdBack('innerSurface');
+    const settled = expect(crownDesignEngine.runInnerSurface({ pitchMm: 0.1 })).rejects.toMatchObject({ name: 'CrownDesignChangedError' });
+    await inner.begun;
+    crownDesignEngine.start(restorationId);
+    const die = holdBack('extractPrepDie');
+    const preparing = crownDesignEngine.runPrepDie();
+    await die.begun;
+    inner.release();
+    await settled;
+    expect(useCrownStore.getState().busyStage).toBe('prepDie');
+    die.release();
+    await preparing;
+  });
+
+  it('a preview that lands while the intaglio is built does not open the way for another choice', async () => {
+    await runBefore(4);
+    const preview = holdBack('resolveMorph');
+    const previewing = crownDesignEngine.previewMorphStrengths(STRENGTHS);
+    await preview.begun;
+    const inner = holdBack('innerSurface');
+    const running = crownDesignEngine.runInnerSurface({ pitchMm: 0.1 });
+    await inner.begun;
+    preview.release();
+    await previewing;
+    expect(useCrownStore.getState()).toMatchObject({ busyStage: 'innerSurface', morphBusy: false });
+    expect(() => setManufacturing(restorationId, milled)).toThrow(/running/);
+    inner.release();
+    await running;
+    expect(currentRestoration().manufacturing).toEqual({ method: 'notMilled' });
+    expect(useCrownStore.getState().morph).toBeNull();
+  });
+
+  it('nor does a preview that fails meanwhile', async () => {
+    await runBefore(4);
+    fake.failResolveMorph = true;
+    const inner = holdBack('innerSurface');
+    const running = crownDesignEngine.runInnerSurface({ pitchMm: 0.1 });
+    await inner.begun;
+    await expect(crownDesignEngine.previewMorphStrengths(STRENGTHS)).rejects.toThrow('resolveMorph');
+    expect(useCrownStore.getState()).toMatchObject({ busyStage: 'innerSurface', morphBusy: false, errorStage: 'morph' });
+    inner.release();
+    await running;
+  });
+
+  it('a preview that lands after a new choice does not bring the old morph back (r1 minor 2)', async () => {
+    await runBefore(4);
+    const { begun, release } = holdBack('resolveMorph');
+    const previewing = crownDesignEngine.previewMorphStrengths(STRENGTHS);
+    await begun;
+    setManufacturing(restorationId, milled);
+    release();
+    await previewing;
+    expect(useCrownStore.getState()).toMatchObject({ morph: null, morphBusy: false });
+    expect(crownDesignEngine.getDesignRenderNodes()).toEqual([]);
+  });
+
+  it('a material changed while the intaglio is built for a tool, or QC runs: discarded', async () => {
+    setManufacturing(restorationId, milled);
+    for (const [index, job] of [[1, 'innerSurface'], [7, 'runQc']] as const) {
+      caseStore.setMaterialProfile(STANDARD_ZIRCONIA_PROFILE.id);
+      await runBefore(index);
+      const { begun, release } = holdBack(job);
+      const settled = expect(STAGES[index]![2]()).rejects.toMatchObject({ name: 'CrownDesignChangedError' });
+      await begun;
+      caseStore.setMaterialProfile(EMAX_LITHIUM_DISILICATE_PROFILE.id);
+      const ops = journal();
+      release();
+      await settled;
+      expect(journal()).toEqual(ops);
+      expect(currentRestoration().qc).toBeNull();
+    }
+  });
+
+  it('a neighbour captured for a closed crown is not stored', async () => {
+    await runBefore(1);
+    const { begun, release } = holdBack('extractNeighbourRegion');
+    const node = caseStore.addSceneNode('die', 'upperJaw');
+    expect(node.role).toBe('upperJaw');
+    const settled = expect(crownDesignEngine.captureNeighbour('mesial', [1, 0, 0])).rejects.toMatchObject({ name: 'CrownDesignChangedError' });
+    await begun;
+    crownDesignEngine.start(restorationId);
+    const ops = journal();
+    release();
+    await settled;
+    expect(journal()).toEqual(ops);
+  });
+
+  it('loading a case ends the session, also when it is the same case (r1 minor 1)', async () => {
+    setManufacturing(restorationId, milled);
+    await runBefore(7);
+    const saved = structuredClone(caseStore.getDocument());
+    caseStore.loadDocument({
+      ...saved,
+      restorations: saved.restorations.map((r) => ({ ...r, manufacturing: { method: 'notMilled' as const } })),
+    });
+    expect(useCrownStore.getState()).toMatchObject({ active: false, restorationId: null });
+    expect(crownDesignEngine.exportQcContext(restorationId)).toBeNull();
+    await expect(crownDesignEngine.runQc()).rejects.toBeInstanceOf(CrownNoSessionError);
+    expect(fake.calls.some((c) => c.job === 'runQc')).toBe(false);
+  });
 });

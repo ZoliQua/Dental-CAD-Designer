@@ -154,6 +154,14 @@ edge, choose a smaller tool, or acknowledge the failure.
 - **Pass:** no clipped relief, and at most 0.025 mm, half of the 0.05 mm cement gap. This is a QC
   tolerance, set on engineering judgement. The gate's own error bound is added
   to the measured value.
+- **Work limit:** where the cavity is about as narrow as the tool, the search
+  for positions and ways in has no useful time bound, and the server measures
+  meshes it was sent. The gate therefore stops after 10 million steps (one
+  closest-point query, ray or piece of a sweep). Steps are counted, not time, so
+  client and server stop at the same place and their reports stay equal. A
+  measurement that stopped **fails** the gate with its own message. Measured at
+  r = 0.4 mm: real teeth take at most 0.7 million steps, dies at most 1.4,
+  chambers behind a neck of about the tool's width at most 3.1.
 - **Soft gate:** it can be acknowledged and is then journaled.
 - **Server:** recomputed from the intaglio mesh already sent with the export.
   Tool and factor are checked against the case journal and the profile
@@ -184,6 +192,12 @@ intaglio, because the intaglio is built first.
 **Existing cases and "not milled"** skip the step, and their geometry stays
 byte-identical. Their report says "tool access not checked". A new crown asks
 for the choice before the intaglio stage. There is no preselected tool.
+
+The server refuses an export whose crown has no choice but is not such an
+existing case: its `restoration-create` operation carries kernel 0.46.0 (the
+first with this step) or later, or the journal holds a choice. A crown without a
+create operation is accepted. The journal is written by the client, so this
+finds a choice that was left out, not a forged journal.
 
 ### 6. What the user sees
 

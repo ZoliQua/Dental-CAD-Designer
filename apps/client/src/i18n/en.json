@@ -482,7 +482,8 @@
       "PrepDieInvalidError": "The closed die failed validation and was refused. Repair the scan near the prep and try again.",
       "PrepDieCoverageError": "The die's certificate does not cover this inner surface: use a finer voxel pitch.",
       "CrownDieReplayMismatchError": "The saved die could not be reproduced from the scan, margin and axis. Prepare the die again.",
-      "IntaglioBindingError": "The fit surface was changed by hand, so QC cannot check it. Rebuild the shell to check it."
+      "IntaglioBindingError": "The fit surface was changed by hand, so QC cannot check it. Rebuild the shell to check it.",
+      "CrownDesignChangedError": "The crown was closed or loaded again, or its milling choice or material changed, while this step ran. The result was discarded: run the step again."
     },
     "prepDieTitle": "1 · Prepared die",
     "prepDieNote": "Cuts the closed prep die from the target scan around the margin. Every later step designs on it, never on the whole scan.",

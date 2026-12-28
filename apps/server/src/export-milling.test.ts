@@ -118,6 +118,11 @@ describe('a crown that is not milled', () => {
   it('is refused when its intaglio was built for a tool', () => {
     expect(verify(NOT_MILLED, [chose(NOT_MILLED), built(RELIEF)], undefined)).toBe('export-tool-mismatch');
   });
+
+  it('is refused when its latest intaglio op did not make the saved intaglio, or there is none (r1 minor 3)', () => {
+    expect(verify(NOT_MILLED, [chose(NOT_MILLED), built(), built({}, 'other')], undefined)).toBe('export-tool-mismatch');
+    expect(verify(NOT_MILLED, [chose(NOT_MILLED)], undefined)).toBe('export-tool-mismatch');
+  });
 });
 
 describe('a crown without a choice', () => {

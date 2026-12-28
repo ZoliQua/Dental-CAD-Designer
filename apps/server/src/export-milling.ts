@@ -18,7 +18,8 @@
 //
 // The saved restoration must also agree with the journal: the latest
 // `CROWN_MANUFACTURING_OP` holds the same choice, and the latest
-// `CROWN_INNER_SURFACE_OP` made the saved intaglio with this tool and factor.
+// `CROWN_INNER_SURFACE_OP` made the saved intaglio, with this tool and factor or
+// with none.
 //
 // ## A crown without a choice
 //
@@ -126,6 +127,15 @@ export function verifyCrownExportTool(
     }
   }
 
+  // Whatever the choice, the op that says how the intaglio was built must be the
+  // one that made it. A case without a choice may be older than that rule.
+  if (manufacturing && (!intaglioOp || intaglioOp.outputHashes[0] !== restoration.stages.innerSurface)) {
+    throw toolMismatch('the latest journaled inner surface is not the saved one', {
+      savedIntaglioHash: restoration.stages.innerSurface ?? null,
+      journaledIntaglioHash: intaglioOp?.outputHashes[0] ?? null,
+    });
+  }
+
   if (manufacturing?.method !== 'milled' || !tool) {
     if (riding) throw toolMismatch('qcContext.toolAccess is present, but the crown is not milled', { riding });
     if (intaglioOp?.params['radiusMm'] !== undefined) {
@@ -137,15 +147,9 @@ export function verifyCrownExportTool(
   }
 
   if (!riding) throw toolMismatch('the crown is milled, but qcContext.toolAccess is missing', {});
-  if (!intaglioOp || intaglioOp.outputHashes[0] !== restoration.stages.innerSurface) {
-    throw toolMismatch('no journaled operation made the saved inner surface', {
-      savedIntaglioHash: restoration.stages.innerSurface ?? null,
-      journaledIntaglioHash: intaglioOp?.outputHashes[0] ?? null,
-    });
-  }
   const { enlargementFactor } = manufacturing;
   const radiusMm = effectiveToolRadiusMm({ ...tool, enlargementFactor });
-  const journal = intaglioOp.params;
+  const journal = intaglioOp?.params ?? {};
   // [field, what was sent or journaled, what it must be]
   const checks: readonly (readonly [string, unknown, unknown])[] = [
     ['toolAccess.radiusMm', riding.radiusMm, radiusMm],

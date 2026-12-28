@@ -15,7 +15,8 @@ import '../i18n';
 import { caseStore } from '../engine/caseStore';
 import { crownDesignEngine } from '../engine/crownDesign';
 import { buildFrustum, boxMesh, marginCircleVecs } from '../engine/crownGeometry';
-import { setManufacturing } from '../engine/manufacturing';
+import { KNOWN_MILLING_PROFILES, setManufacturing } from '../engine/manufacturing';
+import { KNOWN_PROFILES } from '../engine/materialProfile';
 import { createRestoration } from '../engine/restorations';
 import { type MeshStats } from '../engine/repair';
 import { useCrownStore } from '../state/crownStore';
@@ -240,6 +241,23 @@ describe('CrownDesignPanel — browser-lane critical path (real WorkerPool, synt
     expect(screen.getByTestId('crown-error-hint').textContent).toContain('check that the margin lies on this scan');
     expect(restoration(id).stages.prepDie).toBeUndefined();
     expect(screen.getByTestId('crown-innerSurface-blocked')).toBeTruthy();
+  }, 60_000);
+
+  it('the inner surface button follows the material (ADR-028, r1 I2)', async () => {
+    const user = userEvent.setup();
+    const id = setupCrownCase();
+    const { id: profileId, version, checksum } = KNOWN_MILLING_PROFILES[0]!;
+    setManufacturing(id, { method: 'milled', millingProfile: { id: profileId, version, checksum }, enlargementFactor: 1.25 });
+    caseStore.setMaterialProfile(KNOWN_PROFILES[1]!.id);
+    render(<CrownDesignPanel />);
+    await user.selectOptions(screen.getByTestId('crown-restoration-select'), id);
+    await user.click(screen.getByTestId('crown-start-button'));
+    await user.click(screen.getByTestId('crown-prepdie-run'));
+    await waitFor(() => expect(screen.getByTestId('crown-prepdie-readout')).toBeTruthy(), { timeout: 30_000 });
+    expect(screen.getByTestId('crown-innerSurface-blocked').textContent).toContain('does not fit the material');
+    act(() => caseStore.setMaterialProfile(KNOWN_PROFILES[0]!.id));
+    expect(screen.queryByTestId('crown-innerSurface-blocked')).toBeNull();
+    expect((screen.getByTestId('crown-inner-run') as HTMLButtonElement).disabled).toBe(false);
   }, 60_000);
 
   it('names the missing milling choice as the reason the inner surface is blocked (ADR-028)', async () => {

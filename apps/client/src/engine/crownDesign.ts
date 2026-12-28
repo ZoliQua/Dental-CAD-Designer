@@ -144,6 +144,19 @@ export class CrownNoSessionError extends Error {
   }
 }
 
+/** What a stage started from is gone: the crown was closed, opened again or
+ * loaded anew, or its milling choice or material changed. The result belongs to
+ * the old design, so it is discarded. */
+export class CrownDesignChangedError extends Error {
+  constructor(readonly stage: CrownStage) {
+    super(`crownDesign: the design changed while stage "${stage}" ran, so its result was discarded; run the stage again`);
+    this.name = 'CrownDesignChangedError';
+  }
+}
+
+/** Waits for a part of a stage's work; see `watchDesign`. */
+type Still = <T>(work: Promise<T>) => Promise<T>;
+
 interface DerivedMesh {
   positions: Float64Array;
   indices: Uint32Array;
@@ -371,8 +384,9 @@ class CrownDesignEngine {
    * session's FDI and publishes what was found, so the panel can show it
    * whichever template is selected. Never throws. */
   async refreshLibraryAnatomy(): Promise<void> {
+    const session = this.session;
     const resolved = await this.lookupLibraryAnatomy();
-    if (this.session) this.publish({ libraryAnatomy: resolved.source });
+    if (this.session && this.session === session) this.publish({ libraryAnatomy: resolved.source });
   }
 
   /** The latest journaled template choice for this restoration. */
@@ -503,7 +517,11 @@ class CrownDesignEngine {
       active: true,
       error: null,
       errorStage: null,
-      capture: this.captureState(),
+      // What the previous session still runs does not block this one; its
+      // results are discarded (`watchDesign`).
+      busyStage: null,
+      morphBusy: false,
+      capture: { ...this.captureState(), busy: null },
       libraryAnatomy: null,
       useLibraryAnatomy: this.libraryAnatomySelected(),
       prepDie: this.journaledDieSummary(),
@@ -531,12 +549,63 @@ class CrownDesignEngine {
     return this.session?.restorationId === restorationId && useCrownStore.getState().busyStage !== null;
   }
 
+  /** The material of the case changed: the gates depend on it, and the case has
+   * dropped its QC report. */
+  materialChanged(): void {
+    const restoration = caseStore.getDocument().restorations.find((r) => r.id === this.session?.restorationId);
+    if (!restoration) return;
+    if (restoration.qc === null) this.publish({ qc: null });
+    this.refreshGates();
+  }
+
   /** The milling choice of a restoration changed (manufacturing.ts, which
    * updated the document): drops what the session built for the old one. */
   manufacturingChanged(restorationId: string): void {
     if (this.session?.restorationId !== restorationId) return;
     this.invalidateDownstream(downstreamInvalidations('prepDie'));
     this.refreshGates();
+  }
+
+  // ---- results that come too late ---------------------------------------
+
+  /**
+   * A stage calls this when it starts, and wraps every `await` in what it gets
+   * back. That throws `CrownDesignChangedError` once the design the stage
+   * started from is gone, before anything is stored. `busyStage` alone cannot
+   * keep the design still: closing the crown resets it while the job runs on.
+   *
+   * `reads` says what the stage depends on besides the session. The values are
+   * compared by reference: a choice that was changed and changed back has
+   * dropped the earlier stages, too.
+   */
+  private watchDesign(session: Session, stage: CrownStage, reads: 'session' | 'choice' | 'choiceAndMaterial' = 'choice'): Still {
+    const choice = (): unknown =>
+      caseStore.getDocument().restorations.find((r) => r.id === session.restorationId)?.manufacturing;
+    const material = (): unknown => caseStore.getDocument().settings;
+    const [choiceAtStart, materialAtStart] = [choice(), material()];
+    const check = (): void => {
+      if (
+        this.session !== session ||
+        (reads !== 'session' && choice() !== choiceAtStart) ||
+        (reads === 'choiceAndMaterial' && material() !== materialAtStart)
+      ) {
+        throw new CrownDesignChangedError(stage);
+      }
+    };
+    return async (work) => {
+      try {
+        return await work;
+      } finally {
+        check(); // also instead of an error of the work: it is about the old design
+      }
+    };
+  }
+
+  /** Publishes a job's progress while its session is the current one. */
+  private progressOf(session: Session): (fraction: number) => void {
+    return (progress) => {
+      if (this.session === session) this.publish({ progress });
+    };
   }
 
   // ---- publishing -------------------------------------------------------
@@ -686,7 +755,7 @@ class CrownDesignEngine {
     const result = await this.pool().run(
       'extractPrepDie',
       { contentHash: session.scanHash, marginLoop: session.marginLoopFlat, insertionAxis: session.insertionAxis },
-      { affinityKey: session.scanHash, onProgress: (f) => this.publish({ progress: f }) },
+      { affinityKey: session.scanHash, onProgress: this.progressOf(session) },
     );
     const contentHash = await this.hashMesh(result.positions, result.indices);
     return {
@@ -711,9 +780,10 @@ class CrownDesignEngine {
   async runPrepDie(): Promise<void> {
     const session = this.requireSession();
     this.publish({ busyStage: 'prepDie', progress: 0, error: null, errorStage: null });
+    const still = this.watchDesign(session, 'prepDie');
     try {
       this.assertRunnable('prepDie');
-      const { die, result } = await this.extractDie(session);
+      const { die, result } = await still(this.extractDie(session));
       session.die = die;
       session.dieBvhBuilt = false;
       // The certificate is journaled as `null` when the scan closed the die
@@ -748,7 +818,7 @@ class CrownDesignEngine {
       this.publish({ busyStage: null, progress: 1, prepDie: this.journaledDieSummary() });
       this.refreshGates();
     } catch (error) {
-      this.failStage('prepDie', error);
+      this.failStage(session, 'prepDie', error);
       throw error;
     }
   }
@@ -824,24 +894,25 @@ class CrownDesignEngine {
     const pitchMm = opts.pitchMm ?? DEFAULT_OFFSET_VOXEL_PITCH_MM;
     this.publish({ busyStage: 'innerSurface', progress: 0, error: null, errorStage: null });
     try {
-      // Inside the try, as in runQc: the panel's gates do not follow a change of
-      // the material, so the click can come while the stage is blocked.
       this.assertRunnable('innerSurface');
       const material = this.materialProfile();
       const { manufacturing } = this.restoration();
       const tool = resolveMillingTool(this.restoration(), material);
-      const die = await this.requireDie('innerSurface');
+      const still = this.watchDesign(session, 'innerSurface', tool ? 'choiceAndMaterial' : 'choice');
+      const die = await still(this.requireDie('innerSurface'));
       if (!session.dieBvhBuilt) {
         const positionsCopy = die.positions.slice();
         const indicesCopy = die.indices.slice();
-        await this.pool().run(
-          'buildBvh',
-          { contentHash: die.contentHash, positions: positionsCopy, indices: indicesCopy },
-          { transfer: [positionsCopy.buffer, indicesCopy.buffer], affinityKey: die.contentHash },
+        await still(
+          this.pool().run(
+            'buildBvh',
+            { contentHash: die.contentHash, positions: positionsCopy, indices: indicesCopy },
+            { transfer: [positionsCopy.buffer, indicesCopy.buffer], affinityKey: die.contentHash },
+          ),
         );
         session.dieBvhBuilt = true;
       }
-      const result = await this.pool().run(
+      const result = await still(this.pool().run(
         'innerSurface',
         {
           contentHash: die.contentHash,
@@ -855,9 +926,9 @@ class CrownDesignEngine {
           prepDieCertificate: die.certificate,
           ...(tool ? { milling: { tool, marginExclusionMm: material.marginExclusionMm } } : {}),
         },
-        { affinityKey: die.contentHash, onProgress: (f) => this.publish({ progress: f }) },
-      );
-      const contentHash = await this.hashMesh(result.positions, result.indices);
+        { affinityKey: die.contentHash, onProgress: this.progressOf(session) },
+      ));
+      const contentHash = await still(this.hashMesh(result.positions, result.indices));
       const relief = result.toolRelief;
       session.inner = { positions: result.positions, indices: result.indices, contentHash };
       session.innerToolAccess =
@@ -903,7 +974,7 @@ class CrownDesignEngine {
       });
       this.refreshGates();
     } catch (error) {
-      this.failStage('innerSurface', error);
+      this.failStage(session, 'innerSurface', error);
       throw error;
     }
   }
@@ -1009,21 +1080,23 @@ class CrownDesignEngine {
     const record = scanNode ? caseStore.getMeshRecord(scanNode.meshId) : undefined;
     if (!scanNode || !record) throw new CrownCaptureUnavailableError('noArchScan');
     this.publishCapture(side);
+    const still = this.watchDesign(session, 'anatomy', 'session');
     try {
-      const capture = await runNeighbourCapture(this.pool(), {
+      const capture = await still(runNeighbourCapture(this.pool(), {
         side,
         scanNode,
         scan: record,
         seed: pick,
         marginLoopFlat: session.marginLoopFlat,
         insertionAxis: session.insertionAxis,
-      });
+      }));
       session.captures[side] = capture;
       this.commitCapture(NEIGHBOUR_CAPTURE_OP, capture);
       this.publishCapture(null);
     } catch (error) {
-      this.publishCapture(null);
-      this.failStage('anatomy', error);
+      // Not `failStage`: a stage may run beside a capture.
+      if (this.session === session) this.publishCapture(null);
+      this.surfaceError('anatomy', error);
       throw error;
     }
   }
@@ -1040,19 +1113,21 @@ class CrownDesignEngine {
     const record = scanNode ? caseStore.getMeshRecord(scanNode.meshId) : undefined;
     if (!scanNode || !record) throw new CrownCaptureUnavailableError('noOppositeArch');
     this.publishCapture('antagonist');
+    const still = this.watchDesign(session, 'anatomy', 'session');
     try {
-      const capture = await runAntagonistCapture(this.pool(), {
+      const capture = await still(runAntagonistCapture(this.pool(), {
         scanNode,
         scan: record,
         marginLoopFlat: session.marginLoopFlat,
         insertionAxis: session.insertionAxis,
-      });
+      }));
       session.captures.antagonist = capture;
       this.commitCapture(ANTAGONIST_CONFIRM_OP, capture);
       this.publishCapture(null);
     } catch (error) {
-      this.publishCapture(null);
-      this.failStage('anatomy', error);
+      // Not `failStage`: a stage may run beside a capture.
+      if (this.session === session) this.publishCapture(null);
+      this.surfaceError('anatomy', error);
       throw error;
     }
   }
@@ -1220,17 +1295,27 @@ class CrownDesignEngine {
 
   /** Auto-places the built-in library tooth (no manual override). */
   async placeAnatomyAuto(): Promise<void> {
-    await this.restoreJournaledCaptures();
-    await this.restoreJournaledDie();
-    await this.placeAnatomy(this.buildAnatomyInput(undefined, await this.resolveAnatomy()));
+    await this.placeTemplate(undefined);
   }
 
   /** Commits a manual gizmo transform (one coalesced op — the whole drag is
    * one gesture). */
   async commitAnatomyTransform(override: NonNullable<AnatomyPlacementInput['manualOverride']>): Promise<void> {
-    await this.restoreJournaledCaptures();
-    await this.restoreJournaledDie();
-    await this.placeAnatomy(this.buildAnatomyInput(override, await this.resolveAnatomy()));
+    await this.placeTemplate(override);
+  }
+
+  private async placeTemplate(override: AnatomyPlacementInput['manualOverride']): Promise<void> {
+    const still = this.watchDesign(this.requireSession(), 'anatomy');
+    let input: AnatomyPlacementInput;
+    try {
+      await still(this.restoreJournaledCaptures());
+      await still(this.restoreJournaledDie());
+      input = this.buildAnatomyInput(override, await still(this.resolveAnatomy()));
+    } catch (error) {
+      this.surfaceError('anatomy', error);
+      throw error;
+    }
+    await this.placeAnatomy(input);
   }
 
   /**
@@ -1244,9 +1329,10 @@ class CrownDesignEngine {
     this.assertRunnable('anatomy');
     const manual = input.manualOverride !== undefined;
     this.publish({ busyStage: 'anatomy', progress: 0, error: null, errorStage: null });
+    const still = this.watchDesign(session, 'anatomy');
     try {
       const heightDatum = this.neighbourOcclusalDatum(session, input);
-      const result = await this.pool().run('placeAnatomy', {
+      const result = await still(this.pool().run('placeAnatomy', {
         ...(heightDatum.datum !== null ? { neighbourOcclusalDatum: heightDatum.datum } : {}),
         canonicalFrame: input.library.canonicalFrame,
         libraryPositions: input.library.positions,
@@ -1258,7 +1344,7 @@ class CrownDesignEngine {
         antagonistPositions: input.antagonist?.positions ?? null,
         landmarks: input.library.landmarks,
         manualOverride: input.manualOverride,
-      });
+      }));
       // Phase 10 Task 5 (ADR-023 Decision 2): a library template is fitted to
       // the margin before it becomes the anatomy. When it cannot be — no
       // cervical ring, a refused fit, a residual over the bound — the built-in
@@ -1269,7 +1355,7 @@ class CrownDesignEngine {
         if (ring === null) {
           return await this.placeAnatomy(this.buildAnatomyInput(input.manualOverride, builtin('noCervicalRing', null)));
         }
-        const fitted = await this.pool().run('fitCervicalRing', {
+        const fitted = await still(this.pool().run('fitCervicalRing', {
           positions: result.positions,
           indices: result.indices,
           cervicalRing: ring,
@@ -1280,7 +1366,7 @@ class CrownDesignEngine {
           minWallThicknessMm: session.params.minWallThicknessMm,
           maxResidualMm: CERVICAL_FIT_MAX_RESIDUAL_MM,
           ringSplitToleranceMm: CERVICAL_RING_SPLIT_TOLERANCE_MM,
-        });
+        }));
         if (!fitted.ok) {
           return await this.placeAnatomy(
             this.buildAnatomyInput(input.manualOverride, builtin('fitRefused', `${fitted.reason}: ${fitted.message}`)),
@@ -1297,8 +1383,12 @@ class CrownDesignEngine {
         }
         fit = fitted;
       }
+      const placedHash = await still(this.hashMesh(result.positions, result.indices));
+      // The fit is its own journaled op: placed mesh in, fitted mesh out — the
+      // fitted mesh is the anatomy stage's output the morph consumes. Hashed
+      // before the first commit, so that both ops are stored or none.
+      const fittedHash = fit !== null ? await still(this.hashMesh(fit.positions, fit.indices)) : null;
       session.anatomyInput = input;
-      const placedHash = await this.hashMesh(result.positions, result.indices);
       session.placed = { positions: result.positions, indices: result.indices, contentHash: placedHash };
       // Placing anew invalidates any downstream morph/shell preview.
       session.morphOuter = null;
@@ -1331,10 +1421,7 @@ class CrownDesignEngine {
         ],
       );
       let cervicalFit: CervicalFitSummary | null = null;
-      if (fit !== null && input.cervicalRing) {
-        // The fit is its own journaled op: placed mesh in, fitted mesh out —
-        // the fitted mesh is the anatomy stage's output the morph consumes.
-        const fittedHash = await this.hashMesh(fit.positions, fit.indices);
+      if (fit !== null && fittedHash !== null && input.cervicalRing) {
         session.placed = { positions: fit.positions, indices: fit.indices, contentHash: fittedHash };
         cervicalFit = {
           errorBoundMm: fit.errorBoundMm,
@@ -1404,7 +1491,7 @@ class CrownDesignEngine {
       });
       this.refreshGates();
     } catch (error) {
-      this.failStage('anatomy', error);
+      this.failStage(session, 'anatomy', error);
       throw error;
     }
   }
@@ -1525,6 +1612,7 @@ class CrownDesignEngine {
   async runMorph(): Promise<void> {
     const session = this.requireSession();
     this.publish({ busyStage: 'morph', progress: 0, error: null, errorStage: null });
+    const still = this.watchDesign(session, 'morph');
     // P7-T1 fix round (19b class): sync validation inside the try — post-reload
     // the gate passes from the persisted anatomyPlacement hash while the
     // session fields are null; a pre-try throw would be a silent no-op.
@@ -1536,7 +1624,7 @@ class CrownDesignEngine {
       const planId = `${session.restorationId}:${session.placed.contentHash}`;
       const contacts = this.buildMorphContacts(session, session.anatomyInput);
       const strengths = useCrownStore.getState().strengths;
-      const result = await this.pool().run(
+      const result = await still(this.pool().run(
         'morphAnatomy',
         {
           planId,
@@ -1551,25 +1639,26 @@ class CrownDesignEngine {
           ...(session.cervicalRing !== null ? { fixedVertexIndices: [...session.cervicalRing] } : {}),
         },
         { affinityKey: planId },
-      );
+      ));
+      const contentHash = await still(this.hashMesh(result.positions, result.indices));
       session.morphPlanId = planId;
       // The initial morph COMPLETES the morph stage (writes stages.morphState
       // -> unblocks shell). Later slider commits re-write it (coalesced).
-      await this.applyMorphResult(session, result, strengths, true);
+      this.applyMorphResult(session, result, contentHash, strengths, true);
       this.refreshGates();
     } catch (error) {
-      this.failStage('morph', error);
+      this.failStage(session, 'morph', error);
       throw error;
     }
   }
 
-  private async applyMorphResult(
+  private applyMorphResult(
     session: Session,
     result: JobResultMap['morphAnatomy'],
+    contentHash: string,
     strengths: MorphStrengthsUi,
     journal: boolean,
-  ): Promise<void> {
-    const contentHash = await this.hashMesh(result.positions, result.indices);
+  ): void {
     session.morphOuter = { positions: result.positions, indices: result.indices, contentHash };
     session.shell = null;
     const input = session.anatomyInput;
@@ -1661,6 +1750,10 @@ class CrownDesignEngine {
    * at the current strengths via `resolveMorph`. Does NOT journal (it is the
    * interactive preview — journaling happens on the explicit commit). The
    * morph plan must already be cached (`runMorph` ran first).
+   *
+   * A preview is not a stage: it does not touch `busyStage`. If the crown, its
+   * anatomy or a stage has moved on when it lands, it is dropped without an
+   * error; the user has done something else since.
    */
   async previewMorphStrengths(strengths: MorphStrengthsUi): Promise<void> {
     const session = this.requireSession();
@@ -1668,20 +1761,25 @@ class CrownDesignEngine {
     // Fire-and-forget on every slider move (CrownDesignPanel), so a worker
     // rejection here is swallowed by the UI's `run()` wrapper. Without this
     // try/catch a reject would leave `morphBusy` stuck true forever (the
-    // "updating…" indicator sticks on) and hide the error. `failStage` clears
-    // `morphBusy` AND surfaces the error, matching `commitMorphStrengths`.
+    // "updating…" indicator sticks on) and hide the error.
+    const planId = session.morphPlanId;
     try {
-      if (!session.morphPlanId) {
+      if (!planId) {
         throw new CrownStageOrderError('morph', 'anatomyIncomplete');
       }
-      const result = await this.pool().run(
-        'resolveMorph',
-        { planId: session.morphPlanId, strengths, computeHeatmaps: true },
-        { affinityKey: session.morphPlanId },
-      );
-      await this.applyMorphResult(session, result, strengths, false);
+      const result = await this.pool().run('resolveMorph', { planId, strengths, computeHeatmaps: true }, { affinityKey: planId });
+      const contentHash = await this.hashMesh(result.positions, result.indices);
+      if (this.session !== session) return;
+      if (session.morphPlanId === planId && useCrownStore.getState().busyStage === null) {
+        this.applyMorphResult(session, result, contentHash, strengths, false);
+      } else {
+        this.publish({ morphBusy: false });
+      }
     } catch (error) {
-      this.failStage('morph', error);
+      if (this.session === session) {
+        this.publish({ morphBusy: false });
+        this.surfaceError('morph', error);
+      }
       throw error;
     }
   }
@@ -1699,16 +1797,18 @@ class CrownDesignEngine {
       throw new CrownStageOrderError('morph', 'anatomyIncomplete');
     }
     this.publish({ strengths, busyStage: 'morph', error: null, errorStage: null });
+    const still = this.watchDesign(session, 'morph');
     try {
-      const result = await this.pool().run(
+      const result = await still(this.pool().run(
         'resolveMorph',
         { planId: session.morphPlanId, strengths, computeHeatmaps: true },
         { affinityKey: session.morphPlanId },
-      );
-      await this.applyMorphResult(session, result, strengths, true);
+      ));
+      const contentHash = await still(this.hashMesh(result.positions, result.indices));
+      this.applyMorphResult(session, result, contentHash, strengths, true);
       this.refreshGates();
     } catch (error) {
-      this.failStage('morph', error);
+      this.failStage(session, 'morph', error);
       throw error;
     }
   }
@@ -1727,6 +1827,7 @@ class CrownDesignEngine {
   async constructShell(opts: { autoThicken?: boolean } = {}): Promise<void> {
     const session = this.requireSession();
     this.publish({ busyStage: 'shell', progress: 0, error: null, errorStage: null });
+    const still = this.watchDesign(session, 'shell');
     // P7-T1 fix round (19b class): sync validation inside the try — post-reload
     // the gate passes from the persisted morphState hash while the session
     // fields are null; a pre-try throw would be a silent no-op.
@@ -1736,7 +1837,7 @@ class CrownDesignEngine {
         throw new CrownStageOrderError('shell', 'morphIncomplete');
       }
       const autoThicken = opts.autoThicken ?? false;
-      const result = await this.pool().run('constructShell', {
+      const result = await still(this.pool().run('constructShell', {
         outerPositions: session.morphOuter.positions,
         outerIndices: session.morphOuter.indices,
         innerPositions: session.inner.positions,
@@ -1749,8 +1850,8 @@ class CrownDesignEngine {
         // A fitted library template is trimmed along its cervical ring (Phase
         // 10 Task 5); everything else keeps the margin-plane trim.
         ...(session.cervicalRing !== null ? { outerCervicalRing: [...session.cervicalRing] } : {}),
-      });
-      const contentHash = await this.hashMesh(result.positions, result.indices);
+      }));
+      const contentHash = await still(this.hashMesh(result.positions, result.indices));
       session.shell = { positions: result.positions, indices: result.indices, contentHash };
       session.shellOuterUsed = { positions: result.outerUsedPositions, indices: result.outerUsedIndices };
       session.shellThicknessHeatmap = result.thicknessHeatmap;
@@ -1794,7 +1895,7 @@ class CrownDesignEngine {
       });
       this.refreshGates();
     } catch (error) {
-      this.failStage('shell', error);
+      this.failStage(session, 'shell', error);
       throw error;
     }
   }
@@ -1820,6 +1921,7 @@ class CrownDesignEngine {
   async applySculptStroke(stroke: { center: Vec3; radiusMm: number; strength: number; brush: SculptBrushType }): Promise<void> {
     const session = this.requireSession();
     this.publish({ busyStage: 'freeform', progress: 0, error: null, errorStage: null });
+    const still = this.watchDesign(session, 'freeform');
     // P7-T1 fix round (19b class): the sync order check + session-shape check
     // live INSIDE the try — post-reload the freeform gate passes from the
     // persisted stages.finalMesh hash while `session.shell`/`session.inner` are
@@ -1832,7 +1934,7 @@ class CrownDesignEngine {
         throw new CrownStageOrderError('freeform', 'shellIncomplete');
       }
       const unlock = !useCrownStore.getState().outerLock;
-      const result = await this.pool().run('applySculptStroke', {
+      const result = await still(this.pool().run('applySculptStroke', {
         shellPositions: session.shell.positions,
         shellIndices: session.shell.indices,
         innerPositions: session.inner.positions,
@@ -1840,9 +1942,9 @@ class CrownDesignEngine {
         strokes: [stroke],
         marginLoop: session.marginLoopFlat,
         unlockFitSurface: unlock,
-      });
+      }));
       const priorShellHash = session.shell.contentHash;
-      const contentHash = await this.hashMesh(result.positions, result.indices);
+      const contentHash = await still(this.hashMesh(result.positions, result.indices));
       session.shell = { positions: result.positions, indices: result.indices, contentHash };
       this.commitStage(
         'freeform',
@@ -1872,7 +1974,7 @@ class CrownDesignEngine {
       });
       this.refreshGates();
     } catch (error) {
-      this.failStage('freeform', error);
+      this.failStage(session, 'freeform', error);
       throw error;
     }
   }
@@ -1889,6 +1991,7 @@ class CrownDesignEngine {
   async runQc(): Promise<void> {
     const session = this.requireSession();
     this.publish({ busyStage: 'qc', progress: 0, error: null, errorStage: null });
+    const still = this.watchDesign(session, 'qc', 'choiceAndMaterial');
     // P7-T1 (the 19b sibling sweep): the synchronous order check + session-
     // shape check live INSIDE the try — a pre-try throw (e.g. persisted stage
     // hashes without session state, after a reload) would escape `failStage`
@@ -1905,7 +2008,7 @@ class CrownDesignEngine {
       // e.max runs e.max's thresholds. Falls back to zirconia for the
       // empty/unset-material default (bit-identical to the pre-picker behavior).
       const profile = resolveFullMaterialProfile(document);
-      const { report } = await this.pool().run('runQc', {
+      const { report } = await still(this.pool().run('runQc', {
         crownPositions: session.shell.positions,
         crownIndices: session.shell.indices,
         innerPositions: session.inner.positions,
@@ -1938,12 +2041,12 @@ class CrownDesignEngine {
         kernelVersion: KERNEL_VERSION,
         profileVersion,
         journalHash: session.shell.contentHash,
-      });
+      }));
       this.commitQc(report, 'crown-qc', { passed: report.passed, gateCount: report.gates.length });
       this.publish({ busyStage: null, progress: 1, qc: report });
       this.refreshGates();
     } catch (error) {
-      this.failStage('qc', error);
+      this.failStage(session, 'qc', error);
       throw error;
     }
   }
@@ -1957,6 +2060,7 @@ class CrownDesignEngine {
   async acknowledgeGate(gate: string): Promise<void> {
     const session = this.requireSession();
     this.publish({ busyStage: 'qc', error: null, errorStage: null });
+    const still = this.watchDesign(session, 'qc', 'choiceAndMaterial');
     // Same defense as runQc (P7-T1): no pre-try synchronous escape.
     try {
       const restoration = this.restoration();
@@ -1968,7 +2072,7 @@ class CrownDesignEngine {
       const document = caseStore.getDocument();
       const profileVersion = resolveProfileVersion(document);
       const profile = resolveFullMaterialProfile(document);
-      const { report } = await this.pool().run('runQc', {
+      const { report } = await still(this.pool().run('runQc', {
         crownPositions: session.shell.positions,
         crownIndices: session.shell.indices,
         innerPositions: session.inner.positions,
@@ -2001,12 +2105,12 @@ class CrownDesignEngine {
         profileVersion,
         journalHash: session.shell.contentHash,
         acknowledgedGates,
-      });
+      }));
       this.commitQc(report, 'crown-qc-ack', { acknowledgedGate: gate, acknowledgedGates });
       this.publish({ busyStage: null, qc: report });
       this.refreshGates();
     } catch (error) {
-      this.failStage('qc', error);
+      this.failStage(session, 'qc', error);
       throw error;
     }
   }
@@ -2103,9 +2207,16 @@ class CrownDesignEngine {
 
   // ---- failure surfacing ------------------------------------------------
 
-  private failStage(stage: CrownStage, error: unknown): void {
+  private surfaceError(stage: CrownStage, error: unknown): void {
     const message = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
-    this.publish({ busyStage: null, morphBusy: false, error: message, errorStage: stage });
+    this.publish({ error: message, errorStage: stage });
+  }
+
+  /** A stage of `session` failed. It ends `busyStage` only in its own session:
+   * another one may run a stage by now. */
+  private failStage(session: Session, stage: CrownStage, error: unknown): void {
+    if (this.session === session) this.publish({ busyStage: null, morphBusy: false });
+    this.surfaceError(stage, error);
   }
 
   clearError(): void {
@@ -2235,6 +2346,12 @@ function toRenderPositions(positions: Float64Array, offset: readonly [number, nu
 /** The single shared crown-design controller for the whole client (mirrors
  * engine/axis.ts's `axisEngine` singleton). */
 export const crownDesignEngine = new CrownDesignEngine();
+
+// A loaded document is another design, even if it is the same case.
+caseStore.onDocumentLoad(() => crownDesignEngine.clear());
+useCaseStore.subscribe((state, previous) => {
+  if (state.document.settings !== previous.document.settings) crownDesignEngine.materialChanged();
+});
 
 /** Re-export so the panel can subscribe without importing the state module
  * twice (mirrors other panels' import style). */

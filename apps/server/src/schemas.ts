@@ -274,13 +274,6 @@ const restorationStagesSchema = {
   },
 } as const;
 
-// schemaVersion 2 (Phase 3 Task 2): tightened to the REAL shared-types
-// `Restoration` shape end-to-end — `pontics`/`targetNodeId` (this task's new
-// fields), `teeth` restricted to the 32 valid FDI codes, `params` bounded per
-// PLAN.md §3, and `stages`/`qc` validated against their real (if not yet
-// producible) shapes rather than left permissive. Replaces this section's
-// prior "typed to its known top-level shape but left permissive on nested
-// fields" state (Phase 1) now that Phase 3 actually produces restorations.
 /** `Restoration.manufacturing` (ADR-028). Whether the tool exists and the factor
  * fits the material is checked at export (export-milling.ts). */
 const manufacturingSchema = {
@@ -309,6 +302,13 @@ const manufacturingSchema = {
   ],
 } as const;
 
+// schemaVersion 2 (Phase 3 Task 2): tightened to the REAL shared-types
+// `Restoration` shape end-to-end — `pontics`/`targetNodeId` (this task's new
+// fields), `teeth` restricted to the 32 valid FDI codes, `params` bounded per
+// PLAN.md §3, and `stages`/`qc` validated against their real (if not yet
+// producible) shapes rather than left permissive. Replaces this section's
+// prior "typed to its known top-level shape but left permissive on nested
+// fields" state (Phase 1) now that Phase 3 actually produces restorations.
 const restorationSchema = {
   type: 'object',
   required: [

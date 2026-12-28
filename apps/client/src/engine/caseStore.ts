@@ -80,6 +80,14 @@ class CaseStoreEngine {
    * operate on. */
   private selectedRestorationId: string | null = null;
 
+  private readonly loadListeners: (() => void)[] = [];
+
+  /** Calls `listener` whenever `loadDocument` installs another document, before
+   * it is published: a design session belongs to the document it began on. */
+  onDocumentLoad(listener: () => void): void {
+    this.loadListeners.push(listener);
+  }
+
   getDocument(): CaseDocument {
     return this.document;
   }
@@ -669,6 +677,7 @@ class CaseStoreEngine {
     this.document = document;
     this.selectedNodeId = null;
     this.selectedRestorationId = null;
+    for (const listener of this.loadListeners) listener();
     this.publish();
     this.publishSelection();
   }

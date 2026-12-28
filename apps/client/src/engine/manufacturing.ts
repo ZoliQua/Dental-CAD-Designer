@@ -8,6 +8,7 @@ import { crownDesignEngine } from './crownDesign';
 import { downstreamInvalidations } from './crownWorkflow';
 import { findMillingProfile, ManufacturingInvalidError, sameManufacturing } from './millingTool';
 
+export { KNOWN_MILLING_PROFILES } from '@dqcad/clinical-profiles';
 export { ManufacturingInvalidError, resolveMillingTool, type ManufacturingProblem } from './millingTool';
 
 /**

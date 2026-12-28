@@ -355,12 +355,14 @@ function samplePosition(field: ScalarGrid, ix: number, iy: number, iz: number): 
 }
 
 /** S, and how many of its vertices and triangles (the first ones) lie on the
- * cavity proper rather than on the continuation. */
+ * cavity proper rather than on the continuation (`extractCavitySurface`). */
 export interface CavitySurface extends Surface {
   readonly ownVertexCount: number;
   readonly ownTriangleCount: number;
 }
 
+/** Marching cubes of the cavity field at 0, with the walls continued below the
+ * crop plane. */
 export function extractCavitySurface(cavity: OpenCavity): CavitySurface {
   const { field, zCutIndex, belowCount } = cavity;
   const [nx, ny, nz] = field.dims;
