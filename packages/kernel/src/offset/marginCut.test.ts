@@ -142,6 +142,14 @@ function longestSkirtSpanMm(mesh: IndexedMesh, skirtTriangleCount: number, outli
   return longest;
 }
 
+function kernelDistance(die: IndexedMesh): SignedDistance {
+  const [bvh, pseudonormals] = [buildBvh(die), computePseudonormals(die)];
+  return (p) => {
+    const nearest = signedClosestPoint(die, bvh, pseudonormals, p);
+    return { distanceMm: nearest.signedDistance, foot: nearest.point };
+  };
+}
+
 /** Smallest signed distance of a dense sampling of the skirt, mm. */
 function lowestSkirtDistanceMm(mesh: IndexedMesh, skirtTriangleCount: number, signedDistance: SignedDistance): number {
   const steps = 6;
@@ -286,6 +294,18 @@ describe('marginOutline', () => {
     expect(() => marginOutline([[0, 0, 0], [1, 0, 0], [0, NaN, 0]])).toThrow(TypeError);
   });
 
+  it('refuses a point that is no point, instead of repeating its last answer', () => {
+    const outline = marginOutline(SQUARE);
+    for (const [x, y] of [[NaN, 0], [0, NaN], [Infinity, 0], [0, -Infinity]] as const) {
+      expect(() => outline.foot(x, y)).toThrow(RangeError);
+    }
+    // So far off that squared distances overflow: still the same answer each time.
+    outline.foot(1, 1.9);
+    const far = outline.foot(1e200, 0);
+    outline.foot(-1.9, 1);
+    expect(outline.foot(1e200, 0)).toEqual(far);
+  });
+
   /** The definition, without any index. */
   function footByFullScan(loop: readonly Vec3[], x: number, y: number): MarginFoot {
     const count = loop.length;
@@ -423,7 +443,7 @@ describe('clipAtMargin', () => {
   it('separates two hills that touch in one vertex on the cut', () => {
     const small = marginOutline([[-0.01, 0.9, 0], [0.01, 0.9, 0], [0, 0.92, 0]]);
     // Hills along ±x, valleys along ±y, the saddle exactly on the cut; +x is higher.
-    const saddle = heightField(0.8, 16, (x, y) => CUT_MM + x * x - y * y + (x > 0 ? 0.1 * x : 0));
+    const saddle = heightField(0.8, 16, (x, y) => CUT_MM + (0.4 - x * x) * x * x - y * y + (x > 0 ? 0.1 * x * x : 0));
     const clipped = clipAtMargin(saddle, small, CUT_MM);
     expect(findNonManifoldVertices(clipped)).toEqual([]);
     expect(analyzeMesh(clipped).componentCount).toBe(1);
@@ -439,6 +459,44 @@ describe('clipAtMargin', () => {
     expect(caught(() => clipAtMargin(toMesh([], []), outside, CUT_MM)).reason).toBe('emptyPatch');
   });
 
+  /** The triangles of `mesh` whose corners all pass. */
+  function part(mesh: IndexedMesh, keep: (p: Vec3) => boolean): IndexedMesh {
+    const kept: Triangle[] = [];
+    for (let t = 0; t < mesh.indices.length; t += 3) {
+      const corners = [mesh.indices[t]!, mesh.indices[t + 1]!, mesh.indices[t + 2]!] as const;
+      if (corners.every((v) => keep(vertexOf(mesh, v)))) kept.push(corners);
+    }
+    return { positions: mesh.positions, indices: Uint32Array.from(kept.flat()) };
+  }
+
+  it.each([2.3, 2, 1.5])('refuses a surface that ends above the cut, at x = %d', (end) => {
+    const planar = marginOutline(coneMargin(() => 2.5));
+    const error = caught(() => clipAtMargin(part(surface, (p) => p[0] <= end), planar, CUT_MM));
+    expect(error.reason).toBe('notAtTheCut');
+    // The point is on the surface's own edge, above the cut.
+    expect(error.pointMm[0]).toBeGreaterThan(end - 0.1);
+    expect(marginCutValue(planar, error.pointMm)).toBeGreaterThan(CUT_MM);
+  });
+
+  it('refuses a surface with a hole above the cut', () => {
+    const error = caught(() => clipAtMargin(part(surface, (p) => Math.hypot(p[0] - 1, p[1]) > 0.2), outline, CUT_MM));
+    expect(error.reason).toBe('notAtTheCut');
+    expect(distance(error.pointMm, [1, 0, error.pointMm[2]])).toBeLessThan(0.35);
+  });
+
+  it('accepts a surface that ends below the cut', () => {
+    const planar = marginOutline(coneMargin(() => 2.5));
+    expectCleanDisc(clipAtMargin(part(surface, (p) => p[0] <= 2.6), planar, CUT_MM));
+  });
+
+  it('refuses vertices that are no points', () => {
+    for (const d of [0, 1, 2]) {
+      const positions = surface.positions.slice();
+      positions[300 + d] = d === 1 ? Infinity : NaN;
+      expect(() => clipAtMargin({ positions, indices: surface.indices }, outline, CUT_MM)).toThrow(RangeError);
+    }
+  });
+
   it('refuses a cut length that is no length', () => {
     for (const cutMm of [0, -1, NaN, Infinity]) expect(() => clipAtMargin(surface, outline, cutMm)).toThrow(RangeError);
   });
@@ -448,9 +506,11 @@ describe('skirtAlongMargin', () => {
   it.each([0, 0.5, 1.5])('joins the cut to the exact margin on a cone, margin drop %d mm', (dropMm) => {
     const outline = marginOutline(wavyConeMargin(dropMm));
     const patch = clipAtMargin(coneIntaglio(), outline, CUT_MM);
-    const { mesh, skirtTriangleCount, intermediateRings } = skirtOnCone(patch, outline);
+    const { mesh, skirtTriangleCount, intermediateRings, lowestSampleMm } = skirtOnCone(patch, outline);
 
     expect(intermediateRings).toBe(0);
+    expect(lowestSampleMm).toBeGreaterThan(0); // off the margin's own line, a clean die is clear
+    expect(lowestSampleMm).toBeLessThan(GAP_MM / 3);
     expect(skirtTriangleCount).toBe((mesh.indices.length - patch.indices.length) / 3);
     expect(skirtTriangleCount).toBe(boundaryRings(patch)[0]!.length + outline.loop.length);
     expect(mesh.positions.subarray(0, patch.positions.length)).toEqual(patch.positions);
@@ -526,10 +586,10 @@ describe('skirtAlongMargin', () => {
     return toMesh(points, triangles);
   }
 
-  function skirtOnRim(degrees: (a: number) => number, cutMm: number): ReturnType<typeof skirtAlongMargin> & { outline: MarginOutline } {
+  function skirtOnRim(degrees: (a: number) => number, cutMm: number, signedDistance = rimDistance): ReturnType<typeof skirtAlongMargin> & { outline: MarginOutline } {
     const outline = marginOutline(rimMargin(degrees));
     const patch = clipAtMargin(rimIntaglio(), outline, cutMm);
-    const options = { cutMm, signedDistance: rimDistance, marginalGapMm: GAP_MM };
+    const options = { cutMm, signedDistance, marginalGapMm: GAP_MM };
     return { ...skirtAlongMargin(patch, outline, options), outline };
   }
 
@@ -560,48 +620,180 @@ describe('skirtAlongMargin', () => {
     expect(lowestSkirtDistanceMm(mesh, skirtTriangleCount, rimDistance)).toBeGreaterThan(-1e-3);
   });
 
+  it('does the same with the kernel\'s distance to a mesh of that die', () => {
+    const profile: [number, number][] = [[DISC_MM / 2, RIM_MM]];
+    for (let i = 0; i <= 90; i++) {
+      const a = Math.PI * (0.5 - i / 90);
+      profile.push([DISC_MM + RIM_MM * detCos(a), RIM_MM * detSin(a)]);
+    }
+    profile.push([DISC_MM / 2, -RIM_MM]);
+    const around = 400;
+    const points: Vec3[] = [[0, 0, RIM_MM], [0, 0, -RIM_MM]];
+    const triangles: Triangle[] = [];
+    const at = (ring: number, i: number): number => 2 + ring * around + (i % around);
+    profile.forEach(([r, z], ring) => {
+      for (let i = 0; i < around; i++) {
+        const a = (2 * Math.PI * i) / around;
+        points.push([r * detCos(a), r * detSin(a), z]);
+        if (ring === 0) triangles.push([0, at(0, i), at(0, i + 1)]);
+        else triangles.push([at(ring - 1, i), at(ring, i), at(ring, i + 1)], [at(ring - 1, i), at(ring, i + 1), at(ring - 1, i + 1)]);
+        if (ring === profile.length - 1) triangles.push([1, at(ring, i + 1), at(ring, i)]);
+      }
+    });
+    const die = toMesh(points, triangles);
+    expect(analyzeMesh(die).signedVolumeMm3).toBeGreaterThan(0);
+    const signedDistance = kernelDistance(die);
+    const { mesh, skirtTriangleCount, intermediateRings, lowestSampleMm, outline } =
+      skirtOnRim((a) => 20 + 15 * detCos(a), COARSE_CUT_MM, signedDistance);
+    expect(intermediateRings).toBe(2);
+    expect(lowestSampleMm).toBeGreaterThan(-1e-3);
+    expect(lowestSkirtDistanceMm(mesh, skirtTriangleCount, signedDistance)).toBeGreaterThan(-1e-3);
+    expectCleanDisc(mesh);
+    expectBoundaryIsMargin(mesh, outline);
+    expect(findSelfIntersections(mesh).intersectingPairCount).toBe(0);
+  });
+
   // ── Refusals ──────────────────────────────────────────────────────────
 
-  /** A cone-shaped fan over a ring near a planar margin of radius 3, whose
-   * angle runs back by `backMm` (along the margin) at 90°. */
-  function foldedPatch(backMm: number): IndexedMesh {
-    const steps = 200;
-    const angles: number[] = [];
-    for (let i = 0; i < steps; i++) {
-      angles.push((2 * Math.PI * i) / steps);
-      if (i === steps / 4) for (const s of [0.25, 0.5, 0.75, 1, 0.75, 0.5, 0.25]) angles.push(Math.PI / 2 - (s * backMm) / 3);
-    }
-    const ring = angles.map((a, i): Vec3 => {
-      const r = 2.95 + (i % 2 === 0 ? 0 : 1e-3);
-      return [r * detCos(a), r * detSin(a), 0.06];
-    });
+  /** Points on the cut of a planar margin of radius 3, at these angles. */
+  const RING_RADIUS_MM = 2.95;
+  const RING_HEIGHT_MM = Math.sqrt(CUT_MM * CUT_MM - 0.05 * 0.05);
+  const FOLD: Vec3 = [0, RING_RADIUS_MM, RING_HEIGHT_MM];
+  /** A cone-shaped fan over a ring through those points. */
+  function fan(angles: readonly number[]): IndexedMesh {
+    const ring = angles.map((a): Vec3 => [RING_RADIUS_MM * detCos(a), RING_RADIUS_MM * detSin(a), RING_HEIGHT_MM]);
     return toMesh([...ring, [0, 0, 3]], ring.map((_, i) => [i, (i + 1) % ring.length, ring.length] as const));
   }
+  const RING_STEPS = 300;
+  const evenAngles = Array.from({ length: RING_STEPS }, (_, i) => (2 * Math.PI * i) / RING_STEPS);
+  /** The ring runs back by `backMm` along the margin at 90°, in short steps. */
+  function foldedAngles(backMm: number): number[] {
+    return evenAngles.flatMap((a, i) =>
+      i === RING_STEPS / 4 ? [a, ...[0.25, 0.5, 0.75, 1, 0.77, 0.52, 0.27].map((s) => a - (s * backMm) / 3)] : [a],
+    );
+  }
   const circle = marginOutline(polarLoop(360, () => 3, () => 0));
+  const farDie: SignedDistance = (p) => ({ distanceMm: 1, foot: [p[0], p[1], p[2] - 1] });
+  /** A die that touches the skirt over `circle` only with a thin round bead,
+   * centred at angle `a` or all round, `height` of the way up the skirt. */
+  function bead(height: number, radiusMm: number, a?: number): SignedDistance {
+    const [r, z] = [3 - height * 0.05, height * RING_HEIGHT_MM];
+    return (p) => {
+      const at = a ?? Math.atan2(p[1], p[0]);
+      const centre: Vec3 = [r * Math.cos(at), r * Math.sin(at), z];
+      const d = distance(p, centre);
+      const foot = d > 0 ? lerp(centre, p, radiusMm / d) : ([centre[0], centre[1], z + radiusMm] as const);
+      return { distanceMm: d - radiusMm, foot };
+    };
+  }
+  function skirtOnCircle(angles: readonly number[], signedDistance = farDie): ReturnType<typeof skirtAlongMargin> {
+    return skirtAlongMargin(fan(angles), circle, { cutMm: CUT_MM, signedDistance, marginalGapMm: GAP_MM });
+  }
 
   it('refuses a ring folded back by 0.3 mm, and says where', () => {
-    const error = caught(() => skirtOnCone(foldedPatch(0.3), circle));
+    const error = caught(() => skirtOnCircle(foldedAngles(0.3)));
     expect(error.name).toBe('MarginCutError');
     expect(error.reason).toBe('ringRunsBackwards');
-    expect(distance(error.pointMm, [0, 2.95, 0.06])).toBeLessThan(0.31);
+    expect(distance(error.pointMm, FOLD)).toBeLessThan(0.31);
   });
 
   it('finds the fold wherever the ring starts', () => {
-    const patch = foldedPatch(0.3);
-    const count = patch.positions.length / 3 - 1;
-    for (const shift of [47, 52, 55, 60]) {
-      const positions = patch.positions.slice();
-      for (let i = 0; i < count; i++) positions.set(vertexOf(patch, (i + shift) % count), i * 3);
-      const error = caught(() => skirtOnCone({ positions, indices: patch.indices }, circle));
+    const angles = foldedAngles(0.3);
+    for (const shift of [70, 77, 79, 82, 90]) {
+      const error = caught(() => skirtOnCircle([...angles.slice(shift), ...angles.slice(0, shift)]));
       expect(error.reason).toBe('ringRunsBackwards');
-      expect(distance(error.pointMm, [0, 2.95, 0.06])).toBeLessThan(0.31);
+      expect(distance(error.pointMm, FOLD)).toBeLessThan(0.31);
     }
   });
 
-  it('flattens a backward step of 0.04 mm', () => {
-    const { mesh } = skirtOnCone(foldedPatch(0.04), circle);
+  it('finds a single backward step at the edge that closes the ring', () => {
+    // From 90° once round and 0.3 mm on: only the closing edge runs back.
+    const angles = [...evenAngles.map((a) => a + Math.PI / 2), ...[0, 1, 2, 3, 4].map((k) => 2.5 * Math.PI + k * 0.025)];
+    const error = caught(() => skirtOnCircle(angles));
+    expect(error.reason).toBe('ringRunsBackwards');
+    expect(distance(error.pointMm, FOLD)).toBeLessThan(0.31);
+  });
+
+  it('accepts 0.049 mm backwards and refuses 0.051 mm', () => {
+    const { mesh } = skirtOnCircle(foldedAngles(0.049));
     expectCleanDisc(mesh);
     expectBoundaryIsMargin(mesh, circle);
+    expect(caught(() => skirtOnCircle(foldedAngles(0.051))).reason).toBe('ringRunsBackwards');
+  });
+
+  it('levels a small backward step', () => {
+    // A bead far from the fold brings in the intermediate rings; at the fold
+    // they lie on the straight lines from the ring to its margin points, which
+    // shows the margin point each ring vertex was given.
+    const backMm = 0.04;
+    const angles = foldedAngles(backMm);
+    const { mesh, intermediateRings } = skirtOnCircle(angles, bead(1 / 2, 0.02, -Math.PI / 2));
+    expect(intermediateRings).toBe(2);
+    const lengthMm = 6 * Math.PI;
+    let previous = 0;
+    for (let i = RING_STEPS / 4 - 3; i < RING_STEPS / 4 + 12; i++) {
+      const upper = vertexOf(mesh, angles.length + 1 + i); // after the ring and the fan's tip
+      const given = lerp(vertexOf(mesh, i), upper, 3); // at 2/3 of the way up
+      const { insideMm, arc } = circle.foot(given[0], given[1]);
+      expect(Math.abs(insideMm)).toBeLessThan(1e-9);
+      expect(arc).toBeGreaterThanOrEqual(previous - 1e-12);
+      expect(Math.abs(arc * lengthMm - angles[i]! * 3)).toBeLessThan(backMm / 2 + 1e-3);
+      previous = arc;
+    }
+  });
+
+  it.each([1 / 3, 2 / 3])('sees a bead that only the curve at height %d meets', (height) => {
+    // The other curve is CUT_MM / 3 away, more than twice the bead's radius.
+    expect(skirtOnCircle(evenAngles, bead(height, 0.01)).intermediateRings).toBe(2);
+  });
+
+  it('reports the penetration that intermediate rings do not remove', () => {
+    // Between the two curves, so the skirt stays plain and goes through it.
+    const { intermediateRings, lowestSampleMm } = skirtOnCircle(evenAngles, bead(1 / 2, 0.01));
+    expect(intermediateRings).toBe(0);
+    expect(lowestSampleMm).toBeLessThan(-0.001); // samples need not hit the deepest point
+    expect(lowestSampleMm).toBeGreaterThanOrEqual(-0.01);
+  });
+
+  it.each([0.5, 1.5, 4.5])('refuses a ring that skips %d mm of the margin', (skippedMm) => {
+    const angles = evenAngles.filter((a) => Math.abs(a - Math.PI / 2) > skippedMm / 6);
+    const error = caught(() => skirtOnCircle(angles));
+    expect(error.reason).toBe('notAtTheCut');
+    expect(Math.abs(distance(error.pointMm, FOLD) - skippedMm / 2)).toBeLessThan(0.3);
+  });
+
+  it('refuses a ring that lies above the cut', () => {
+    const patch = fan(evenAngles);
+    for (let i = 0; i < 40; i++) patch.positions[i * 3 + 2]! += 0.5 * Math.sin((Math.PI * i) / 40);
+    const error = caught(() => skirtOnCone(patch, circle));
+    expect(error.reason).toBe('notAtTheCut');
+    expect(error.pointMm[2]).toBeCloseTo(RING_HEIGHT_MM + 0.5, 6);
+  });
+
+  it.each([
+    { name: 'convex corners', corners: 4, inner: 1, lift: 0 },
+    { name: 'convex corners, steps in height', corners: 4, inner: 1, lift: 0.6 },
+    { name: 'sharp convex and concave corners', corners: 5, inner: 0.6, lift: 0 },
+    { name: 'sharp convex and concave corners, wavy', corners: 5, inner: 0.6, lift: 0.6 },
+  ])('follows a margin with $name', ({ corners, inner, lift }) => {
+    // A regular polygon, or a star whose notches lie at `inner` of its radius.
+    const tips = Array.from({ length: inner === 1 ? corners : 2 * corners }, (_, i, all = inner === 1 ? corners : 2 * corners): Vec3 => {
+      const a = (2 * Math.PI * i) / all + 0.1;
+      const r = i % 2 === 1 ? 2.8 * inner : 2.8;
+      return [r * detCos(a), r * detSin(a), i % 2 === 1 ? lift : 0];
+    });
+    const loop = tips.flatMap((a, i) => Array.from({ length: 60 }, (_, k) => lerp(a, tips[(i + 1) % tips.length]!, k / 60)));
+    const outline = marginOutline(loop);
+    // A dome over the margin, so gentle that its mesh edges stay in one cell.
+    const dome = heightField(3.2, 128, (x, y) => {
+      const { insideMm, heightMm } = outline.foot(x, y);
+      return heightMm + GAP_MM + 0.5 * insideMm;
+    });
+    const patch = clipAtMargin(dome, outline, CUT_MM);
+    const { mesh, skirtTriangleCount } = skirtAlongMargin(patch, outline, { cutMm: CUT_MM, signedDistance: farDie, marginalGapMm: GAP_MM });
+    expectCleanDisc(mesh);
+    expectBoundaryIsMargin(mesh, outline);
+    expect(longestSkirtSpanMm(mesh, skirtTriangleCount, outline)).toBeLessThan(1);
   });
 
   it('refuses two rings, no ring, and a ring that does not go round the margin', () => {
@@ -632,7 +824,7 @@ describe('skirtAlongMargin', () => {
   });
 
   it('refuses lengths that are none', () => {
-    const patch = foldedPatch(0);
+    const patch = fan(evenAngles);
     const run = (cutMm: number, marginalGapMm: number) => () =>
       skirtAlongMargin(patch, circle, { cutMm, marginalGapMm, signedDistance: coneDistance });
     expect(run(0, GAP_MM)).toThrow(RangeError);
@@ -723,11 +915,7 @@ describe('cut and skirt on a wavy die', () => {
     { name: 'undercut wall', die: { foot: 'bulge', marginDropMm: 0.5, chamferWidthMm: 0.2 }, rings: 0, lowestMm: -1e-3 },
   ])('$name', ({ die: options, rings, lowestMm }) => {
     const { mesh: die, marginLoop } = wavyDieMesh(options);
-    const [bvh, pseudonormals] = [buildBvh(die), computePseudonormals(die)];
-    const signedDistance: SignedDistance = (p) => {
-      const nearest = signedClosestPoint(die, bvh, pseudonormals, p);
-      return { distanceMm: nearest.signedDistance, foot: nearest.point };
-    };
+    const signedDistance = kernelDistance(die);
     const outline = marginOutline(marginLoop);
     const cutMm = marginCutLengthMm(PITCH_MM);
     const patch = clipAtMargin(dieIntaglio(signedDistance, die, outline), outline, cutMm);

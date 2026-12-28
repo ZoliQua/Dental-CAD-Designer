@@ -114,7 +114,7 @@ import { destinationVertex } from '../halfedge/iterate.ts';
 import { findBoundaryLoops } from '../halfedge/iterate.ts';
 import { analyzeMesh } from '../intake/analyze.ts';
 import { orientNormalsConsistently } from '../intake/orient.ts';
-import { weldVertices, MESH_WELD_EPSILON_MM } from '../intake/weld.ts';
+import { weldVertices } from '../intake/weld.ts';
 import { orthonormalBasis } from '../axis/hemisphere.ts';
 import { computePseudonormals } from '../sdf/pseudonormals.ts';
 import { sdfGridDims } from '../sdf/grid.ts';
@@ -140,6 +140,7 @@ import {
   type ToolReliefInput,
   type ToolReliefResult,
 } from './toolRelief.ts';
+import { dedupLoop, MARGIN_DEDUP_EPSILON_MM } from './marginLoop.ts';
 import type { StepHooks } from './steps.ts';
 import { detAtan2, detHypot } from '../math/detMath.ts';
 
@@ -155,11 +156,7 @@ const SDF_SLICES_PER_YIELD = 4;
  * sentinel never appears inside the swept/blocked region. */
 const CROP_OUTSIDE = Number.POSITIVE_INFINITY;
 
-/** Margin-loop dedup epsilon — the mesh weld epsilon (margin `resampledPoints`
- * share an exact point at every segment boundary; see margin/band.ts).
- * Exported: the cavity inner-surface op (cavity/innerSurface.ts) reuses the
- * SAME dedup epsilon for the cavity outline (the shared skirt machinery). */
-export const MARGIN_DEDUP_EPSILON_MM = MESH_WELD_EPSILON_MM;
+export { dedupLoop, MARGIN_DEDUP_EPSILON_MM };
 
 function yieldToEventLoop(): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, 0));
@@ -401,20 +398,6 @@ function boundaryVertexLoops(mesh: IndexedMesh): number[][] {
   const hm = buildHalfedge(mesh);
   const heLoops = findBoundaryLoops(hm);
   return heLoops.map((loop) => loop.map((he) => destinationVertex(hm, he)));
-}
-
-/** Deduplicates consecutive near-identical loop points (within `eps`),
- * including the closing wraparound — same rule as margin/band.ts's
- * `marginLoopPolyline` (`resampledPoints` share a point at every segment
- * boundary). Guards the skirt against degenerate (zero-length) triangles. */
-export function dedupLoop(loop: readonly Vec3[], eps: number): Vec3[] {
-  const d3 = (a: Vec3, b: Vec3): number => detHypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
-  const out: Vec3[] = [loop[0]!];
-  for (let i = 1; i < loop.length; i++) {
-    if (d3(out[out.length - 1]!, loop[i]!) > eps) out.push(loop[i]!);
-  }
-  if (out.length > 1 && d3(out[out.length - 1]!, out[0]!) <= eps) out.pop();
-  return out;
 }
 
 /** Even-odd ray-cast point-in-polygon test (2D, the axis-frame x/y plane). */
