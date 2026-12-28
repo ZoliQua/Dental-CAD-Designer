@@ -44,10 +44,25 @@
 //
 // ## The skirt
 //
-// Each ring vertex is given the arc of its nearest margin point. Ring and margin
-// are then merged by arc: every edge of either makes one triangle with a vertex
-// of the other, in the order of the edges' midpoints. The arcs must not decrease
-// along the ring for this to be a strip and not a fold; see `alongMargin`.
+// The skirt is a strip: every edge of the ring and of the margin makes one
+// triangle with a vertex of the other, both walked forwards once round. Many
+// strips do that. The one taken has the least total length of the edges that
+// join ring and margin (`shortestStrip`; it begins at the shortest edge of all).
+//
+// Pairing each ring vertex with its nearest margin point does not work. Near the
+// bisector of a margin corner a vertex is almost equally near both sides, and a
+// micrometre decides between points up to 2c/tan(A/2) apart. A ring that runs
+// forward through the tip then seems to jump back (0.25 mm at 45°), or to jump
+// ahead so far that the triangles beside the jump cross. The total length has no
+// such jump: a micrometre changes it by micrometres, and joining a vertex to the
+// far side costs length at all its neighbours.
+//
+// A strip cannot run back, so a fold of the ring has to be looked for. It is
+// judged by the ring's own motion: each ring edge's component along the margin,
+// whose direction there is the chord over one cut length around the point the
+// strip joins the edge to. The sum of these is the way made along the margin,
+// and it may never fall more than `MAX_BACKWARD_MM` below its highest value so
+// far, the round before included.
 //
 // ### What a ring may look like
 //
@@ -69,12 +84,16 @@
 //    less than h passes here.
 //  * Neighbours on the ring share a triangle, so they are at most e apart. That
 //    refuses a ring that leaves out a stretch of the margin.
-//  * Around a corner of the margin the nearest point jumps even so, by
-//    2c/tan(A/2) for a corner of angle A, and rightly: the margin points it
-//    jumps over are too near both sides for the surface to go there. No limit
-//    follows from c alone; the skirt's own requirement sets it, that no triangle
-//    spans more than `MAX_SPAN_MM` of the margin. For the default cut that admits
-//    corners down to 16°.
+//  * Around a corner of the margin, of angle A, one ring edge can rightly pass
+//    over a stretch of margin that is too near both sides for the surface to go
+//    there. For a ring vertex at the horizontal distance d from both sides that
+//    stretch is 2d/tan(A/2). It grows without limit as A shrinks, so the limit
+//    here is not derived but required: no edge may pass over more than
+//    `MAX_SPAN_MM` = 1 mm of the margin. Which corners that admits depends on the
+//    cut length. On a level margin d is at most 1.62 c, so all corners pass from
+//    26° up for a cut of 0.07 mm, and from 49° up for 0.14 mm (a 0.1 mm pitch).
+//    With d = c the angles are 16° and 31°; between the two it depends on how
+//    the grid lies.
 //
 // ### Intermediate rings
 //
@@ -639,8 +658,8 @@ const LONGEST_EDGE_CUTS = Math.sqrt(3) / MARGIN_CUT_PITCHES;
 const MAX_SPAN_MM = 1;
 
 /** A cut edge may run back along the margin by this much, mm. Steps of this
- * size are ripples of the extracted mesh, seen on one real tooth, and pairing
- * them with a standing margin point is harmless. A longer way back is a fold. */
+ * size are ripples of the extracted mesh, seen on one real tooth; the strip
+ * joins them to a standing margin point, which is harmless. A longer way back is a fold. */
 const MAX_BACKWARD_MM = 0.05;
 
 /** The intermediate rings, from the cut down: height in the skirt, and least
@@ -682,44 +701,6 @@ function boundaryRing(patch: IndexedMesh, outline: MarginOutline): number[] {
   throw new MarginCutError('notOneRing', where, `the cut surface has ${rings.length} boundary rings instead of 1`);
 }
 
-/**
- * The arcs of a counter-clockwise ring, unwrapped so that they never decrease;
- * the ring closes at its first arc + 1.
- *
- * Backward steps are measured against the farthest point reached before them,
- * not step by step: a fold is many short steps. The ring is closed, so
- * "before" goes round it. What is left within `MAX_BACKWARD_MM` is levelled to
- * the middle between the farthest arc before a vertex and the nearest one after
- * it, which moves no vertex's arc by more than half the longest way back.
- */
-function alongMargin(points: readonly Vec3[], unwrapped: readonly number[], lengthMm: number): number[] {
-  const count = unwrapped.length;
-  const reached = new Float64Array(count);
-  let farthest = unwrapped.reduce((a, b) => Math.max(a, b)) - 1; // the round before
-  let worst = 0;
-  let worstAt = 0;
-  for (let i = 0; i < count; i++) {
-    farthest = Math.max(farthest, unwrapped[i]!);
-    reached[i] = farthest;
-    const back = farthest - unwrapped[i]!;
-    if (back > worst) {
-      worst = back;
-      worstAt = i;
-    }
-  }
-  if (worst * lengthMm > MAX_BACKWARD_MM) {
-    const backMm = (worst * lengthMm).toFixed(3);
-    throw new MarginCutError('ringRunsBackwards', points[worstAt]!, `the cut edge runs back along the margin by ${backMm} mm`);
-  }
-  const level = new Array<number>(count);
-  let ahead = unwrapped.reduce((a, b) => Math.min(a, b)) + 1; // the round after
-  for (let i = count - 1; i >= 0; i--) {
-    ahead = Math.min(ahead, unwrapped[i]!);
-    level[i] = (reached[i]! + ahead) / 2;
-  }
-  return level;
-}
-
 /** Refuses a ring vertex farther above the cut than the interpolation on a mesh
  * edge can put it. The limit is derived in this module's doc. */
 function assertAtTheCut(points: readonly Vec3[], outline: MarginOutline, cutMm: number): void {
@@ -736,7 +717,7 @@ function assertAtTheCut(points: readonly Vec3[], outline: MarginOutline, cutMm: 
     let highestMm = heightMm;
     margin.forEach((a, i) => {
       const b = margin[(i + 1) % margin.length]!;
-      if (Math.max(a[2], b[2]) > highestMm && distanceToSegment2d(p, a, b) <= reachMm) highestMm = Math.max(a[2], b[2]);
+      if (Math.max(a[2], b[2]) > highestMm && nearestOnSegment2d(p, a, b).distanceMm <= reachMm) highestMm = Math.max(a[2], b[2]);
     });
     if (valueMm > cutMm + edgeMm / 2 + (highestMm - heightMm)) {
       worst = valueMm;
@@ -748,55 +729,152 @@ function assertAtTheCut(points: readonly Vec3[], outline: MarginOutline, cutMm: 
   }
 }
 
-function distanceToSegment2d(p: Vec3, a: Vec3, b: Vec3): number {
+/** The point of a-b nearest to `p`, seen from above, as a fraction from a. */
+function nearestOnSegment2d(p: Vec3, a: Vec3, b: Vec3): { t: number; distanceMm: number } {
   const [dx, dy] = [b[0] - a[0], b[1] - a[1]];
   const square = dx * dx + dy * dy;
   const t = square > 0 ? Math.min(1, Math.max(0, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / square)) : 0;
-  return detHypot(a[0] + t * dx - p[0], a[1] + t * dy - p[1]);
+  return { t, distanceMm: detHypot(a[0] + t * dx - p[0], a[1] + t * dy - p[1]) };
+}
+
+/**
+ * The strip of triangles between a ring and the margin, both counter-clockwise,
+ * whose edges from one to the other have the least total length. Every edge of
+ * either is used once, forwards. See this module's doc.
+ *
+ * The strip starts with the shortest such edge there is, and is found from there
+ * by dynamic programming: `least[j]` is the least total over all strips that
+ * have used i ring edges and j margin edges. Ties take the ring's edge.
+ */
+function shortestStrip(ring: readonly Vec3[], margin: readonly Vec3[]): StripStep[] {
+  const M = ring.length;
+  const N = margin.length;
+  const lengthMm = (i: number, j: number): number => {
+    const [a, b] = [ring[i % M]!, margin[j % N]!];
+    return detHypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+  };
+  let firstUpper = 0;
+  let firstLower = 0;
+  let shortest = Infinity;
+  for (let i = 0; i < M; i++) {
+    for (let j = 0; j < N; j++) {
+      const d = lengthMm(i, j);
+      if (d < shortest) [shortest, firstUpper, firstLower] = [d, i, j];
+    }
+  }
+
+  const width = N + 1;
+  /** Whether the last step to (i, j) used a ring edge. */
+  const cameOnRing = new Uint8Array((M + 1) * width);
+  const least = new Float64Array(width).fill(Infinity);
+  for (let i = 0; i <= M; i++) {
+    for (let j = 0; j <= N; j++) {
+      const byRing = i > 0 ? least[j]! : Infinity;
+      const byMargin = j > 0 ? least[j - 1]! : Infinity;
+      if (i > 0 && byRing <= byMargin) cameOnRing[i * width + j] = 1;
+      least[j] = (i + j === 0 ? 0 : Math.min(byRing, byMargin)) + lengthMm(firstUpper + i, firstLower + j);
+    }
+  }
+  const steps: StripStep[] = [];
+  let i = M;
+  let j = N;
+  while (i > 0 || j > 0) {
+    const onUpper = cameOnRing[i * width + j] === 1;
+    if (onUpper) i--;
+    else j--;
+    steps.push({ onUpper, upper: (firstUpper + i) % M, lower: (firstLower + j) % N });
+  }
+  return steps.reverse();
+}
+
+/** Position along the margin, in mm, of the point nearest to `p` (horizontally)
+ * on the two margin edges that meet at vertex `j`, and how near it is. */
+function footBeside(p: Vec3, j: number, margin: readonly Vec3[], along: Float64Array): { atMm: number; distanceMm: number } {
+  const N = margin.length;
+  let atMm = 0;
+  let distanceMm = Infinity;
+  for (const edge of [(j + N - 1) % N, j]) {
+    const near = nearestOnSegment2d(p, margin[edge]!, margin[(edge + 1) % N]!);
+    if (near.distanceMm < distanceMm) {
+      distanceMm = near.distanceMm;
+      atMm = along[edge]! + near.t * (along[edge + 1]! - along[edge]!);
+    }
+  }
+  return { atMm, distanceMm };
+}
+
+/** Refuses a ring that moves back along the margin by more than
+ * `MAX_BACKWARD_MM`: its own way, measured along the direction the margin has
+ * where the strip joins them. See this module's doc. */
+function assertRunsForward(
+  steps: readonly StripStep[],
+  ring: readonly Vec3[],
+  outline: MarginOutline,
+  along: Float64Array,
+  cutMm: number,
+): void {
+  const margin = outline.loop;
+  const lengthMm = along[margin.length]!;
+  const progress = [0];
+  const vertices: number[] = [];
+  for (const { onUpper, upper, lower } of steps) {
+    if (!onUpper) continue;
+    const next = (upper + 1) % ring.length;
+    const [p, q] = [ring[upper]!, ring[next]!];
+    const { atMm } = footBeside(lerp(p, q, 0.5), lower, margin, along);
+    const a = outline.pointAt((atMm - cutMm / 2) / lengthMm);
+    const b = outline.pointAt((atMm + cutMm / 2) / lengthMm);
+    const [dx, dy, dz] = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+    const chordMm = detHypot(dx, dy, dz);
+    const forwardMm = chordMm > 0 ? ((q[0] - p[0]) * dx + (q[1] - p[1]) * dy + (q[2] - p[2]) * dz) / chordMm : 0;
+    progress.push(progress[progress.length - 1]! + forwardMm);
+    vertices.push(next);
+  }
+  // The ring is closed: the round before counts as well.
+  let farthest = progress.reduce((a, b) => Math.max(a, b)) - progress[progress.length - 1]!;
+  let worst = 0;
+  let worstAt = 0;
+  vertices.forEach((v, k) => {
+    farthest = Math.max(farthest, progress[k + 1]!);
+    if (farthest - progress[k + 1]! > worst) {
+      worst = farthest - progress[k + 1]!;
+      worstAt = v;
+    }
+  });
+  if (worst > MAX_BACKWARD_MM) {
+    throw new MarginCutError('ringRunsBackwards', ring[worstAt]!, `the cut edge runs back along the margin by ${worst.toFixed(3)} mm`);
+  }
 }
 
 /** Refuses a ring that leaves out a stretch of the margin. */
-function assertNoStretchSkipped(points: readonly Vec3[], ringArc: readonly number[], lengthMm: number, cutMm: number): void {
-  points.forEach((p, i) => {
-    const last = i + 1 === points.length;
-    const q = points[last ? 0 : i + 1]!;
+function assertNoStretchSkipped(
+  steps: readonly StripStep[],
+  ring: readonly Vec3[],
+  margin: readonly Vec3[],
+  along: Float64Array,
+  cutMm: number,
+): void {
+  // The margin point each ring vertex stands over, among those it is joined to.
+  const at = new Float64Array(ring.length);
+  const nearest = new Float64Array(ring.length).fill(Infinity);
+  for (const { upper, lower } of steps) {
+    const { atMm, distanceMm } = footBeside(ring[upper]!, lower, margin, along);
+    if (distanceMm < nearest[upper]!) {
+      nearest[upper] = distanceMm;
+      at[upper] = atMm;
+    }
+  }
+  const lengthMm = along[margin.length]!;
+  ring.forEach((p, i) => {
+    const next = (i + 1) % ring.length;
+    const q = ring[next]!;
     const edgeMm = detHypot(q[0] - p[0], q[1] - p[1], q[2] - p[2]);
-    const spanMm = ((last ? ringArc[0]! + 1 : ringArc[i + 1]!) - ringArc[i]!) * lengthMm;
+    const wayMm = Math.abs(at[next]! - at[i]!);
+    const spanMm = Math.min(wayMm, lengthMm - wayMm);
     if (edgeMm <= LONGEST_EDGE_CUTS * cutMm + SNAP_MM && spanMm <= MAX_SPAN_MM) return;
     const detail = `an edge of the cut, ${edgeMm.toFixed(3)} mm long, passes over ${spanMm.toFixed(3)} mm of the margin`;
     throw new MarginCutError('notAtTheCut', p, detail);
   });
-}
-
-/** The strip between a ring and the margin, both given by arcs that do not
- * decrease over one round: every edge of either once, in the order of their
- * midpoints. Merging by midpoint picks the diagonal of each quad that is shorter
- * along the margin. */
-function stripByArc(ringArc: readonly number[], marginArc: readonly number[]): StripStep[] {
-  const M = ringArc.length;
-  const N = marginArc.length;
-  const midpoints = (arcs: readonly number[]): number[] =>
-    arcs.map((a, i) => (a + (i + 1 < arcs.length ? arcs[i + 1]! : arcs[0]! + 1)) / 2);
-  const ringMiddle = midpoints(ringArc);
-  const marginMiddle = midpoints(marginArc);
-  /** The margin's midpoints, continued over any number of rounds. */
-  const marginAt = (j: number): number => marginMiddle[((j % N) + N) % N]! + Math.floor(j / N);
-
-  // Start at the first margin edge that is not behind the ring's first edge.
-  let start = Math.floor(ringMiddle[0]! - marginMiddle[0]!) * N;
-  while (marginAt(start) < ringMiddle[0]!) start++;
-  while (marginAt(start - 1) >= ringMiddle[0]!) start--;
-
-  const steps: StripStep[] = [];
-  let i = 0;
-  let j = 0;
-  while (i < M || j < N) {
-    const onUpper = j === N || (i < M && ringMiddle[i]! <= marginAt(start + j));
-    steps.push({ onUpper, upper: i % M, lower: (((start + j) % N) + N) % N });
-    if (onUpper) i++;
-    else j++;
-  }
-  return steps;
 }
 
 /** Does the plain skirt enter the die where intermediate rings would run? */
@@ -861,7 +939,8 @@ function lowestDistance(
 }
 
 /** `p` moved away from the die until it is `clearanceMm` from it; unchanged if
- * it is that far already, and possibly short of it in a hollow. `above` is the cut's vertex over `p`. */
+ * it is that far already, and possibly short of it in a hollow. `above` is the
+ * cut's vertex over `p`. */
 function pushedOff(p: Vec3, above: Vec3, clearanceMm: number, signedDistance: MarginSkirtOptions['signedDistance']): Vec3 {
   let at = p;
   for (let push = 0; push < MAX_PUSHES; push++) {
@@ -901,8 +980,7 @@ export function skirtAlongMargin(patch: IndexedMesh, outline: MarginOutline, opt
   if (patch.indices.length === 0) throw new MarginCutError('emptyPatch', margin[0]!, 'the cut surface is empty');
 
   let ring = boundaryRing(patch, outline);
-  const arcOf = (v: number): number => outline.foot(patch.positions[v * 3]!, patch.positions[v * 3 + 1]!).arc;
-  let arcs = ring.map(arcOf);
+  const arcs = ring.map((v) => outline.foot(patch.positions[v * 3]!, patch.positions[v * 3 + 1]!).arc);
   /** Signed way from one arc to another, the short way round. */
   const way = (from: number, to: number): number => to - from - Math.round(to - from);
   const rounds = Math.round(arcs.reduce((sum, arc, i) => sum + way(arc, arcs[(i + 1) % arcs.length]!), 0));
@@ -911,20 +989,14 @@ export function skirtAlongMargin(patch: IndexedMesh, outline: MarginOutline, opt
   }
   // Seen from above, the ring of a patch that faces up runs counter-clockwise.
   const facesDown = rounds === -1;
-  if (facesDown) {
-    ring = [...ring].reverse();
-    arcs = [...arcs].reverse();
-  }
+  if (facesDown) ring = [...ring].reverse();
 
   const along = lengthsAlong(margin);
-  const lengthMm = along[margin.length]!;
   const ringPoints = ring.map((v) => vertexOf(patch, v));
   assertAtTheCut(ringPoints, outline, cutMm);
-  const unwrapped = [arcs[0]!];
-  for (let i = 1; i < arcs.length; i++) unwrapped.push(unwrapped[i - 1]! + way(arcs[i - 1]!, arcs[i]!));
-  const ringArc = alongMargin(ringPoints, unwrapped, lengthMm);
-  assertNoStretchSkipped(ringPoints, ringArc, lengthMm, cutMm);
-  const steps = stripByArc(ringArc, margin.map((_, j) => along[j]! / lengthMm));
+  const steps = shortestStrip(ringPoints, margin);
+  assertRunsForward(steps, ringPoints, outline, along, cutMm);
+  assertNoStretchSkipped(steps, ringPoints, margin, along, cutMm);
 
   const positions = Array.from(patch.positions);
   const skirt: number[] = [];
@@ -933,32 +1005,32 @@ export function skirtAlongMargin(patch: IndexedMesh, outline: MarginOutline, opt
     else skirt.push(a, b, c);
   };
 
-  let lowest = ring;
+  // One vertex of each intermediate ring on every edge from the ring to the margin.
   const intermediateRings = plainSkirtEntersDie(steps, ringPoints, margin, options) ? 2 : 0;
-  if (intermediateRings === 2) {
-    const below = ringArc.map((arc) => outline.pointAt(arc));
-    for (const { height, clearance } of INTERMEDIATE_RINGS) {
-      const upper = lowest;
-      const lower = ringPoints.map((above, i) => {
-        const p = pushedOff(lerp(below[i]!, above, height), above, clearance * marginalGapMm, signedDistance);
-        return positions.push(p[0], p[1], p[2]) / 3 - 1;
-      });
-      for (let i = 0; i < upper.length; i++) {
-        const next = (i + 1) % upper.length;
-        addTriangle(upper[next]!, upper[i]!, lower[i]!);
-        addTriangle(upper[next]!, lower[i]!, lower[next]!);
-      }
-      lowest = lower;
-    }
-  }
+  const between = (intermediateRings === 2 ? INTERMEDIATE_RINGS : []).map(({ height, clearance }) =>
+    steps.map(({ upper, lower }) => {
+      const above = ringPoints[upper]!;
+      const p = pushedOff(lerp(margin[lower]!, above, height), above, clearance * marginalGapMm, signedDistance);
+      return positions.push(p[0], p[1], p[2]) / 3 - 1;
+    }),
+  );
 
   const firstMargin = positions.length / 3;
   for (const p of margin) positions.push(p[0], p[1], p[2]);
-  for (const { onUpper, upper, lower } of steps) {
-    const a = lowest[upper]!;
-    if (onUpper) addTriangle(lowest[(upper + 1) % lowest.length]!, a, firstMargin + lower);
-    else addTriangle(a, firstMargin + lower, firstMargin + ((lower + 1) % margin.length));
-  }
+  steps.forEach(({ onUpper, upper, lower }, k) => {
+    // Down this edge and the next one; they share their upper or lower end.
+    const next = (k + 1) % steps.length;
+    const here = [ring[upper]!, ...between.map((row) => row[k]!), firstMargin + lower];
+    const there = [
+      onUpper ? ring[(upper + 1) % ring.length]! : ring[upper]!,
+      ...between.map((row) => row[next]!),
+      onUpper ? firstMargin + lower : firstMargin + ((lower + 1) % margin.length),
+    ];
+    for (let level = 0; level + 1 < here.length; level++) {
+      if (there[level] !== here[level]) addTriangle(there[level]!, here[level]!, here[level + 1]!);
+      if (there[level + 1] !== here[level + 1]) addTriangle(there[level]!, here[level + 1]!, there[level + 1]!);
+    }
+  });
 
   const indices = new Uint32Array(patch.indices.length + skirt.length);
   indices.set(patch.indices, 0);

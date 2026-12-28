@@ -714,6 +714,17 @@ describe('skirtAlongMargin', () => {
     expect(distance(error.pointMm, FOLD)).toBeLessThan(0.31);
   });
 
+  it('adds up a fold on both sides of where the strip starts', () => {
+    // 0.07 mm backwards. The vertex halfway is nearest to the margin of all, so
+    // the strip starts there, with 0.035 mm of the fold on either side.
+    const angles = foldedAngles(0.07);
+    const halfway = RING_STEPS / 4 + 2;
+    const patch = fan(angles);
+    patch.positions[halfway * 3] = (RING_RADIUS_MM + 0.01) * detCos(angles[halfway]!);
+    patch.positions[halfway * 3 + 1] = (RING_RADIUS_MM + 0.01) * detSin(angles[halfway]!);
+    expect(caught(() => skirtOnCone(patch, circle)).reason).toBe('ringRunsBackwards');
+  });
+
   it('accepts 0.049 mm backwards and refuses 0.051 mm', () => {
     const { mesh } = skirtOnCircle(foldedAngles(0.049));
     expectCleanDisc(mesh);
@@ -721,25 +732,119 @@ describe('skirtAlongMargin', () => {
     expect(caught(() => skirtOnCircle(foldedAngles(0.051))).reason).toBe('ringRunsBackwards');
   });
 
-  it('levels a small backward step', () => {
-    // A bead far from the fold brings in the intermediate rings; at the fold
-    // they lie on the straight lines from the ring to its margin points, which
-    // shows the margin point each ring vertex was given.
+  it('joins a small backward step to margin points that do not run back', () => {
     const backMm = 0.04;
     const angles = foldedAngles(backMm);
-    const { mesh, intermediateRings } = skirtOnCircle(angles, bead(1 / 2, 0.02, -Math.PI / 2));
-    expect(intermediateRings).toBe(2);
-    const lengthMm = 6 * Math.PI;
+    const { mesh, skirtTriangleCount } = skirtOnCircle(angles);
+    const firstMargin = angles.length + 1; // after the ring and the fan's tip
+    const joined = angles.map(() => new Set<number>());
+    for (let base = mesh.indices.length - 3 * skirtTriangleCount; base < mesh.indices.length; base += 3) {
+      const corners = [...mesh.indices.subarray(base, base + 3)];
+      for (const v of corners) if (v < firstMargin) for (const m of corners) if (m >= firstMargin) joined[v]!.add(m - firstMargin);
+    }
+    const stepMm = (6 * Math.PI) / 360;
     let previous = 0;
     for (let i = RING_STEPS / 4 - 3; i < RING_STEPS / 4 + 12; i++) {
-      const upper = vertexOf(mesh, angles.length + 1 + i); // after the ring and the fan's tip
-      const given = lerp(vertexOf(mesh, i), upper, 3); // at 2/3 of the way up
-      const { insideMm, arc } = circle.foot(given[0], given[1]);
-      expect(Math.abs(insideMm)).toBeLessThan(1e-9);
-      expect(arc).toBeGreaterThanOrEqual(previous - 1e-12);
-      expect(Math.abs(arc * lengthMm - angles[i]! * 3)).toBeLessThan(backMm / 2 + 1e-3);
-      previous = arc;
+      const [lowest, highest] = [Math.min(...joined[i]!), Math.max(...joined[i]!)];
+      expect(lowest).toBeGreaterThanOrEqual(previous);
+      for (const m of [lowest, highest]) expect(Math.abs(m * stepMm - angles[i]! * 3)).toBeLessThan(backMm / 2 + stepMm);
+      previous = highest;
     }
+  });
+
+  /** A kite of margin, 3 mm along each side of its corner at the origin, which
+   * opens by `degrees` around +X; and points 0.05 mm inside its sides. */
+  function kite(degrees: number): { loop: Vec3[]; inside: (p: Vec3) => Vec3; half: number } {
+    const half = (degrees * Math.PI) / 360;
+    const [left, far, right]: Vec3[] = [
+      [3 * Math.cos(half), 3 * Math.sin(half), 0], [3 / Math.cos(half), 0, 0], [3 * Math.cos(half), -3 * Math.sin(half), 0],
+    ];
+    const inradius = 3 * Math.tan(half);
+    const centre = inradius / Math.sin(half);
+    const inside = (p: Vec3): Vec3 => lerp([centre, 0, RING_HEIGHT_MM], [p[0], p[1], RING_HEIGHT_MM], 1 - 0.05 / inradius);
+    const side = (a: Vec3, b: Vec3): Vec3[] => Array.from({ length: 60 }, (_, k) => lerp(a, b, k / 60));
+    const tip: Vec3 = [0, 0, 0];
+    return { loop: [...side(tip, right!), ...side(right!, far!), ...side(far!, left!), ...side(left!, tip)], inside, half };
+  }
+
+  it.each([35, 45, 60, 90, 120])('follows a corner of %d° where the ring wavers across its bisector', (degrees) => {
+    // The ring runs forward, but near its tip two of its vertices lie a
+    // micrometre on the wrong side: their nearest margin points jump back.
+    const { loop, inside, half } = kite(degrees);
+    const outline = marginOutline(loop);
+    const ring = loop.map(inside);
+    const tip = ring[0]!;
+    const waver = [[0.004, -0.002], [0.002, 0.001]].map(([x, y]): Vec3 => [tip[0] + x!, y! * Math.tan(half), tip[2]]);
+    const points = [...ring.slice(1), ...waver, tip];
+    const arcs = [...waver, tip].map((p) => outline.foot(p[0], p[1]).arc);
+    expect(arcs[0]).toBeLessThan(0.1);
+    expect(arcs[1]).toBeGreaterThan(0.9);
+
+    const patch = toMesh([...points, [1.5 / Math.cos(half), 0, 2]], points.map((_, i) => [i, (i + 1) % points.length, points.length] as const));
+    const { mesh } = skirtAlongMargin(patch, outline, { cutMm: CUT_MM, signedDistance: farDie, marginalGapMm: GAP_MM });
+    expectCleanDisc(mesh);
+    expectBoundaryIsMargin(mesh, outline);
+    expect(findSelfIntersections(mesh).intersectingPairCount).toBe(0);
+  });
+
+  it.each([
+    { degrees: 45, slope: -1.2 },
+    { degrees: 60, slope: 1.2 },
+  ])('does not cross itself beside a notch of $degrees° in a margin that climbs by $slope', ({ degrees, slope }) => {
+    const w = 1.2 * Math.tan((degrees * Math.PI) / 360);
+    const corners = [[0, 0], [1.2, w], [1.2, w + 0.8], [-0.8, w + 0.8], [-0.8, -w - 0.8], [1.2, -w - 0.8], [1.2, -w]]
+      .map(([x, y]): Vec3 => [x!, y!, slope * x!]);
+    const outline = marginOutline(corners.flatMap((a, i) =>
+      Array.from({ length: 24 }, (_, k) => lerp(a, corners[(i + 1) % corners.length]!, k / 24))));
+    const half = Math.max(w + 1, 1.4);
+    const surface = heightField(half, Math.ceil((2 * half) / 0.03), (x, y) => {
+      const { insideMm, heightMm } = outline.foot(x, y);
+      return (insideMm < 0 ? heightMm : slope * x) + GAP_MM + insideMm;
+    });
+    const patch = clipAtMargin(surface, outline, CUT_MM);
+    const { mesh } = skirtAlongMargin(patch, outline, { cutMm: CUT_MM, signedDistance: farDie, marginalGapMm: GAP_MM });
+    expectCleanDisc(mesh);
+    expectBoundaryIsMargin(mesh, outline);
+    expect(findSelfIntersections(mesh).intersectingPairCount).toBe(0);
+  });
+
+  it('refuses a short edge that passes over more than 1 mm of the margin', () => {
+    // A slot 0.12 mm wide leaves the circle; the ring runs past its mouth.
+    const slotted = (lengthMm: number): MarginOutline => {
+      const mouth = Math.asin(0.06 / 3);
+      const arc = Array.from({ length: 359 }, (_, i): Vec3 => {
+        const a = mouth + ((2 * Math.PI - 2 * mouth) * i) / 358;
+        return [3 * Math.cos(a), 3 * Math.sin(a), 0];
+      });
+      const x = 3 * Math.cos(mouth) + lengthMm;
+      return marginOutline([...arc, [x, -0.06, 0], [x, 0.06, 0]]);
+    };
+    const run = (lengthMm: number) => (): unknown =>
+      skirtAlongMargin(fan(evenAngles), slotted(lengthMm), { cutMm: CUT_MM, signedDistance: farDie, marginalGapMm: GAP_MM });
+    expect(run(0.3)).not.toThrow();
+    const error = caught(run(0.6));
+    expect(error.reason).toBe('notAtTheCut');
+    expect(error.message).toContain('passes over');
+    expect(distance(error.pointMm, [RING_RADIUS_MM, 0, RING_HEIGHT_MM])).toBeLessThan(0.1);
+  });
+
+  it('allows a ring on a steep margin the height that the margin climbs nearby', () => {
+    // A bump of 0.06 mm on the ring: above the limit for a level margin, and
+    // within it where the margin climbs by 2.
+    const run = (slope: number) => (): unknown => {
+      const outline = marginOutline(polarLoop(360, () => 3, (a) => slope * 3 * detCos(a)));
+      const ring = Array.from({ length: 900 }, (_, i): Vec3 => {
+        const a = (2 * Math.PI * i) / 900;
+        const [x, y] = [RING_RADIUS_MM * detCos(a), RING_RADIUS_MM * detSin(a)];
+        return [x, y, outline.foot(x, y).heightMm + RING_HEIGHT_MM + 0.06 * Math.max(0, 1 - Math.abs(i - 225) / 5)];
+      });
+      const patch = toMesh([...ring, [0, 0, 8]], ring.map((_, i) => [i, (i + 1) % ring.length, ring.length] as const));
+      return skirtAlongMargin(patch, outline, { cutMm: CUT_MM, signedDistance: farDie, marginalGapMm: GAP_MM });
+    };
+    expect(run(2)).not.toThrow();
+    const error = caught(run(0));
+    expect(error.reason).toBe('notAtTheCut');
+    expect(error.message).toContain('instead of');
   });
 
   it.each([1 / 3, 2 / 3])('sees a bead that only the curve at height %d meets', (height) => {
