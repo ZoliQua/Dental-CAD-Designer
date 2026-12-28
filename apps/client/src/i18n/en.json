@@ -483,7 +483,7 @@
       "PrepDieCoverageError": "The die's certificate does not cover this inner surface: use a finer voxel pitch.",
       "CrownDieReplayMismatchError": "The saved die could not be reproduced from the scan, margin and axis. Prepare the die again.",
       "IntaglioBindingError": "The fit surface was changed by hand, so QC cannot check it. Rebuild the shell to check it.",
-      "CrownDesignChangedError": "The crown was closed or loaded again, or its milling choice or material changed, while this step ran. The result was discarded: run the step again."
+      "CrownDesignChangedError": "The design changed while this step ran: the crown was closed or loaded again, or an earlier step, a neighbour, the milling choice or the material changed. The result was discarded. Continue with the first step that is not done."
     },
     "prepDieTitle": "1 · Prepared die",
     "prepDieNote": "Cuts the closed prep die from the target scan around the margin. Every later step designs on it, never on the whole scan.",

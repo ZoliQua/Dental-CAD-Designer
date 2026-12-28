@@ -145,8 +145,9 @@ export class CrownNoSessionError extends Error {
 }
 
 /** What a stage started from is gone: the crown was closed, opened again or
- * loaded anew, or its milling choice or material changed. The result belongs to
- * the old design, so it is discarded. */
+ * loaded anew, its milling choice or material changed, or an earlier step or a
+ * neighbour capture replaced what the stage works on. The result belongs to the
+ * old design, so it is discarded. */
 export class CrownDesignChangedError extends Error {
   constructor(readonly stage: CrownStage) {
     super(`crownDesign: the design changed while stage "${stage}" ran, so its result was discarded; run the stage again`);
@@ -156,6 +157,20 @@ export class CrownDesignChangedError extends Error {
 
 /** Waits for a part of a stage's work; see `watchDesign`. */
 type Still = <T>(work: Promise<T>) => Promise<T>;
+
+/** What a stage works on, of what can be replaced while it runs: by an earlier
+ * stage, or by a neighbour capture. The scan, margin, axis and parameters belong
+ * to the session and do not change. */
+const STAGE_INPUTS: Record<CrownStage, (session: Session) => readonly unknown[]> = {
+  prepDie: () => [],
+  innerSurface: (s) => [s.die],
+  anatomy: (s) => [s.die, s.inner, s.captures.mesial, s.captures.distal, s.captures.antagonist],
+  // `placed` stands for what is set with it: the cervical ring and the plan.
+  morph: (s) => [s.placed, s.anatomyInput],
+  shell: (s) => [s.morphOuter, s.inner],
+  freeform: (s) => [s.shell, s.inner],
+  qc: (s) => [s.shell, s.inner, s.morphOuter, s.die],
+};
 
 interface DerivedMesh {
   positions: Float64Array;
@@ -259,7 +274,8 @@ export interface AnatomyPlacementInput {
   mesialNeighbor?: IndexedBuffers;
   distalNeighbor?: IndexedBuffers;
   /** Provenance of `mesialNeighbor` / `distalNeighbor` — the worse of the
-   * two sides (absent ⇒ `'case'`). */
+   * two sides. A proximal contact with neither this nor `neighbourSides` is
+   * refused. */
   neighbourProvenance?: GeometryProvenance;
   /** Per-side metadata (Phase 9 Task 3); absent ⇒ both sides carry
    * `neighbourProvenance`. */
@@ -574,20 +590,26 @@ class CrownDesignEngine {
    * started from is gone, before anything is stored. `busyStage` alone cannot
    * keep the design still: closing the crown resets it while the job runs on.
    *
-   * `reads` says what the stage depends on besides the session. The values are
-   * compared by reference: a choice that was changed and changed back has
-   * dropped the earlier stages, too.
+   * `reads` says what the stage depends on besides the session, `inputs` what
+   * it works on. The values are compared by reference: a choice that was changed
+   * and changed back has dropped the earlier stages, too.
    */
-  private watchDesign(session: Session, stage: CrownStage, reads: 'session' | 'choice' | 'choiceAndMaterial' = 'choice'): Still {
+  private watchDesign(
+    session: Session,
+    stage: CrownStage,
+    reads: 'session' | 'choice' | 'choiceAndMaterial' = 'choice',
+    inputs: (session: Session) => readonly unknown[] = STAGE_INPUTS[stage],
+  ): Still {
     const choice = (): unknown =>
       caseStore.getDocument().restorations.find((r) => r.id === session.restorationId)?.manufacturing;
     const material = (): unknown => caseStore.getDocument().settings;
-    const [choiceAtStart, materialAtStart] = [choice(), material()];
+    const [choiceAtStart, materialAtStart, inputsAtStart] = [choice(), material(), inputs(session)];
     const check = (): void => {
       if (
         this.session !== session ||
         (reads !== 'session' && choice() !== choiceAtStart) ||
-        (reads === 'choiceAndMaterial' && material() !== materialAtStart)
+        (reads === 'choiceAndMaterial' && material() !== materialAtStart) ||
+        inputs(session).some((input, i) => input !== inputsAtStart[i])
       ) {
         throw new CrownDesignChangedError(stage);
       }
@@ -898,8 +920,10 @@ class CrownDesignEngine {
       const material = this.materialProfile();
       const { manufacturing } = this.restoration();
       const tool = resolveMillingTool(this.restoration(), material);
-      const still = this.watchDesign(session, 'innerSurface', tool ? 'choiceAndMaterial' : 'choice');
-      const die = await still(this.requireDie('innerSurface'));
+      const reads = tool ? 'choiceAndMaterial' : 'choice';
+      // After a reload this loads the die, so the die is watched from here on.
+      const die = await this.watchDesign(session, 'innerSurface', reads, () => [])(this.requireDie('innerSurface'));
+      const still = this.watchDesign(session, 'innerSurface', reads);
       if (!session.dieBvhBuilt) {
         const positionsCopy = die.positions.slice();
         const indicesCopy = die.indices.slice();
@@ -1080,7 +1104,7 @@ class CrownDesignEngine {
     const record = scanNode ? caseStore.getMeshRecord(scanNode.meshId) : undefined;
     if (!scanNode || !record) throw new CrownCaptureUnavailableError('noArchScan');
     this.publishCapture(side);
-    const still = this.watchDesign(session, 'anatomy', 'session');
+    const still = this.watchDesign(session, 'anatomy', 'session', () => []);
     try {
       const capture = await still(runNeighbourCapture(this.pool(), {
         side,
@@ -1113,7 +1137,7 @@ class CrownDesignEngine {
     const record = scanNode ? caseStore.getMeshRecord(scanNode.meshId) : undefined;
     if (!scanNode || !record) throw new CrownCaptureUnavailableError('noOppositeArch');
     this.publishCapture('antagonist');
-    const still = this.watchDesign(session, 'anatomy', 'session');
+    const still = this.watchDesign(session, 'anatomy', 'session', () => []);
     try {
       const capture = await still(runAntagonistCapture(this.pool(), {
         scanNode,
@@ -1161,7 +1185,8 @@ class CrownDesignEngine {
       if (capture.contentHash !== op.outputHashes[0]) {
         throw new CrownCaptureReplayMismatchError(role, op.outputHashes[0]!, capture.contentHash);
       }
-      session.captures[role] = capture;
+      // One captured meanwhile is newer.
+      session.captures[role] ??= capture;
     }
   }
 
@@ -1305,11 +1330,13 @@ class CrownDesignEngine {
   }
 
   private async placeTemplate(override: AnatomyPlacementInput['manualOverride']): Promise<void> {
-    const still = this.watchDesign(this.requireSession(), 'anatomy');
+    const session = this.requireSession();
     let input: AnatomyPlacementInput;
     try {
-      await still(this.restoreJournaledCaptures());
-      await still(this.restoreJournaledDie());
+      const loading = this.watchDesign(session, 'anatomy', 'choice', () => []);
+      await loading(this.restoreJournaledCaptures());
+      await loading(this.restoreJournaledDie());
+      const still = this.watchDesign(session, 'anatomy');
       input = this.buildAnatomyInput(override, await still(this.resolveAnatomy()));
     } catch (error) {
       this.surfaceError('anatomy', error);
@@ -1659,12 +1686,17 @@ class CrownDesignEngine {
     strengths: MorphStrengthsUi,
     journal: boolean,
   ): void {
-    session.morphOuter = { positions: result.positions, indices: result.indices, contentHash };
-    session.shell = null;
     const input = session.anatomyInput;
-    const neighbourProvenance = input?.neighbourProvenance ?? 'case';
-    session.morphContacts = result.contacts.map((c) => {
+    if (!input) throw new Error('crownDesign: a morph result without the anatomy it was made from');
+    const contacts = result.contacts.map((c) => {
       const kind = c.kind as MorphContactKind;
+      const side = kind === 'antagonist' ? undefined : input.neighbourSides?.[kind === 'proximalMesial' ? 'mesial' : 'distal'];
+      // ADR-022: the antagonist is the case's own scan (or its confirmed
+      // opposite-arch capture); each proximal side carries its own provenance
+      // (captured ⇒ case, else the placeholder box). Never assumed: QC passes a
+      // `case` contact as measured on the patient.
+      const provenance = kind === 'antagonist' ? 'case' : (side?.provenance ?? input.neighbourProvenance);
+      if (!provenance) throw new Error(`crownDesign: the neighbour of the ${kind} contact has no provenance`);
       const base: ContactResidualInput = {
         kind,
         targetPenetrationMm: c.targetPenetrationMm,
@@ -1673,23 +1705,21 @@ class CrownDesignEngine {
         regionResidualMm: c.regionResidualMm,
         clampBound: c.clampBound,
         ...(c.targetOnSyntheticSurface ? { targetOnSyntheticSurface: true as const } : {}),
-        // ADR-022: the antagonist is the case's own scan (or its confirmed
-        // opposite-arch capture); each proximal side carries its own
-        // provenance (captured ⇒ case, else the placeholder box).
-        provenance: kind === 'antagonist' ? 'case' : neighbourProvenance,
+        provenance,
       };
       if (kind === 'antagonist') {
-        return input?.antagonistWindowBandMm !== undefined ? { ...base, neighbourWindowBandMm: input.antagonistWindowBandMm } : base;
+        return input.antagonistWindowBandMm !== undefined ? { ...base, neighbourWindowBandMm: input.antagonistWindowBandMm } : base;
       }
-      const info = input?.neighbourSides?.[kind === 'proximalMesial' ? 'mesial' : 'distal'];
-      if (!info) return base;
+      if (!side) return base;
       return {
         ...base,
-        provenance: info.provenance,
-        ...(info.standInReason !== undefined ? { standInReason: info.standInReason } : {}),
-        ...(info.windowBoundaryBandMm !== undefined ? { neighbourWindowBandMm: info.windowBoundaryBandMm } : {}),
+        ...(side.standInReason !== undefined ? { standInReason: side.standInReason } : {}),
+        ...(side.windowBoundaryBandMm !== undefined ? { neighbourWindowBandMm: side.windowBoundaryBandMm } : {}),
       };
     });
+    session.morphOuter = { positions: result.positions, indices: result.indices, contentHash };
+    session.shell = null;
+    session.morphContacts = contacts;
     session.morphHeatmap = result.heatmaps && result.heatmaps.length > 0 ? result.heatmaps[0]!.distances : null;
     if (journal) {
       this.commitStage(

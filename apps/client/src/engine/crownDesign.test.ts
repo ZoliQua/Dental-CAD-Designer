@@ -1749,6 +1749,71 @@ describe('crownDesign controller — a result that comes too late (ADR-028, r1 I
     expect(journal()).toEqual(ops);
   });
 
+  /** The case has an arch scan, so that a neighbour can be captured. */
+  function captureMesial(x = 1): Promise<void> {
+    if (!caseStore.getDocument().scene.some((n) => n.role === 'upperJaw')) caseStore.addSceneNode('die', 'upperJaw');
+    return crownDesignEngine.captureNeighbour('mesial', [x, 0, 0]);
+  }
+
+  it.each(STAGES.map(([stage, job], index) => ({ stage, job, index })).slice(2))(
+    '$stage ($job, step $index): a neighbour captured meanwhile drops what the stage started from, so its result is discarded',
+    async ({ stage, job, index }) => {
+      await runBefore(index);
+      const { begun, release } = holdBack(job);
+      const settled = expect(STAGES[index]![2]()).rejects.toMatchObject({ name: 'CrownDesignChangedError', stage });
+      await begun;
+      await captureMesial();
+      const [before, ops] = [currentRestoration(), journal()];
+      expect(Object.keys(before.stages)).toEqual(['prepDie', 'innerSurface']);
+      release();
+      await settled;
+      expect(currentRestoration()).toBe(before);
+      expect(journal()).toEqual(ops);
+      expect(useCrownStore.getState()).toMatchObject({ busyStage: null, errorStage: stage, anatomy: null, morph: null, shell: null, qc: null });
+    },
+  );
+
+  it.each(STAGES.map(([stage, job], index) => ({ stage, job, index })).slice(1))(
+    '$stage ($job, step $index): the die prepared again meanwhile: discarded',
+    async ({ stage, job, index }) => {
+      await runBefore(index);
+      const { begun, release } = holdBack(job);
+      const settled = expect(STAGES[index]![2]()).rejects.toMatchObject({ name: 'CrownDesignChangedError', stage });
+      await begun;
+      await crownDesignEngine.runPrepDie();
+      const before = currentRestoration();
+      release();
+      await settled;
+      expect(currentRestoration()).toBe(before);
+      expect(Object.keys(before.stages)).toEqual(['prepDie']);
+    },
+  );
+
+  it('a captured neighbour is not replaced by the replay of an older capture that ends later', async () => {
+    await runBefore(2);
+    await captureMesial(1);
+    crownDesignEngine.start(restorationId); // as after a reload: the capture is replayed from the journal
+    const { begun, release } = holdBack('extractNeighbourRegion');
+    const placing = crownDesignEngine.placeAnatomyAuto();
+    await begun;
+    await captureMesial(2);
+    release();
+    await placing;
+    const anatomy = caseStore.getDocument().history.filter((op) => op.name === 'crown-anatomy').at(-1)!;
+    expect(anatomy.inputHashes).toContain('region-22');
+    expect(anatomy.inputHashes).not.toContain('region-21');
+  });
+
+  it('a proximal contact whose neighbour has no known origin is refused, not taken for the patient\'s', async () => {
+    await runBefore(3); // `anatomyInput()` names no neighbour and no provenance
+    fake.withProximalContact = true;
+    const ops = journal();
+    await expect(crownDesignEngine.runMorph()).rejects.toThrow(/proximalMesial.*provenance/);
+    expect(journal()).toEqual(ops);
+    expect(currentRestoration().stages.morphState).toBeUndefined();
+    expect(useCrownStore.getState()).toMatchObject({ busyStage: null, errorStage: 'morph', morph: null });
+  });
+
   it('loading a case ends the session, also when it is the same case (r1 minor 1)', async () => {
     setManufacturing(restorationId, milled);
     await runBefore(7);

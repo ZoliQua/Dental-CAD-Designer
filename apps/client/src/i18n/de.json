@@ -483,7 +483,7 @@
       "PrepDieCoverageError": "Das Zertifikat des Stumpfs deckt diese Innenfläche nicht ab: einen feineren Voxelabstand verwenden.",
       "CrownDieReplayMismatchError": "Der gespeicherte Stumpf ließ sich aus Scan, Präparationsgrenze und Achse nicht reproduzieren. Den Stumpf erneut vorbereiten.",
       "IntaglioBindingError": "Die Passfläche wurde von Hand verändert, daher kann die QC sie nicht prüfen. Zur Prüfung die Schale neu konstruieren.",
-      "CrownDesignChangedError": "Während dieser Schritt lief, wurde die Krone geschlossen oder neu geladen, oder die Fräswahl oder das Material wurde geändert. Das Ergebnis wurde verworfen: den Schritt erneut ausführen."
+      "CrownDesignChangedError": "Das Design hat sich geändert, während dieser Schritt lief: Die Krone wurde geschlossen oder neu geladen, oder ein früherer Schritt, ein Nachbarzahn, die Fräswahl oder das Material wurde geändert. Das Ergebnis wurde verworfen. Mit dem ersten Schritt fortfahren, der noch nicht fertig ist."
     },
     "prepDieTitle": "1 · Vorbereiteter Stumpf",
     "prepDieNote": "Schneidet den geschlossenen Präparationsstumpf um die Präparationsgrenze aus dem Zielscan. Alle weiteren Schritte arbeiten auf ihm, nie auf dem ganzen Scan.",
