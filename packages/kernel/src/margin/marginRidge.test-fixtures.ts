@@ -518,3 +518,130 @@ export function taperedBoxPrepMesh(opts: TaperedBoxPrepMeshOptions = {}): Tapere
   }
   return { mesh: meshFromLists(positions, ensureOutwardWinding(positions, triangles)), marginLoop };
 }
+
+/** What lies between the margin and the wall of a wavy die:
+ * - `chamfer`: the box's own 45° chamfer;
+ * - `shoulder`: the chamfer pressed flat to about 5°;
+ * - `bulge`: a chamfer whose wall, on the +x side, swells out past the margin:
+ *   an undercut along the axis. */
+export type WavyDieFoot = 'chamfer' | 'shoulder' | 'bulge';
+
+export interface WavyDieMeshOptions {
+  /** How far the margin drops on the ±y sides below its height on the ±x
+   * sides. 0 = a planar margin. Default 1.5. */
+  marginDropMm?: number;
+  foot?: WavyDieFoot;
+  /** Default 0.6. */
+  chamferWidthMm?: number;
+  /** Default 0.5; 0 keeps the edges above the chamfer sharp. */
+  edgeRadiusMm?: number;
+  /** How far `bulge` swells, as a fraction of the distance to the axis.
+   * Default 0.1. */
+  bulgeFraction?: number;
+}
+
+const WAVY_WALL_EDGE_MM = 0.15;
+/** Flattened chamfer height over chamfer width. */
+const SHOULDER_RISE = 0.08;
+/** Heights above the un-bent margin between which `bulge` swells. */
+const BULGE_FROM_MM = 0.05;
+const BULGE_TO_MM = 1.3;
+
+/** Halves edges until each is at most `maxEdgeMm(a, b)` long. Every edge is
+ * halved the same way from both its triangles, so nothing tears. */
+function splitLongEdges(mesh: IndexedMesh, maxEdgeMm: (a: Vec3, b: Vec3) => number): { positions: Vec3[]; triangles: [number, number, number][] } {
+  const positions: Vec3[] = [];
+  for (let i = 0; i < mesh.positions.length; i += 3) {
+    positions.push([mesh.positions[i]!, mesh.positions[i + 1]!, mesh.positions[i + 2]!]);
+  }
+  let triangles: [number, number, number][] = [];
+  for (let i = 0; i < mesh.indices.length; i += 3) {
+    triangles.push([mesh.indices[i]!, mesh.indices[i + 1]!, mesh.indices[i + 2]!]);
+  }
+  for (;;) {
+    const midpoints = new Map<string, number>();
+    const midpoint = (i: number, j: number): number => {
+      const [a, b] = [positions[i]!, positions[j]!];
+      if (detHypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) <= maxEdgeMm(a, b)) return -1;
+      const key = i < j ? `${i},${j}` : `${j},${i}`;
+      let index = midpoints.get(key);
+      if (index === undefined) {
+        index = positions.push([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2]) - 1;
+        midpoints.set(key, index);
+      }
+      return index;
+    };
+    const next: [number, number, number][] = [];
+    for (const [a, b, c] of triangles) {
+      const [ab, bc, ca] = [midpoint(a, b), midpoint(b, c), midpoint(c, a)];
+      const outline = [a, ab, b, bc, c, ca].filter((v) => v >= 0);
+      if (outline.length === 6) {
+        next.push([a, ab, ca], [ab, b, bc], [ca, bc, c], [ab, bc, ca]);
+        continue;
+      }
+      // Fan from a midpoint, so no triangle of the fan is flat.
+      const start = Math.max(0, outline.findIndex((v) => v === ab || v === bc || v === ca));
+      const fan = [...outline.slice(start), ...outline.slice(0, start)];
+      for (let k = 1; k + 1 < fan.length; k++) next.push([fan[0]!, fan[k]!, fan[k + 1]!]);
+    }
+    triangles = next;
+    if (midpoints.size === 0) return { positions, triangles };
+  }
+}
+
+/**
+ * `taperedBoxPrepMesh` with a wavy margin, axis +Z: everything is bent down by
+ * `marginDropMm · sin²(azimuth)`, fading to nothing at the occlusal edges. The
+ * margin is highest (z = 0) on the ±x sides. Its points are vertices of the
+ * mesh, at most 0.05 mm apart before bending, counter-clockwise from above.
+ */
+export function wavyDieMesh(opts: WavyDieMeshOptions = {}): TaperedBoxPrepMesh {
+  const { marginDropMm = 1.5, foot = 'chamfer', chamferWidthMm = 0.6, edgeRadiusMm = 0.5, bulgeFraction = 0.1 } = opts;
+  const heightMm = marginDropMm + 2;
+  const box = taperedBoxPrepMesh({ widthMm: 3, depthMm: 3, heightMm, chamferWidthMm, edgeRadiusMm });
+  const onMargin = (p: Vec3): boolean => p[2] === 0;
+  const { positions, triangles } = splitLongEdges(box.mesh, (a, b) =>
+    onMargin(a) && onMargin(b) ? BOX_LOOP_SPACING_MM : WAVY_WALL_EDGE_MM,
+  );
+
+  const footTop = foot === 'shoulder' ? SHOULDER_RISE * chamferWidthMm : chamferWidthMm;
+  const bendTop = heightMm - edgeRadiusMm - 0.3;
+  const bend = ([x0, y0, z0]: Vec3): Vec3 => {
+    let [x, y, z] = [x0, y0, z0];
+    if (foot === 'shoulder' && z > 0) {
+      z = z < chamferWidthMm
+        ? SHOULDER_RISE * z
+        : footTop + ((z - chamferWidthMm) * (heightMm - footTop)) / (heightMm - chamferWidthMm);
+    }
+    const radius = detHypot(x, y);
+    if (foot === 'bulge' && x > 0 && z > BULGE_FROM_MM && z < BULGE_TO_MM) {
+      const s = detSin((Math.PI * (z - BULGE_FROM_MM)) / (BULGE_TO_MM - BULGE_FROM_MM));
+      const scale = 1 + bulgeFraction * (x / radius) * (x / radius) * s * s;
+      x *= scale;
+      y *= scale;
+    }
+    const wave = radius > 0 ? (y0 / radius) * (y0 / radius) : 0;
+    // Below the margin the block is stretched down to a flat base.
+    if (z < 0) return [x, y, z - marginDropMm * (wave * (1 + z) - z)];
+    const fade = Math.min(1, Math.max(0, (bendTop - z) / (bendTop - footTop)));
+    return [x, y, z - marginDropMm * wave * fade];
+  };
+
+  // The margin polygon: the edges between two points at z = 0, in order.
+  const following = new Map<number, number>();
+  for (const [a, b, c] of triangles) {
+    for (const [i, j, k] of [[a, b, c], [b, c, a], [c, a, b]] as const) {
+      // Seen from the side above it, the margin runs counter-clockwise.
+      if (onMargin(positions[i]!) && onMargin(positions[j]!) && positions[k]![2] > 0) following.set(i, j);
+    }
+  }
+  const first = Math.min(...following.keys());
+  const marginLoop: Vec3[] = [];
+  let vertex: number | undefined = first;
+  do {
+    marginLoop.push(bend(positions[vertex]!));
+    vertex = following.get(vertex);
+  } while (vertex !== undefined && vertex !== first);
+
+  return { mesh: meshFromLists(positions.map(bend), triangles), marginLoop };
+}
