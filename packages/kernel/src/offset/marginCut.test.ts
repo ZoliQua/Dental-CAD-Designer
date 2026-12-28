@@ -787,6 +787,53 @@ describe('skirtAlongMargin', () => {
     expect(findSelfIntersections(mesh).intersectingPairCount).toBe(0);
   });
 
+  it('joins ring and margin the same way wherever the ring starts', () => {
+    // The ring of the 45° corner above, on its way in along the left side. The
+    // vertex that strays across the bisector is a bad place to begin the strip:
+    // its nearest margin point is on the right side, behind the corner.
+    const { loop, inside, half } = kite(45);
+    const outline = marginOutline(loop);
+    const ring = loop.map(inside);
+    const tip = ring[0]!;
+    const stray: Vec3 = [tip[0] + 0.004, -0.002 * Math.tan(half), tip[2]];
+    const points = [stray, tip, ...ring.slice(1)];
+    expect(outline.foot(stray[0], stray[1]).arc).toBeLessThan(0.1);
+
+    const joinsFrom = (start: number): string[] => {
+      const turned = [...points.slice(start), ...points.slice(0, start)];
+      const patch = toMesh([...turned, [1.5 / Math.cos(half), 0, 2]], turned.map((_, i) => [i, (i + 1) % turned.length, turned.length] as const));
+      const { mesh, skirtTriangleCount } = skirtAlongMargin(patch, outline, { cutMm: CUT_MM, signedDistance: farDie, marginalGapMm: GAP_MM });
+      const joins = new Set<string>();
+      for (let base = mesh.indices.length - 3 * skirtTriangleCount; base < mesh.indices.length; base += 3) {
+        const corners = [...mesh.indices.subarray(base, base + 3)];
+        for (const v of corners) for (const m of corners) if (v < turned.length && m > turned.length) joins.add(`${vertexOf(mesh, v).join()} ${m}`);
+      }
+      return [...joins].sort();
+    };
+    const joins = joinsFrom(100);
+    expect(joins).toHaveLength(points.length + outline.loop.length);
+    for (const start of [0, 1, 2]) expect(joinsFrom(start)).toEqual(joins);
+  });
+
+  it('judges a fold by the way the margin runs, not by its teeth', () => {
+    // Fourteen teeth, 0.03 mm high and 0.06 mm apart. The ring wavers by 0.04 mm
+    // against them: forward along the margin, backward along each flank.
+    const flanks = 28;
+    const step = 0.03 / 3;
+    const toothed = (radius: number, z: number, height: number): Vec3[] => {
+      const from = Math.PI / 2 - (step * flanks) / 2;
+      const teeth = Array.from({ length: flanks + 1 }, (_, i) => ({ a: from + step * i, z: z + (i % 2) * height }));
+      const rest = Array.from({ length: 399 }, (_, i) => ({ a: from + step * flanks + ((2 * Math.PI - step * flanks) * (i + 1)) / 400, z }));
+      return [...teeth, ...rest].map((p) => [radius * detCos(p.a), radius * detSin(p.a), p.z]);
+    };
+    const outline = marginOutline(toothed(3, 0, 0.03));
+    const ring = toothed(RING_RADIUS_MM, RING_HEIGHT_MM, -0.04);
+    const patch = toMesh([...ring, [0, 0, 3]], ring.map((_, i) => [i, (i + 1) % ring.length, ring.length] as const));
+    const { mesh } = skirtAlongMargin(patch, outline, { cutMm: CUT_MM, signedDistance: farDie, marginalGapMm: GAP_MM });
+    expectCleanDisc(mesh);
+    expectBoundaryIsMargin(mesh, outline);
+  });
+
   it.each([
     { degrees: 45, slope: -1.2 },
     { degrees: 60, slope: 1.2 },

@@ -63,6 +63,9 @@
 // strip joins the edge to. The sum of these is the way made along the margin,
 // and it may never fall more than `MAX_BACKWARD_MM` below its highest value so
 // far, the round before included.
+// Across the tip of a corner the direction changes from one side to the other, so
+// part of a fold there counts as sideways: a ring that runs back by up to about
+// 0.12 mm over the tip can pass, although the limit is 0.05 mm.
 //
 // ### What a ring may look like
 //
