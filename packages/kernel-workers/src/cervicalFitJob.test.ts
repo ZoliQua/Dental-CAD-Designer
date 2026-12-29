@@ -6,7 +6,7 @@
 // the kernel's reason (the engine falls back to the built-in template and
 // says why), never a crash.
 import { afterEach, describe, expect, it } from 'vitest';
-import { cervicalEmergenceOffsetMm, detCos, detSin, fitCervicalRing, type Vec3 } from '@dqcad/kernel';
+import { cervicalEmergenceOffsetMm, detCos, detSin, fitCervicalRing, measureIntaglioCoverage, type Vec3 } from '@dqcad/kernel';
 import { loadToothAssetInProcess } from '@dqcad/tooth-library';
 import { WorkerPool } from './pool.js';
 
@@ -122,5 +122,43 @@ describe('fitCervicalRing job', () => {
       ...GAPS,
     });
     expect(result).toMatchObject({ ok: false, reason: 'ring-not-edge-loop' });
+  });
+
+  it('with the intaglio, reports the vertices the fitted template does not cover (ADR-027 Decision 2); without it, null', async () => {
+    const pool = createPool();
+    const c = premolarCase();
+    const centre = c.margin.reduce<Vec3>((a, p) => [a[0] + p[0] / 96, a[1] + p[1] / 96, a[2] + p[2] / 96], [0, 0, 0]);
+    // Under the crown's middle; 1 mm up but 20 mm to the side; far above.
+    const intaglioPositions = new Float64Array([
+      centre[0], centre[1], centre[2] + 1,
+      centre[0] + 20, centre[1], centre[2] + 1,
+      centre[0], centre[1], centre[2] + 30,
+      // The margin itself: the ring is fitted outside it, so it is covered.
+      ...c.margin.flat(),
+    ]);
+    const payload = {
+      positions: c.positions,
+      indices: c.indices,
+      cervicalRing: c.ring,
+      marginLoop: new Float64Array(c.margin.flat()),
+      insertionAxis: [0, 0, 1] as Vec3,
+      ...GAPS,
+    };
+    const result = await pool.run('fitCervicalRing', { ...payload, intaglioPositions });
+    if (!result.ok) throw new Error(`expected a fit, got ${result.reason}`);
+    expect(result.intaglioCoverage!.uncoveredVertexCount).toBe(2);
+    expect(result.intaglioCoverage!.highestUncoveredMm!).toBeCloseTo(30, 9);
+    const direct = fitCervicalRing({
+      mesh: { positions: c.positions, indices: c.indices },
+      cervicalRing: c.ring,
+      marginLoop: c.margin,
+      insertionAxis: [0, 0, 1],
+      emergenceOffsetMm: cervicalEmergenceOffsetMm(GAPS),
+    });
+    expect(result.intaglioCoverage).toEqual(
+      measureIntaglioCoverage({ outer: direct.mesh, intaglioPositions, insertionAxis: [0, 0, 1], origin: direct.marginCentroid }),
+    );
+    const without = await pool.run('fitCervicalRing', payload);
+    expect(without).toMatchObject({ ok: true, intaglioCoverage: null });
   });
 });

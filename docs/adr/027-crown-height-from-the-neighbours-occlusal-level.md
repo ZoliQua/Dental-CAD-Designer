@@ -94,13 +94,42 @@ does not truncate them. That is a property of this capture, not a guarantee.
 
 - The datum carries the intaglio and the profile's
   `occlusalMinWallThicknessMm` (t).
-- **The floor** is the lowest O-G scale at which every intaglio point q
-  lies at least t below the crown's outer surface, along `og`.
+- **The floor** is the lowest O-G scale at which every *reachable* intaglio
+  point q lies at least t below the crown's outer surface, along `og`.
   - The O-G scale is linear about the origin, so the placed surface over a
     lateral position is `s · H₁`, where H₁ is its height at scale 1. That
-    gives `s_floor = max over q of (h(q) + t) / H₁(q)`.
+    gives `s_floor = max over reachable q of (h(q) + t) / H₁(q)`.
   - H₁ is the topmost hit of a ray cast down `−og` through q's lateral
     position. A point whose ray misses the library constrains nothing.
+  - **Reachable** (amended 2026-12-29, Phase 15): h(q) + t > 0, and the
+    template's footprint, its projection along `og`, holds the whole disc of
+    radius t around q's lateral position. The O-G scale moves nothing
+    sideways. A point nearer than t to the footprint's outline therefore has
+    less than t of wall beside it at every height, and only a wider crown
+    gives it t. The radius is t itself, not a new number.
+  - The kernel probes the disc with 32 rays on its circumscribed polygon,
+    points taken by descending quotient. The probe assumes a footprint
+    without holes or slots that pass between two rays (0.1 mm at t = 0.5).
+    If no point is reachable the floor is 0 and the level decides.
+- **Refusal** (amended 2026-12-29, Phase 15). The floor promises nothing for
+  the points it drops. So after the cervical fit of a *library* template, a
+  ray along the insertion axis is cast through every intaglio vertex. If one
+  has no fitted surface above it, or lies at or above that surface, the
+  template is refused with the reason `intaglioNotCovered` (the number of such
+  points and the highest one's height). The built-in template is used instead,
+  journaled and shown, as for a refused fit.
+  - Vertices on the margin count like any other. The fit puts the cervical
+    ring outside the margin by the gap, the minimum wall and the gate's
+    sampling margin, so the two surfaces do not meet there. The least cover
+    over a margin vertex is 1.2 mm on the lanes that are accepted.
+  - The check runs whatever set the height. A template that an antagonist or
+    the user's own scale handles leave too low is refused too.
+  - The built-in template is not checked. It has no fit and no further
+    fallback, and its gates judge it.
+- **No height limit.** "No taller than the uniform scale" would refuse real
+  tooth 12, whose floor (1.071) is above its uniform scale (1.043) although
+  the crown covers the preparation. A tall crown that covers is reported as
+  the shortfall. A template that is too narrow is what the refusal is for.
 - If the level is below the floor, the crown's top is placed at the floor.
   The difference is reported as `occlusalReductionShortfallMm`, journaled
   with the placement, and shown as a warning in the crown panel. It is how
@@ -173,3 +202,29 @@ does not truncate them. That is a property of this capture, not a guarantee.
   shortfall. Both contacts lie in the anterior band, on 21's and 12's real
   surface, verified to 0.0 µm. The contact gate passes. Only the wall and
   seating gates fail, because the tooth is unprepared.
+
+## Amendment (Phase 15, 2026-12-29): the floor counts only reachable points
+
+Kernel 0.47.0 brings the intaglio down to a wavy margin (ADR-029). Some of its
+new vertices lie a hair inside the template's outline, where H₁ goes to 0 and
+the quotient has no limit. The old rule then set the crown's height from
+them. On real tooth 11 the fit refused the result (`no-anchors`) and the
+library anatomy was lost. At a 0.05 mm pitch an 81 mm crown was accepted.
+
+Floor as an O-G scale, library template, t = 0.5 mm:
+
+| lane | pitch (mm) | every point | reachable points | height (mm) |
+|---|---|---|---|---|
+| real tooth 11 | 0.06 / 0.05 / 0.02 | 314.8 / 7.40 / 314.8 | 0.817 / 0.817 / 0.817 | 8.93 |
+| real tooth 12 | 0.06 / 0.05 / 0.02 | 129.5 / 107.5 / 327753 | 1.071 / 1.071 / 1.071 | 10.04 |
+| real tooth 21 | 0.06 / 0.05 / 0.02 | 115.3 / 3347 / 6918 | 1.923 / 1.921 / 1.927 | 21.0 |
+| premolar, incisor, consistent arch | 0.06 | 0.991, 1.107, 0.663 | the same, bit for bit | 9.46, 12.11, 6.33 |
+
+Tooth 21 is wider than its template. The cervical fit refuses it already
+(`margin-not-star-shaped`), so it keeps the built-in template.
+
+**Rejected on measurement:** counting only points under a surface less steep
+than some angle (at 45° and 60° it drops the incisor's lingual fossa, and at
+45° the die pierces the crown); counting only intaglio points that face
+occlusally, or that lie above some height (the bad points stay on teeth 12
+and 21).

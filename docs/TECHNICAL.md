@@ -199,12 +199,15 @@ The stages run in a fixed order, and each stage's output is journaled:
 3. **Intaglio.** The two-zone offset, blockout and skirt (section 4).
 4. **Anatomy placement.** A tooth-library template is placed by FDI number,
    with its cervical ring fitted to the margin's emergence loop. The fit is
-   refused above a 50 µm residual, and the built-in template is then used
-   with the reason shown. With an antagonist, the crown's height comes from
-   the antagonist. Without one, it comes from the captured neighbours'
-   occlusal level, lifted only as far as needed to cover the intaglio with
-   the occlusal minimum wall. Any lift is reported as insufficient occlusal
-   reduction ([ADR-027](adr/027-crown-height-from-the-neighbours-occlusal-level.md)).
+   refused above a 50 µm residual, and also if the fitted template does not
+   cover the intaglio. The built-in template is then used with the reason
+   shown. With an antagonist, the crown's height comes from the antagonist.
+   Without one, it comes from the captured neighbours' occlusal level, lifted
+   only as far as needed to cover the intaglio with the occlusal minimum
+   wall. Only points that height can cover count: those at least that wall
+   inside the template's outline. Any lift is reported as insufficient
+   occlusal reduction
+   ([ADR-027](adr/027-crown-height-from-the-neighbours-occlusal-level.md)).
 5. **Morph.** A deterministic RBF morph brings the proximal contacts to their
    target penetration on the neighbours, and the occlusal contact to the
    antagonist. The cervical ring is held fixed so the marginal seal is

@@ -58,6 +58,12 @@ class FakePool {
   /** The cervical fit's residual, or a refusal reason. */
   fitErrorBoundMm = 0.011;
   fitRefusal: string | null = null;
+  /** ADR-027: what the fitted template leaves uncovered. */
+  intaglioCoverage: { uncoveredVertexCount: number; highestUncoveredMm: number | null; highestUncoveredPoint: number[] | null } = {
+    uncoveredVertexCount: 0,
+    highestUncoveredMm: null,
+    highestUncoveredPoint: null,
+  };
   /** The ring the fit returns (refined when longer than the asset's). */
   fitRing: number[] = [0, 1, 2];
   private hashCounter = 0;
@@ -118,6 +124,7 @@ class FakePool {
           emergenceOffsetMm: 0.651,
           cervicalBlendMm: 2,
           blendHeightMm: 2.4,
+          intaglioCoverage: this.intaglioCoverage,
         };
       }
       case 'extractNeighbourRegion': {
@@ -1002,6 +1009,24 @@ describe('crownDesign controller — anatomy from the tooth library (Phase 9 Tas
     await toAnatomy();
     expect(lastPlace().libraryPositions[0]).not.toBe(40);
     expect(lastOp('crown-anatomy').params.anatomySource).toMatchObject({ origin: 'builtin', reason: 'fitOverBound', detail: expect.stringMatching(/80 µm.*50 µm/) });
+    expect(opsNamed('crown-cervical-fit')).toBe(0);
+  });
+
+  it('a fitted template that does not cover the intaglio is refused (ADR-027): the built-in template, the count and the height named, journaled and shown', async () => {
+    fake.intaglioCoverage = { uncoveredVertexCount: 1766, highestUncoveredMm: 3.2149, highestUncoveredPoint: [1, 2, 3] };
+    crownDesignEngine.__setToothLibraryFetchForTests(libraryFetch);
+    crownDesignEngine.start(restorationId);
+    await toAnatomy();
+    // The fit is given the crown's inner surface to check against.
+    expect(lastCall<{ intaglioPositions?: Float64Array }>('fitCervicalRing').intaglioPositions?.[0]).toBe(2);
+    expect(lastPlace().libraryPositions[0]).not.toBe(40);
+    const source = { origin: 'builtin', reason: 'intaglioNotCovered', detail: '1766; 3.21 mm' };
+    expect(lastOp('crown-anatomy').params.anatomySource).toEqual(source);
+    expect(useCrownStore.getState().anatomy?.anatomySource).toEqual(source);
+    expect(useCrownStore.getState().anatomy?.cervicalFit).toBeNull();
+    // The built-in template has no further fallback and is not checked.
+    expect(opsNamed('crown-anatomy')).toBe(1);
+    expect(fake.calls.filter((c) => c.job === 'fitCervicalRing')).toHaveLength(1);
     expect(opsNamed('crown-cervical-fit')).toBe(0);
   });
 

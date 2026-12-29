@@ -61,3 +61,7 @@ export {
   type CervicalFitOptions,
   type CervicalFitResult,
 } from './cervicalFit.ts';
+
+// Phase 15 Task 10b (ADR-027 Decision 2): does the fitted template cover the
+// intaglio?
+export { measureIntaglioCoverage, type IntaglioCoverage, type IntaglioCoverageInput } from './intaglioCoverage.ts';

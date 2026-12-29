@@ -1439,8 +1439,9 @@ class CrownDesignEngine {
       }));
       // Phase 10 Task 5 (ADR-023 Decision 2): a library template is fitted to
       // the margin before it becomes the anatomy. When it cannot be — no
-      // cervical ring, a refused fit, a residual over the bound — the built-in
-      // template is placed instead, the reason disclosed and journaled.
+      // cervical ring, a refused fit, a residual over the bound, an intaglio
+      // it does not cover (ADR-027 Decision 2) — the built-in template is
+      // placed instead, the reason disclosed and journaled.
       let fit: Extract<JobResultMap['fitCervicalRing'], { ok: true }> | null = null;
       if (input.anatomySource?.origin === 'library') {
         const ring = input.cervicalRing ?? null;
@@ -1458,6 +1459,7 @@ class CrownDesignEngine {
           minWallThicknessMm: session.params.minWallThicknessMm,
           maxResidualMm: CERVICAL_FIT_MAX_RESIDUAL_MM,
           ringSplitToleranceMm: CERVICAL_RING_SPLIT_TOLERANCE_MM,
+          ...(session.inner ? { intaglioPositions: session.inner.positions } : {}),
         }));
         if (!fitted.ok) {
           return await this.placeAnatomy(
@@ -1470,6 +1472,15 @@ class CrownDesignEngine {
             this.buildAnatomyInput(
               input.manualOverride,
               builtin('fitOverBound', `residual ${um(fitted.errorBoundMm)} > bound ${um(CERVICAL_FIT_MAX_RESIDUAL_MM)}`),
+            ),
+          );
+        }
+        const coverage = fitted.intaglioCoverage;
+        if (coverage !== null && coverage.highestUncoveredMm !== null) {
+          return await this.placeAnatomy(
+            this.buildAnatomyInput(
+              input.manualOverride,
+              builtin('intaglioNotCovered', `${coverage.uncoveredVertexCount}; ${coverage.highestUncoveredMm.toFixed(2)} mm`),
             ),
           );
         }
@@ -1591,8 +1602,9 @@ class CrownDesignEngine {
   /**
    * ADR-027 Decision 1: the neighbours' occlusal level is the height datum
    * when there is no antagonist and both proximal sides are case captures
-   * (a stand-in box has no anatomical top). The floor is the intaglio's top
-   * plus the profile's occlusal minimum wall, computed by the kernel.
+   * (a stand-in box has no anatomical top). The floor, computed by the
+   * kernel, is the lowest top that covers the intaglio with the profile's
+   * occlusal minimum wall.
    */
   private neighbourOcclusalDatum(
     session: Session,

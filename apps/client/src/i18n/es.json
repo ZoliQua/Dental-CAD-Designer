@@ -953,7 +953,8 @@
       "notSelected": "está seleccionada la plantilla integrada (se desactivó la plantilla de la biblioteca).",
       "noCervicalRing": "esta versión del elemento de la biblioteca no tiene anillo cervical, por lo que no se puede ajustar al margen.",
       "fitRefused": "el ajuste cervical rechazó este margen ({{detail}}).",
-      "fitOverBound": "el ajuste cervical quedó fuera del límite ({{detail}})."
+      "fitOverBound": "el ajuste cervical quedó fuera del límite ({{detail}}).",
+      "intaglioNotCovered": "la plantilla de la biblioteca ajustada no cubre la superficie interna de la corona: es demasiado estrecha o demasiado baja para esta preparación (puntos sin cubrir; altura del más alto sobre el margen: {{detail}})."
     },
     "libraryAvailable": "Biblioteca de dientes: FDI {{fdi}}, versión {{version}} ({{kind}}) disponible.",
     "libraryUnavailable": "Biblioteca de dientes: no disponible — {{reason}}",

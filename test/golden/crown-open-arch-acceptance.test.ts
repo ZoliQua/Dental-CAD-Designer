@@ -575,6 +575,34 @@ describe('Phase 11 Task 4 — the crown on an open scan, fitted library INCISOR 
   }, 1_800_000);
 });
 
+describe('Phase 15 Task 10b — a library template that does not cover the intaglio is refused (ADR-027 Decision 2)', () => {
+  // The incisor lane above, with the template made narrower by the user's own
+  // scale handles. At 0.7 of its width the fitted incisor leaves part of the
+  // round die outside: no height covers that.
+  it('the incisor at 0.7 of its width falls back to the built-in template with the typed reason; at full width it is kept', async () => {
+    const ids = await setupCase(TOOTH);
+    const n = arch.params.neighbours!;
+    crownDesignEngine.__setToothLibraryFetchForTests(libraryFetch);
+    crownDesignEngine.start(ids.restorationId);
+    await crownDesignEngine.runPrepDie();
+    await crownDesignEngine.runInnerSurface({ pitchMm: PITCH_MM });
+    await crownDesignEngine.captureNeighbour('mesial', pickOn(scan, [-n.centreMm, 0, n.heightMm]));
+    await crownDesignEngine.captureNeighbour('distal', pickOn(scan, [n.centreMm, 0, n.heightMm]));
+
+    await crownDesignEngine.commitAnatomyTransform({ scale: { md: 1, bl: 1 } });
+    expect(opOf('crown-anatomy').params['anatomySource']).toMatchObject({ origin: 'library', fdi: 11 });
+    expect(useCrownStore.getState().anatomy?.cervicalFit).not.toBeNull();
+
+    await crownDesignEngine.commitAnatomyTransform({ scale: { md: 0.7, bl: 0.7 } });
+    const source = opOf('crown-anatomy').params['anatomySource'] as { detail: string };
+    console.log(`[crown-open-arch 0.7 wide] ${JSON.stringify(source)}`);
+    expect(source).toMatchObject({ origin: 'builtin', reason: 'intaglioNotCovered' });
+    expect(source.detail).toMatch(/^[1-9]\d*; \d+\.\d\d mm$/);
+    expect(useCrownStore.getState().anatomy?.anatomySource).toMatchObject({ origin: 'builtin', reason: 'intaglioNotCovered' });
+    expect(useCrownStore.getState().anatomy?.cervicalFit).toBeNull();
+  }, 1_800_000);
+});
+
 // The engine on the real scan, as e2e phase9-crown drives it: die, intaglio,
 // both neighbours captured on the scan, then the default anatomy (the
 // library incisor fitted to the real margin), morph, shell and QC.

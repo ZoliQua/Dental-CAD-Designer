@@ -953,7 +953,8 @@
       "notSelected": "a beépített sablon van kiválasztva (a könyvtári sablont kikapcsolták).",
       "noCervicalRing": "ennek a könyvtári elemverziónak nincs cervikális gyűrűje, ezért nem illeszthető a margóhoz.",
       "fitRefused": "a cervikális illesztés elutasította ezt a margót ({{detail}}).",
-      "fitOverBound": "a cervikális illesztés a korláton kívül maradt ({{detail}})."
+      "fitOverBound": "a cervikális illesztés a korláton kívül maradt ({{detail}}).",
+      "intaglioNotCovered": "az illesztett könyvtári sablon nem fedi le a korona belső felszínét: túl keskeny vagy túl alacsony ehhez a preparációhoz (fedetlen pontok; a legmagasabb pont magassága a margó felett: {{detail}})."
     },
     "libraryAvailable": "Fogkönyvtár: FDI {{fdi}}, {{version}} verzió ({{kind}}) elérhető.",
     "libraryUnavailable": "Fogkönyvtár: nem érhető el — {{reason}}",

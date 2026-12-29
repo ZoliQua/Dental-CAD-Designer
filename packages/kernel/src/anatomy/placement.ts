@@ -72,10 +72,11 @@
 //    fallback with reason `neighbourPeakTruncated`. Otherwise the level is
 //    the line through the two peaks evaluated at the site (`u = 0` along
 //    `md`, the parameter clamped to [0, 1]). The crown's top is placed at
-//    `max(level, floor)` (floor = the intaglio's top + the occlusal
-//    minimum), so `scaleOG = height / nativeTop`, where
-//    `nativeTop` is the library's highest point above its canonical
-//    origin. The floor lift is reported as `occlusalReductionShortfallMm`.
+//    `max(level, floor)` (floor = the lowest top that covers the intaglio
+//    with the occlusal minimum, `intaglioFloorScale`), so
+//    `scaleOG = height / nativeTop`, where `nativeTop` is the library's
+//    highest point above its canonical origin. The floor lift is reported
+//    as `occlusalReductionShortfallMm`.
 //  - **`scaleBuccoLingual`** = `scaleMesialDistal`. The case constrains M-D
 //    (neighbours) and O-G (antagonist) but nothing constrains bucco-lingual
 //    depth, so B-L reuses the M-D factor, preserving the library tooth's own
@@ -112,7 +113,7 @@ import {
 import { computeMarginLoopFrame } from '../margin/band.ts';
 import { buildBvh } from '../bvh/build.ts';
 import { raycast } from '../bvh/raycast.ts';
-import { detHypot } from '../math/detMath.ts';
+import { detCos, detHypot, detSin } from '../math/detMath.ts';
 
 /** A library tooth's canonical local frame — structurally the tooth-library
  * `CanonicalFrame` (origin + three unit, mutually-orthogonal, right-handed
@@ -180,9 +181,9 @@ export interface NeighbourWindow {
   readonly realVertexCount: number;
 }
 
-/** ADR-027 Decisions 1–2. The floor is the intaglio's highest point above
- * the origin along `og` plus the profile's occlusal minimum wall: the lowest
- * top that keeps the crown a solid around the die. */
+/** ADR-027 Decisions 1–2. The floor is the lowest top at which the crown lies
+ * the profile's occlusal minimum wall above every intaglio point that height
+ * can cover (`intaglioFloorScale`). */
 export interface NeighbourOcclusalDatum {
   readonly mesial: NeighbourWindow;
   readonly distal: NeighbourWindow;
@@ -527,20 +528,40 @@ export function solveAnatomyPlacement(input: AnatomyPlacementInput): AnatomyPlac
   };
 }
 
+/** Rays per disc in `intaglioFloorScale`'s reachability probe. On an
+ * exactly known outline 32 rays gave the same floor as the outline itself;
+ * 16 were 0.4 % low on one tooth. */
+const FOOTPRINT_PROBE_RAYS = 32;
+
 /**
  * ADR-027 Decision 2: the smallest O-G scale at which the crown's outer
- * surface lies at least `minWallMm` above every intaglio point, measured
- * along `og`. The O-G scale is linear about the origin, so the placed
- * surface's height over a lateral position is `s · H₁` (H₁ = its height at
- * scale 1), and the floor is `max over intaglio points q of (h(q) + t) / H₁(q)`.
- * H₁ is the topmost hit of a ray cast down `−og` through q's lateral
- * position. A point whose ray misses the library (outside its footprint)
- * constrains nothing: the O-G scale cannot cover it.
+ * surface lies at least `minWallMm` (t) above every REACHABLE intaglio point,
+ * measured along `og`. The O-G scale is linear about the origin, so the
+ * placed surface's height over a lateral position is `s · H₁` (H₁ = its
+ * height at scale 1, the topmost hit of a ray cast down `−og`), and the floor
+ * is `max over reachable points q of (h(q) + t) / H₁(q)`.
  *
- * @errorBound EXACT (Float64 ray–triangle intersection on the placed mesh).
- * The floor is a necessary condition along the axis, not a wall thickness:
- * on a slope the normal thickness is smaller, and the minimum-wall gate
- * measures it.
+ * A point is reachable if h(q) + t > 0 and the template's footprint (its
+ * projection along `og`) holds the whole disc of radius t around q's lateral
+ * position. The O-G scale moves nothing sideways. So a point nearer than t to
+ * the footprint's outline has less than t of wall beside it at EVERY height:
+ * only a wider crown gives it t. Counting such points would ask for a height
+ * that grows without limit towards the outline, where H₁ goes to 0. They are
+ * dropped and get less than t; the engine refuses the template if one of them
+ * still pierces it after the cervical fit (`measureIntaglioCoverage`).
+ *
+ * The probe: points by descending (h + t)/H₁, ties by vertex index; the first
+ * whose `FOOTPRINT_PROBE_RAYS` rays, at the vertices of the regular polygon
+ * circumscribed about the disc, all hit the template sets the floor. It
+ * assumes that the footprint has no hole, slot or notch that passes between
+ * neighbouring rays (about 0.2·t apart). No reachable point gives 0.
+ *
+ * @errorBound EXACT heights (Float64 ray–triangle intersection on the placed
+ * mesh). The probe is conservative by the polygon: a point up to
+ * `t·(1/cos(π/32) − 1)` = 0.5 % of t farther than t from the outline may be
+ * dropped too. The floor is a necessary condition along the axis, not a wall
+ * thickness: on a slope the normal thickness is smaller, and the minimum-wall
+ * gate measures it.
  */
 function intaglioFloorScale(
   libraryMesh: IndexedMesh,
@@ -557,21 +578,41 @@ function intaglioFloorScale(
   // Cast from above the placed mesh's top and the highest intaglio point.
   const start = Math.max(projectionExtent(placed.positions, og).max, projectionExtent(intaglioPositions, og).max) - o0 + 1;
   const down = scaleVec(og, -1);
-  let floor = 0;
-  for (let i = 0; i < intaglioPositions.length; i += 3) {
-    const q: Vec3 = [intaglioPositions[i]!, intaglioPositions[i + 1]!, intaglioPositions[i + 2]!];
-    const h = dot(q, og) - o0;
+  /** The point `start` above the origin's level, over intaglio vertex `v`. */
+  const above = (v: number): Vec3 => {
+    const q: Vec3 = [intaglioPositions[v * 3]!, intaglioPositions[v * 3 + 1]!, intaglioPositions[v * 3 + 2]!];
+    return add(q, scaleVec(og, start - (dot(q, og) - o0)));
+  };
+
+  const vertexCount = intaglioPositions.length / 3;
+  const scaleNeeded = new Float64Array(vertexCount);
+  const candidates: number[] = [];
+  for (let v = 0; v < vertexCount; v++) {
+    const h = dot([intaglioPositions[v * 3]!, intaglioPositions[v * 3 + 1]!, intaglioPositions[v * 3 + 2]!], og) - o0;
     const need = h + minWallMm;
     if (!(need > 0)) continue;
-    const from = add(q, scaleVec(og, start - h));
-    const hit = raycast(placed, bvh, from, down);
+    const hit = raycast(placed, bvh, above(v), down);
     if (hit === null) continue;
     const h1 = dot([hit.point[0], hit.point[1], hit.point[2]], og) - o0;
     if (!(h1 > PLACEMENT_MIN_EXTENT_MM)) continue;
-    const s = need / h1;
-    if (s > floor) floor = s;
+    scaleNeeded[v] = need / h1;
+    candidates.push(v);
   }
-  return floor;
+  candidates.sort((a, b) => scaleNeeded[b]! - scaleNeeded[a]! || a - b);
+
+  const probeRadiusMm = minWallMm / detCos(Math.PI / FOOTPRINT_PROBE_RAYS);
+  const probes = Array.from({ length: FOOTPRINT_PROBE_RAYS }, (_, k): Vec3 => {
+    const angle = (2 * Math.PI * k) / FOOTPRINT_PROBE_RAYS;
+    return add(
+      scaleVec(unitFrame.mesialDistal, probeRadiusMm * detCos(angle)),
+      scaleVec(unitFrame.buccoLingual, probeRadiusMm * detSin(angle)),
+    );
+  });
+  const sets = candidates.find((v) => {
+    const from = above(v);
+    return probes.every((offset) => raycast(placed, bvh, add(from, offset), down) !== null);
+  });
+  return sets === undefined ? 0 : scaleNeeded[sets]!;
 }
 
 /** The real vertex (index < `realVertexCount`) with the largest height

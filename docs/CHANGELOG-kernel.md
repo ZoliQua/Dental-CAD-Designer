@@ -114,6 +114,19 @@ verdict changed in any golden.**
   certifies 0.51 mm. At the default 20 µm it is 0.21 mm.
 - **`errorBoundMm`** keeps its meaning and value. The skirt lies between the
   margin and the cut, not on the offset surface.
+- **The crown-height floor counts only reachable points** (Task 10b, ADR-027
+  Decision 2, amended). The new intaglio has vertices a hair inside the
+  template's outline. There the floor `(h + t) / H₁` has no limit: it was a
+  scale of 314.8 on real tooth 11 at a 0.06 mm pitch and 7.4 (an 81 mm crown)
+  at 0.05 mm. A point now counts only if the template's footprint holds the
+  disc of radius t, the occlusal minimum wall, around it. No height gives the
+  others t. Tooth 11 is at 0.817 and tooth 12 at 1.071 at 0.06, 0.05 and
+  0.02 mm. No pin moved: the golden lanes' floors are bit-identical, and real
+  tooth 11 is back at its 4.397774 mm shortfall.
+- **New `measureIntaglioCoverage`**: the intaglio vertices a fitted template
+  does not cover along the insertion axis. The `fitCervicalRing` job returns it
+  when given the intaglio, and the client refuses a library template that
+  leaves any uncovered (`intaglioNotCovered`).
 
 ## [0.46.0] — Phase 15 Task 3: the intaglio is compensated for the milling tool
 

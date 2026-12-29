@@ -8,6 +8,9 @@
 // thrown: the engine then places the built-in template and discloses why. Any
 // other error (bad input, cancellation) still throws.
 //
+// Given the intaglio, it also measures whether the fitted template covers it
+// (ADR-027 Decision 2). The engine refuses a template that does not.
+//
 // `.ts` extension: reachable from the Node worker entry's import closure — see
 // CLAUDE.md's "Import extension convention".
 import {
@@ -15,7 +18,9 @@ import {
   cervicalEmergenceOffsetMm,
   DEFAULT_MAX_RING_REFINE_LEVELS,
   fitCervicalRing,
+  measureIntaglioCoverage,
   type CervicalFitErrorReason,
+  type IntaglioCoverage,
   type Vec3,
 } from '@dqcad/kernel';
 import { JobCancelledError, type JobContext } from './context.ts';
@@ -41,6 +46,9 @@ export interface FitCervicalRingPayload {
    * `CERVICAL_RING_SPLIT_TOLERANCE_MM`; ADR-026 Decision 3). Requires
    * `maxResidualMm`. */
   ringSplitToleranceMm?: number;
+  /** Flat xyz positions of the crown's inner surface: when given, the result
+   * says whether the fitted template covers it (ADR-027 Decision 2). */
+  intaglioPositions?: Float64Array;
 }
 
 export type FitCervicalRingResult =
@@ -67,6 +75,9 @@ export type FitCervicalRingResult =
       emergenceOffsetMm: number;
       cervicalBlendMm: number;
       blendHeightMm: number;
+      /** What the fitted template leaves uncovered along the insertion axis;
+       * `null` without `intaglioPositions`. */
+      intaglioCoverage: IntaglioCoverage | null;
     }
   | { ok: false; reason: CervicalFitErrorReason; message: string };
 
@@ -101,6 +112,15 @@ export const fitCervicalRingJob = async (
       ...(payload.maxResidualMm !== undefined ? { maxResidualMm: payload.maxResidualMm } : {}),
       ...(payload.ringSplitToleranceMm !== undefined ? { ringSplitToleranceMm: payload.ringSplitToleranceMm } : {}),
     });
+    const intaglioCoverage =
+      payload.intaglioPositions !== undefined
+        ? measureIntaglioCoverage({
+            outer: fit.mesh,
+            intaglioPositions: payload.intaglioPositions,
+            insertionAxis: payload.insertionAxis,
+            origin: fit.marginCentroid,
+          })
+        : null;
     ctx.progress(1);
     return {
       ok: true,
@@ -120,6 +140,7 @@ export const fitCervicalRingJob = async (
       emergenceOffsetMm: fit.emergenceOffsetMm,
       cervicalBlendMm: fit.cervicalBlendMm,
       blendHeightMm: fit.blendHeightMm,
+      intaglioCoverage,
     };
   } catch (error) {
     if (error instanceof CervicalFitError) return { ok: false, reason: error.reason, message: error.message };

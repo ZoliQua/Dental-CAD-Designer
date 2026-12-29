@@ -54,4 +54,9 @@ describe('AnatomySourceNote', () => {
       /failed verification \(ToothMeshChecksumError: bytes changed\) and was not used/,
     );
   });
+
+  it('a template that does not cover the crown\'s inner surface is named, with the count and the height', () => {
+    render(<AnatomySourceNote source={{ origin: 'builtin', reason: 'intaglioNotCovered', detail: '1766; 3.21 mm' }} />);
+    expect(screen.getByTestId('crown-anatomy-placeholder').textContent).toMatch(/does not cover the crown's inner surface.*1766; 3\.21 mm/);
+  });
 });

@@ -167,7 +167,8 @@ export type AnatomySourceSummary =
         | 'verificationFailed'
         | 'noCervicalRing'
         | 'fitRefused'
-        | 'fitOverBound';
+        | 'fitOverBound'
+        | 'intaglioNotCovered';
       detail: string | null;
     };
 

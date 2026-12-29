@@ -277,7 +277,15 @@ describe('solveAnatomyPlacement — the intaglio floor (ADR-027 Decision 2)', ()
         fc.double({ min: -8, max: -1, noNaN: true }),
         fc.double({ min: 1, max: 8, noNaN: true }),
         fc.double({ min: 0, max: 9, noNaN: true }),
-        (hm, hd, um, ud, floor) => {
+        (hm, hd, um, ud, prepFloor) => {
+          // The placed box is as wide as the gap between the blocks' facing
+          // faces (their centroids' distance if there is none). The point is
+          // at its centre: under a box narrower than the disc of radius
+          // t = 0.5 (its 32-ray polygon) no height gives the point t beside
+          // it, and there is no floor (the reachable-point clause).
+          const gap = ud - 1 - (um + 1);
+          const halfWidth = (gap > 1e-9 ? gap : ud - um) / 2;
+          const floor = halfWidth >= 0.5 / Math.cos(Math.PI / 32) ? prepFloor : 0;
           const pm: Vec3 = [O[0] + um, 5, O[2] + hm];
           const pd: Vec3 = [O[0] + ud, 5, O[2] + hd];
           const inp = input({
@@ -286,7 +294,7 @@ describe('solveAnatomyPlacement — the intaglio floor (ADR-027 Decision 2)', ()
             neighbourOcclusalDatum: datum({
               mesial: { seedMm: pm, radiusMm: 6, windowBoundaryBandMm: 0.5, realVertexCount: BLOCK_VERTS + 1 },
               distal: { seedMm: pd, radiusMm: 6, windowBoundaryBandMm: 0.5, realVertexCount: BLOCK_VERTS + 1 },
-              floor,
+              floor: prepFloor,
             }),
           });
           const level = hm + ((hd - hm) * (0 - um)) / (ud - um);
@@ -300,6 +308,114 @@ describe('solveAnatomyPlacement — the intaglio floor (ADR-027 Decision 2)', ()
         },
       ),
       { numRuns: 200, seed: 1427 },
+    );
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The reachable-point clause (ADR-027 Decision 2, amended in Phase 15): a
+// point sets the floor only if the disc of radius t around its lateral
+// position lies in the template's footprint.
+//
+// All templates below are given at native width 2 and placed at scale 2 (the
+// proximal gap is 4), with canonical origin at O. Coordinates here are
+// relative to O at that placement, O-G scale 1.
+// ---------------------------------------------------------------------------
+const T = 0.5;
+/** Base [-2, 2]² at height 0, apex 4: H₁(x, y) = 2·(2 − max(|x|, |y|)), and
+ * the distance to the footprint's outline is d = 2 − max(|x|, |y|). */
+const PYRAMID: IndexedMesh = {
+  positions: new Float64Array([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0, 0, 0, 4]),
+  indices: Uint32Array.from([0, 2, 1, 0, 3, 2, 0, 1, 4, 1, 2, 4, 2, 3, 4, 3, 0, 4]),
+};
+const pyramidH1 = (x: number, y: number): number => 2 * (2 - Math.max(Math.abs(x), Math.abs(y)));
+
+function solveWithIntaglio(libraryMesh: IndexedMesh, points: readonly Vec3[]) {
+  const intaglioPositions = new Float64Array(points.flatMap((p) => [O[0] + p[0], O[1] + p[1], O[2] + p[2]]));
+  return solveAnatomyPlacement(
+    input({ libraryMesh, neighbourOcclusalDatum: { ...datum(), intaglioPositions, occlusalMinWallThicknessMm: T } }),
+  );
+}
+const floorOf = (libraryMesh: IndexedMesh, points: readonly Vec3[]): number =>
+  solveWithIntaglio(libraryMesh, points).measurements.occlusoGingivalDatum.floorHeightMm!;
+
+describe('solveAnatomyPlacement — the floor counts only points height can cover (ADR-027 Decision 2)', () => {
+  it('a point just over t inside the outline sets the floor; just under t it does not', () => {
+    // d = 0.51: H₁ = 1.02, so the floor is 4·(3 + 0.5)/1.02.
+    expect(floorOf(PYRAMID, [[1.49, 0, 3]])).toBeCloseTo((4 * 3.5) / 1.02, 9);
+    // d = 0.49: the wall there is at most 0.49 mm at every height. No point
+    // is left, so the floor is 0 and the neighbours' level decides.
+    const { measurements } = solveWithIntaglio(PYRAMID, [[1.51, 0, 3]]);
+    expect(measurements.occlusoGingivalDatum.floorHeightMm).toBe(0);
+    expect(measurements.occlusoGingivalDatum.occlusalReductionShortfallMm).toBe(0);
+    expect(measurements.targetOcclusoGingivalHeightMm!).toBeCloseTo(3.5, 12);
+  });
+
+  it('a point a hair inside the outline does not blow the crown up', () => {
+    const covered: Vec3 = [1, 0, 3]; // H₁ = 2 ⇒ floor 7
+    // d = 0.001 mm: H₁ = 0.002 mm, a quotient of 500 (a 2 m crown).
+    expect(floorOf(PYRAMID, [covered, [1.999, 0, 0.5]])).toBe(floorOf(PYRAMID, [covered]));
+    expect(floorOf(PYRAMID, [covered])).toBeCloseTo(7, 9);
+  });
+
+  it('a steep fossa inside the footprint still sets the floor (wall normal 65° from the axis)', () => {
+    // A bar along y with a V-groove along its middle: ridges at x = ±1,
+    // height 4, the groove's floor 4 − tan 65° at x = 0. The outside slopes
+    // from the ridge line's outer edge (±1.5, 4) to the base (±2, 0).
+    const slope = 2.1445069205095586; // tan 65°
+    const profile: [number, number][] = [[0, 4 - slope], [-1, 4], [-1.5, 4], [-2, 0], [2, 0], [1.5, 4], [1, 4]];
+    const n = profile.length;
+    const positions: number[] = [];
+    for (const y of [-1, 1]) for (const [x, z] of profile) positions.push(x / 2, y, z);
+    const indices: number[] = [];
+    for (let i = 1; i + 1 < n; i++) indices.push(0, i, i + 1, n, n + i + 1, n + i); // both ends, fans from the groove
+    for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n;
+      indices.push(i, i + n, j, j, i + n, j + n);
+    }
+    const grooved: IndexedMesh = { positions: new Float64Array(positions), indices: Uint32Array.from(indices) };
+    const inFossa: Vec3 = [0.5, 0, 3];
+    const atTheEdge: Vec3 = [1.999, 0, 0];
+    const expected = (4 * 3.5) / (4 - 0.5 * slope);
+    expect(floorOf(grooved, [inFossa])).toBeCloseTo(expected, 9);
+    expect(floorOf(grooved, [inFossa, atTheEdge])).toBeCloseTo(expected, 9);
+  });
+
+  // Reachable: d clear of the probe polygon's circumradius t / cos(π/32).
+  const reachable = fc
+    .tuple(fc.double({ min: -1.49, max: 1.49, noNaN: true }), fc.double({ min: -1.49, max: 1.49, noNaN: true }), fc.double({ min: -2, max: 6, noNaN: true }))
+    .map(([x, y, h]): Vec3 => [x, y, h]);
+  const unreachable = fc
+    .tuple(
+      fc.double({ min: 1.501, max: 1.9999, noNaN: true }),
+      fc.double({ min: -1.9999, max: 1.9999, noNaN: true }),
+      fc.double({ min: -2, max: 6, noNaN: true }),
+      fc.nat({ max: 3 }),
+    )
+    .map(([a, b, h, side]): Vec3 => (side === 0 ? [a, b, h] : side === 1 ? [-a, b, h] : side === 2 ? [b, a, h] : [b, -a, h]));
+
+  it('property: points nearer than t to the outline never change the floor; reachable points never lower it', () => {
+    fc.assert(
+      fc.property(fc.array(reachable, { minLength: 1, maxLength: 12 }), fc.array(unreachable, { maxLength: 12 }), reachable, (points, edge, extra) => {
+        const floor = floorOf(PYRAMID, points);
+        expect(floorOf(PYRAMID, [...points, ...edge])).toBe(floor);
+        expect(floorOf(PYRAMID, [...edge, ...points])).toBe(floor);
+        expect(floorOf(PYRAMID, [...points, extra])).toBeGreaterThanOrEqual(floor);
+      }),
+      { numRuns: 200, seed: 1510 },
+    );
+  });
+
+  it('property: at the floor every reachable point has at least t above it, and one has exactly t', () => {
+    fc.assert(
+      fc.property(fc.array(reachable, { minLength: 1, maxLength: 20 }), (points) => {
+        fc.pre(points.some((p) => p[2] + T > 1e-6));
+        const s = floorOf(PYRAMID, points) / 4;
+        const walls = points.map(([x, y, h]) => s * pyramidH1(x, y) - h);
+        for (const w of walls) expect(w).toBeGreaterThanOrEqual(T - 1e-9);
+        expect(Math.min(...walls)).toBeCloseTo(T, 9);
+      }),
+      { numRuns: 200, seed: 1511 },
     );
   });
 });

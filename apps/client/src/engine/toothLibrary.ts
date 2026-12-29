@@ -28,7 +28,10 @@ export type AnatomyAssetKind = 'generator' | 'scanned' | 'licensed' | 'unspecifi
  * The fit reasons (Phase 10 Task 5) come from the crown engine, after the
  * asset verified: `noCervicalRing` (an asset version without one cannot be
  * fitted), `fitRefused` (the kernel fit refused, its reason in `detail`),
- * `fitOverBound` (the fit residual exceeds the clinical bound). */
+ * `fitOverBound` (the fit residual exceeds the clinical bound),
+ * `intaglioNotCovered` (ADR-027: the fitted template does not cover the
+ * crown's inner surface; `detail` has the count of uncovered points and the
+ * highest one's height above the margin). */
 export type AnatomyFallbackReason =
   | 'notSelected'
   | 'offline'
@@ -37,7 +40,8 @@ export type AnatomyFallbackReason =
   | 'verificationFailed'
   | 'noCervicalRing'
   | 'fitRefused'
-  | 'fitOverBound';
+  | 'fitOverBound'
+  | 'intaglioNotCovered';
 
 export type AnatomySource =
   | {

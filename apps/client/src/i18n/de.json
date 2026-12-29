@@ -953,7 +953,8 @@
       "notSelected": "die eingebaute Vorlage ist ausgewählt (die Bibliotheksvorlage wurde abgewählt).",
       "noCervicalRing": "diese Version des Bibliothekselements hat keinen zervikalen Ring und kann daher nicht an den Rand angepasst werden.",
       "fitRefused": "die zervikale Anpassung hat diesen Rand abgelehnt ({{detail}}).",
-      "fitOverBound": "die zervikale Anpassung blieb außerhalb der Grenze ({{detail}})."
+      "fitOverBound": "die zervikale Anpassung blieb außerhalb der Grenze ({{detail}}).",
+      "intaglioNotCovered": "die angepasste Bibliotheksvorlage deckt die Innenfläche der Krone nicht ab: Sie ist zu schmal oder zu niedrig für diese Präparation (nicht abgedeckte Punkte; Höhe des höchsten Punktes über dem Rand: {{detail}})."
     },
     "libraryAvailable": "Zahnbibliothek: FDI {{fdi}}, Version {{version}} ({{kind}}) ist verfügbar.",
     "libraryUnavailable": "Zahnbibliothek: nicht verfügbar — {{reason}}",

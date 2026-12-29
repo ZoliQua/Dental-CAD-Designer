@@ -953,7 +953,8 @@
       "notSelected": "the built-in template is selected (the library template was opted out).",
       "noCervicalRing": "this library asset version has no cervical ring, so it cannot be fitted to the margin.",
       "fitRefused": "the cervical fit refused this margin ({{detail}}).",
-      "fitOverBound": "the cervical fit stayed outside the bound ({{detail}})."
+      "fitOverBound": "the cervical fit stayed outside the bound ({{detail}}).",
+      "intaglioNotCovered": "the fitted library template does not cover the crown's inner surface: it is too narrow or too low for this preparation (uncovered points; the highest one's height above the margin: {{detail}})."
     },
     "libraryAvailable": "Tooth library: FDI {{fdi}}, version {{version}} ({{kind}}) is available.",
     "libraryUnavailable": "Tooth library: not available — {{reason}}",
