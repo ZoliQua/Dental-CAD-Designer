@@ -47,7 +47,6 @@ import { join } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { FdiTooth, Vec3 } from '@dqcad/shared-types';
 import {
-  detHypot,
   AXIS_DEFAULT_ROI_RADIUS_MM,
   analyzeMesh,
   buildBvh,
@@ -56,9 +55,9 @@ import {
   destinationVertex,
   distanceToClosedPolyline,
   extractMarginRegion,
+  extractPrepDie,
   findBoundaryLoops,
   intake,
-  marginLoopPolyline,
   suggestInsertionAxis,
   KERNEL_VERSION,
   type IndexedMesh,
@@ -107,7 +106,7 @@ const µm = (mm: number): string => `${(mm * 1000).toFixed(3)} µm`;
 // proof this qc diff is the version string alone, not numerical drift (the same
 // mechanical churn documented at 0.16.0-0.19.0). See docs/CHANGELOG-kernel.md's
 // [0.20.0] entry.
-const EXPECTED_KERNEL_VERSION = '0.46.0';
+const EXPECTED_KERNEL_VERSION = '0.47.0';
 const EXPECTED_MANIFOLD_VERSION = '3.5.1';
 function installedManifoldVersion(): string {
   const pkg = JSON.parse(readFileSync(join(repoRoot, 'node_modules', 'manifold-3d', 'package.json'), 'utf8')) as {
@@ -135,7 +134,10 @@ function installedManifoldVersion(): string {
 // ad276e88def5a72c327389af57bc5e7acb3cc03802b631d5ac7402445a7b4d88. The new values
 // are the same on darwin-arm64 and x64 — the old ones were not (Linux CI drifted).
 const PINNED_STAGE_HASHES: Readonly<Record<string, string>> = {
-  'crown-standin-innerSurface': '5b6015d53c597672cd937f4bec23129336c910d679ecf122aa9f1290b86020f3',
+  // Changed 0.46.0 → 0.47.0 (Phase 15 Task 10, ADR-029): DELIBERATE — the intaglio's cut follows
+  // the margin instead of one plane. Old hash:
+  // 5b6015d53c597672cd937f4bec23129336c910d679ecf122aa9f1290b86020f3. See docs/CHANGELOG-kernel.md's [0.47.0] entry.
+  'crown-standin-innerSurface': 'b4071b5d10437e290e5c762cdf5243091fdef00b12829c73ee280c33d121df57',
   'crown-standin-anatomyPlacement': '86ce5e7328e5cd456ed9199f4fb4ea6258f9c33692529e5678346acecc1fe1c0',
   // Changed 0.40.0 → 0.41.0 (Phase 13 Task 1, ADR-026): DELIBERATE, numerical — the morph's
   // contact targets are now verified on the −t level set; the standin's worst contact residual
@@ -152,7 +154,10 @@ const PINNED_STAGE_HASHES: Readonly<Record<string, string>> = {
   // outer and inner rims by AZIMUTH (was by normalized index), so the seam triangles moved; every
   // stage before the shell is BYTE-IDENTICAL (verified at 0.42.0 with the new code). Old hash:
   // 6f4a75e1c4fa05c4119b5408f2f81aa58c4f6af8223b5571cb08d828c279607c. See docs/CHANGELOG-kernel.md's [0.43.0] entry.
-  'crown-standin-shell': '736318c188c059ff6b9f9f59e5bb67d278923dea7407aad0acd9a0c883e61b54',
+  // Changed 0.46.0 → 0.47.0 (Phase 15 Task 10, ADR-029): DELIBERATE — the intaglio's cut follows
+  // the margin, and the shell contains the intaglio. Old hash:
+  // 736318c188c059ff6b9f9f59e5bb67d278923dea7407aad0acd9a0c883e61b54. See docs/CHANGELOG-kernel.md's [0.47.0] entry.
+  'crown-standin-shell': '7650df65298accb1ce5052e364ce78c1c93ab731ccc14664c0b66b725a85de09',
   // Changed 0.40.0 → 0.41.0 (Phase 13 Task 1, ADR-026): DELIBERATE, numerical — the morph's
   // contact targets are now verified on the −t level set; the standin's worst contact residual
   // was 6.584 µm (unflagged) and is now 0.000 µm, so the morphed outer and every stage downstream
@@ -162,7 +167,10 @@ const PINNED_STAGE_HASHES: Readonly<Record<string, string>> = {
   // outer and inner rims by AZIMUTH (was by normalized index), so the seam triangles moved; every
   // stage before the shell is BYTE-IDENTICAL (verified at 0.42.0 with the new code). Old hash:
   // ab9ac5bf0f6bdfc9088c560d2f07712e1c942d175ab23b46ffba258879638d19. See docs/CHANGELOG-kernel.md's [0.43.0] entry.
-  'crown-standin-freeform': 'e7b408ffce9380c4fab3917855bf2be11b89fbc9572fffa7751018a87af9960a',
+  // Changed 0.46.0 → 0.47.0 (Phase 15 Task 10, ADR-029): DELIBERATE — the intaglio's cut follows
+  // the margin, and the sculpted crown contains the intaglio. Old hash:
+  // e7b408ffce9380c4fab3917855bf2be11b89fbc9572fffa7751018a87af9960a. See docs/CHANGELOG-kernel.md's [0.47.0] entry.
+  'crown-standin-freeform': 'dba22e10eadf16b3c17ad9956bd174c743b70fa6edfd0f5192b306d6acf88057',
   // Changed at 0.20.0: version-string-only (QcReport embeds kernelVersion —
   // see the EXPECTED_KERNEL_VERSION comment above; geometry pins unchanged).
   //
@@ -280,7 +288,10 @@ const PINNED_STAGE_HASHES: Readonly<Record<string, string>> = {
   // Advanced 0.45.0 → 0.46.0 (Phase 15 Task 3): MECHANICAL, metadata-only — every geometry
   // stage is byte-identical (verified at 0.45.0 with the new code); the QC report embeds
   // kernelVersion. Old hash: 581670fd040b383beb69aca9fa38a915efc7ae15f3eff66980f42d1eef984d78. See docs/CHANGELOG-kernel.md's [0.46.0] entry.
-  'crown-standin-qc': 'b9ac3e15865290f26485a51cada713408536897c34a39babe9787eb169797bc5',
+  // Advanced 0.46.0 → 0.47.0 (Phase 15 Task 10, ADR-029): DELIBERATE — the standin crown's
+  // intaglio moved, and hashQcReport embeds the gate values and kernelVersion; every gate keeps
+  // its verdict. Old hash: b9ac3e15865290f26485a51cada713408536897c34a39babe9787eb169797bc5. See docs/CHANGELOG-kernel.md's [0.47.0] entry.
+  'crown-standin-qc': '0487662e8da3db9a34ee1a16ac42eb3caaa098acf39e86d302ce7bd27b7ae6e3',
 };
 
 const GATE_ORDER = ['watertight', 'manifold', 'selfIntersection', 'minWallThickness', 'marginFit', 'seating', 'connectorCrossSection', 'contact'];
@@ -438,46 +449,6 @@ function loadLowerjaw(): IndexedMesh {
 function handle(contentHash: string, mesh: IndexedMesh): PipelineMeshHandle {
   return { contentHash, mesh };
 }
-function centroidOf(loop: readonly Vec3[]): Vec3 {
-  let x = 0, y = 0, z = 0;
-  for (const p of loop) { x += p[0]; y += p[1]; z += p[2]; }
-  return [x / loop.length, y / loop.length, z / loop.length];
-}
-/** Extract + cap a watertight tooth-11 prep die from the open arch scan. */
-function extractCappedPrep(mesh: IndexedMesh, centroid: Vec3, radiusMm: number): IndexedMesh {
-  const r2 = radiusMm * radiusMm;
-  const within = (v: number): boolean => {
-    const dx = mesh.positions[v * 3]! - centroid[0], dy = mesh.positions[v * 3 + 1]! - centroid[1], dz = mesh.positions[v * 3 + 2]! - centroid[2];
-    return dx * dx + dy * dy + dz * dz <= r2;
-  };
-  const remap = new Map<number, number>();
-  const positions: number[] = [];
-  const localOf = (v: number): number => {
-    let l = remap.get(v);
-    if (l === undefined) { l = positions.length / 3; positions.push(mesh.positions[v * 3]!, mesh.positions[v * 3 + 1]!, mesh.positions[v * 3 + 2]!); remap.set(v, l); }
-    return l;
-  };
-  const tris: number[] = [];
-  const tc = mesh.indices.length / 3;
-  for (let t = 0; t < tc; t++) {
-    const a = mesh.indices[t * 3]!, b = mesh.indices[t * 3 + 1]!, c = mesh.indices[t * 3 + 2]!;
-    if (within(a) || within(b) || within(c)) tris.push(localOf(a), localOf(b), localOf(c));
-  }
-  const sub: IndexedMesh = intake({ kind: 'indexed', mesh: { positions: new Float64Array(positions), indices: Uint32Array.from(tris) } }).mesh;
-  const hm = buildHalfedge(sub);
-  const loops = findBoundaryLoops(hm).map((loop) => loop.map((he) => destinationVertex(hm, he)));
-  const capPositions = Array.from(sub.positions);
-  const capTris = Array.from(sub.indices);
-  for (const loop of loops) {
-    let cx = 0, cy = 0, cz = 0;
-    for (const v of loop) { cx += sub.positions[v * 3]!; cy += sub.positions[v * 3 + 1]!; cz += sub.positions[v * 3 + 2]!; }
-    cx /= loop.length; cy /= loop.length; cz /= loop.length;
-    const centerIdx = capPositions.length / 3;
-    capPositions.push(cx, cy, cz);
-    for (let i = 0; i < loop.length; i++) capTris.push(loop[i]!, loop[(i + 1) % loop.length]!, centerIdx);
-  }
-  return intake({ kind: 'indexed', mesh: { positions: new Float64Array(capPositions), indices: Uint32Array.from(capTris) } }).mesh;
-}
 
 describe.skipIf(!RUN_REAL)('crown acceptance — REAL arch-case-01 tooth 11 [RUN_CROWN_REAL=1]', () => {
   it('runs the COMPLETE pipeline end-to-end and reports HONESTLY (expected BLOCKED at shell)', { timeout: 1_800_000 }, async () => {
@@ -485,7 +456,6 @@ describe.skipIf(!RUN_REAL)('crown acceptance — REAL arch-case-01 tooth 11 [RUN
     const t0 = performance.now();
     const upper = loadUpperjawMesh();
     const ref11 = loadReference(11);
-    const loop11 = marginLoopPolyline({ closed: ref11.closed, resampledPoints: ref11.resampledPoints });
     const marginPts: Vec3[] = ref11.resampledPoints.map((p) => [p[0], p[1], p[2]]);
 
     const hm = buildHalfedge(upper);
@@ -494,14 +464,14 @@ describe.skipIf(!RUN_REAL)('crown acceptance — REAL arch-case-01 tooth 11 [RUN
     const bvh = buildBvh(upper);
     const insertionAxis = suggestInsertionAxis(upper, bvh, region).best.direction;
 
-    const c11 = centroidOf(loop11);
     // Neighbours 12/21 + antagonist, captured from the scans as closed solids.
     const { nb12, nb21, antagonist } = captureTooth11Neighbours(upper, bvh, loadLowerjaw(), ref11.resampledPoints, insertionAxis);
 
     // Stage 1 — inner surface (T4). Margin fit re-measured (the T4 ≤10µm lock).
-    let maxMarginR = 0;
-    for (const p of marginPts) maxMarginR = Math.max(maxMarginR, detHypot(p[0] - c11[0], p[1] - c11[1], p[2] - c11[2]));
-    const die = extractCappedPrep(upper, c11, maxMarginR + 3.0);
+    // The die is the app's own (`extractPrepDie`). Until kernel 0.47.0 this lane capped a
+    // ball-shaped cut of the scan with fans; that die had 1194 self-intersecting face
+    // pairs, so its inside was not defined, and the intaglio is now refused on it.
+    const die = extractPrepDie(upper, marginPts, insertionAxis).mesh;
     console.log(`[CROWN REAL #11] stage 1 inner: die watertight=${analyzeMesh(die).watertight} tris=${die.indices.length / 3}`);
     const inner = (await buildInnerSurface(die, { pitchMm: 0.12, marginalGapMm: 0.02, cementGapMm: 0.05, spacerStartMm: 0.8, blendWidthMm: 0.3, marginLoop: marginPts, insertionAxis })).mesh;
     const innerLoops = findBoundaryLoops(buildHalfedge(inner)).map((loop) => loop.map((he) => { const v = destinationVertex(buildHalfedge(inner), he); return [inner.positions[v * 3]!, inner.positions[v * 3 + 1]!, inner.positions[v * 3 + 2]!] as Vec3; }));

@@ -226,6 +226,9 @@ describe('CrownDesignPanel — browser-lane critical path (real WorkerPool, synt
     // What the engine publishes when runQc rejects (engine/crownDesign.test.ts).
     act(() => useCrownStore.setState({ error: 'IntaglioBindingError: off the crown', errorStage: 'qc' }));
     expect(screen.getByTestId('crown-error-hint').textContent).toContain('The fit surface was changed by hand');
+    act(() => useCrownStore.setState({ error: 'MarginCutError: marginCut: the surface ends 1.570 mm from the margin (notAtTheCut) at [1.000, 2.000, 3.000] mm', errorStage: 'innerSurface' }));
+    expect(screen.getByTestId('crown-error').textContent).toContain('at [1.000, 2.000, 3.000] mm');
+    expect(screen.getByTestId('crown-error-hint').textContent).toContain('bulges out over the margin');
   });
 
   it('a die the scan cannot give is refused on the die step, with the cause explained in the user\'s language', async () => {

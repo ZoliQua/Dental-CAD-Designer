@@ -72,7 +72,7 @@ const bytesOf = (a: Float64Array | Uint32Array): Buffer =>
 // is a DELIBERATE golden change (bump + changelog + regenerate), never a
 // silent regen — same mechanics as crown-acceptance.test.ts.
 // ---------------------------------------------------------------------------
-const EXPECTED_KERNEL_VERSION = '0.46.0';
+const EXPECTED_KERNEL_VERSION = '0.47.0';
 const EXPECTED_MANIFOLD_VERSION = '3.5.1';
 
 function installedManifoldVersion(): string {
@@ -93,7 +93,10 @@ const STL_BYTE_PINS = {
   // Changed 0.42.0 → 0.43.0 (Phase 13 Task 3): DELIBERATE — the P4 crown's margin seam pairs
   // the rims by azimuth (was by normalized index), so its shell moved. Old: 8786858117e562bdd629ed963af9cd50478892e5436b186eb5f4b39fe695b559. See
   // docs/CHANGELOG-kernel.md's [0.43.0] entry.
-  crown: '35a41651fc9b91043f5b203ed24ba16c3214b2a0baae320771f3d33d0787c8f7',
+  // Changed 0.46.0 → 0.47.0 (Phase 15 Task 10, ADR-029): DELIBERATE — the P4 crown's intaglio
+  // is cut along the margin instead of at one plane. Old: 35a41651fc9b91043f5b203ed24ba16c3214b2a0baae320771f3d33d0787c8f7. See
+  // docs/CHANGELOG-kernel.md's [0.47.0] entry.
+  crown: '0a866bc72762d3bb70afd8dab3016f4c88fe8604a28f79660d2544bf17010e77',
   inlay: 'f905e727595dff610c0bcb7360eb5b62308be3f44f47702d4510f0aef1d72094',
   bridge: '390e52af1df3a30e803cd2855d88b224845e493f7d5762ff501eb95d90068df2',
 } as const;
@@ -104,7 +107,10 @@ const PLY_BYTE_PINS = {
   // Changed 0.42.0 → 0.43.0 (Phase 13 Task 3): DELIBERATE — the P4 crown's margin seam pairs
   // the rims by azimuth (was by normalized index), so its shell moved. Old: 7e77cbab60dcdecdae17912e971cfa3d5047ecc1fe4a86da3402dbba19fd70c7. See
   // docs/CHANGELOG-kernel.md's [0.43.0] entry.
-  crown: '1e1c8a02890dc48032f4112663d6db5e8da508996ba05a1f863dadebd8d1d942',
+  // Changed 0.46.0 → 0.47.0 (Phase 15 Task 10, ADR-029): DELIBERATE — the P4 crown's intaglio
+  // is cut along the margin instead of at one plane. Old: 1e1c8a02890dc48032f4112663d6db5e8da508996ba05a1f863dadebd8d1d942. See
+  // docs/CHANGELOG-kernel.md's [0.47.0] entry.
+  crown: 'e4a63e89f87a3bfe7c69f604247aa8de2b7c2bda93e23bb085d66e4bff64e99b',
   inlay: '0d35d9f2bc16e2b6768c094c3612c43fa98f3d056e8c800cb590a3912ee24c53',
   bridge: 'ac302820c46591a29576644688c5cbf91311f24a120bd88faa725af02420904f',
 } as const;

@@ -16,7 +16,7 @@
 // the four wrappers and the rendered text collapses to raw English → this test
 // fails. Real components, real store, real engines, no mocks.
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FdiTooth } from '@dqcad/shared-types';
 import i18n from '../i18n';
 import { caseStore } from '../engine/caseStore';
@@ -88,6 +88,20 @@ describe('design-panel error renders are localized (F1 regression lock)', () => 
     await waitFor(() => {
       expect(screen.getByTestId('bridge-start-error').textContent).toContain('A hídtervezés nem indítható:');
     });
+  });
+
+  it('BridgeDesignPanel — a bridge from the case that fails at an abutment margin explains why, in Hungarian', async () => {
+    const id = seedRestorationMissingPrereq('bridge');
+    caseStore.addSceneNode('gingiva-scan', 'gingiva');
+    const failure = new Error('marginCut: the surface ends 1.714 mm from the margin (notAtTheCut) at [8.231, 0.770, 1.656] mm');
+    failure.name = 'MarginCutError';
+    const start = vi.spyOn(bridgeDesignEngine, 'startFromCase').mockRejectedValue(failure);
+    render(<BridgeDesignPanel />);
+    fireEvent.change(screen.getByTestId('bridge-restoration-select'), { target: { value: id } });
+    fireEvent.click(screen.getByTestId('bridge-start-case-button'));
+    await waitFor(() => expect(screen.getByTestId('bridge-start-error').textContent).toContain('[8.231, 0.770, 1.656]'));
+    expect(screen.getByTestId('bridge-start-error-hint').textContent).toContain('A belső felület egy helyen nem éri el a peremet');
+    start.mockRestore();
   });
 
   it('MeasureToolbar — a raw toolStore error is rendered inside the Hungarian frame', async () => {

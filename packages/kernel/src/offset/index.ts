@@ -59,6 +59,7 @@ export {
   type ToolReliefInput,
   type ToolReliefResult,
 } from './toolRelief.ts';
+export { MarginCutError, type MarginCutErrorReason, type MarginOutline } from './marginCut.ts';
 export type { ToolApproach } from './toolApproach.ts';
 export {
   measureToolAccess,

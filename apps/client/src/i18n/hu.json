@@ -486,7 +486,13 @@
       "CrownDesignChangedError": "A terv megváltozott a lépés futása közben: a koronát bezárták vagy újra betöltötték, vagy módosult egy korábbi lépés, egy szomszédos fog, a marás beállítása vagy az anyag. Az eredmény nem került mentésre. Folytassa az első olyan lépéssel, amely nincs kész.",
       "ToolReliefTooLargeError": "A preparáció egy helyen keskenyebb, mint a maró. Kerekítse le vagy szélesítse a preparációt, vagy válasszon kisebb marót.",
       "ToolCannotEnterError": "A maró nem fér be a koronába. Válasszon kisebb marót.",
-      "InconsistentCavityFieldError": "Az előkészített csonk felületei metszik egymást vagy kifordultak, ezért a maró nem ellenőrizhető rajta. Javítsa a szkent a preparáció közelében, majd készítse elő újra a csonkot."
+      "InconsistentCavityFieldError": "Az előkészített csonk felületei metszik egymást vagy kifordultak, ezért a maró nem ellenőrizhető rajta. Javítsa a szkent a preparáció közelében, majd készítse elő újra a csonkot.",
+      "MarginCutError": {
+        "ringRunsBackwards": "A perem egy helyen visszahajlik önmagára, ezért a belső felület nem illeszthető hozzá. Simítsa el a peremet a megadott helyen (szkenkoordináták).",
+        "notOneRing": "A belső felület a perem közelében lyukas vagy szétesik. Ellenőrizze, hogy a megadott helyen (szkenkoordináták) nincs-e lyuk vagy különálló rész a szkenen, majd készítse elő újra a csonkot.",
+        "emptyPatch": "A perem fölött nincs belső felület. Ellenőrizze, hogy a perem ezt a preparációt veszi-e körül, és hogy a behelyezési tengely kifelé mutat-e belőle.",
+        "notAtTheCut": "A belső felület egy helyen nem éri el a peremet: a preparáció a behelyezési tengely irányából nézve túlnyúlik a peremen, vagy a perem ott túl hegyes. Döntse meg a behelyezési tengelyt, vagy javítsa a peremet a megadott helyen (szkenkoordináták)."
+      }
     },
     "prepDieTitle": "1 · Előkészített csonk",
     "prepDieNote": "A célszkenből a perem körül kivágja a zárt csonkot. Minden további lépés ezen tervez, sosem a teljes szkenen.",

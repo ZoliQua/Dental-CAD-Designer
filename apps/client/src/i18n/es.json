@@ -486,7 +486,13 @@
       "CrownDesignChangedError": "El diseño cambió mientras se ejecutaba este paso: la corona se cerró o se volvió a cargar, o cambió un paso anterior, un diente vecino, la elección de fresado o el material. El resultado se descartó. Continúe con el primer paso que no esté terminado.",
       "ToolReliefTooLargeError": "La preparación es más estrecha que la fresa en un punto. Redondee o ensanche la preparación, o elija una fresa más pequeña.",
       "ToolCannotEnterError": "La fresa no cabe en la corona. Elija una fresa más pequeña.",
-      "InconsistentCavityFieldError": "El muñón preparado tiene superficies cruzadas o invertidas, por lo que no se puede comprobar la fresa. Repare el escaneo cerca de la preparación y prepare el muñón de nuevo."
+      "InconsistentCavityFieldError": "El muñón preparado tiene superficies cruzadas o invertidas, por lo que no se puede comprobar la fresa. Repare el escaneo cerca de la preparación y prepare el muñón de nuevo.",
+      "MarginCutError": {
+        "ringRunsBackwards": "El margen se pliega sobre sí mismo en un punto, por lo que la superficie interna no se puede unir a él. Suavice el margen en el lugar indicado (coordenadas del escaneo).",
+        "notOneRing": "La superficie interna tiene un agujero o se separa en partes cerca del margen. Compruebe si el escaneo tiene agujeros o partes sueltas en el lugar indicado (coordenadas del escaneo) y prepare el muñón de nuevo.",
+        "emptyPatch": "No hay superficie interna por encima del margen. Compruebe que el margen rodea esta preparación y que el eje de inserción apunta hacia fuera de ella.",
+        "notAtTheCut": "La superficie interna no llega al margen en un punto: la preparación sobresale por encima del margen a lo largo del eje de inserción, o el margen es demasiado agudo allí. Incline el eje de inserción o corrija el margen en el lugar indicado (coordenadas del escaneo)."
+      }
     },
     "prepDieTitle": "1 · Muñón preparado",
     "prepDieNote": "Recorta el muñón cerrado del escaneo objetivo alrededor del margen. Todos los pasos siguientes diseñan sobre él, nunca sobre el escaneo completo.",

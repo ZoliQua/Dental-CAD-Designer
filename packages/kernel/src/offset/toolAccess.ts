@@ -77,8 +77,7 @@
 // ## Scope
 //
 // Everything further than `marginExclusionMm` from the margin loop is measured,
-// the upper part of the skirt too: on a wavy margin the skirt is as tall as the
-// margin's drop. The zone itself is not measured (ADR-028 section 3), but it is
+// the upper part of the skirt too, if it reaches that far. The zone itself is not measured (ADR-028 section 3), but it is
 // an obstacle for the ball, also on its way in.
 //
 // The shank of a `tilting` tool is not checked.

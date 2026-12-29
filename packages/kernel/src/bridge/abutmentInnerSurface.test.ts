@@ -29,6 +29,7 @@ import { buildHalfedge } from '../halfedge/index.ts';
 import { findBoundaryLoops, destinationVertex } from '../halfedge/iterate.ts';
 import { undercutScan } from '../undercut/undercutScan.ts';
 import { distanceToClosedPolyline } from '../offset/innerSurfaceOffset.ts';
+import { MarginCutError } from '../offset/marginCut.ts';
 import { buildInnerSurface, type InnerSurfaceSolidResult } from '../offset/innerSurfaceSolid.ts';
 import { bridgeFixture } from './bridge.test-fixtures.ts';
 import type { IndexedMesh } from '../mesh/types.ts';
@@ -156,7 +157,7 @@ describe('bridge per-abutment inner surfaces — PARALLEL (shared axis == each d
 
 describe('bridge per-abutment inner surfaces — TILTED distal (shared axis != distal own axis)', () => {
   it('shared-axis vs own-axis builds DIFFER; margin fit <=10µm both; shared-axis build self-consistent along shared axis', { timeout: 120_000 }, async () => {
-    const fx = bridgeFixture({ tiltDeg: 30, dieOptions: COMPACT });
+    const fx = bridgeFixture({ tiltDeg: 15, dieOptions: COMPACT });
     const sharedAxis: Vec3 = [0, 0, 1]; // the untilted shared seating axis
     expect(fx.distal.insertionAxis).not.toEqual(sharedAxis);
 
@@ -196,20 +197,34 @@ describe('bridge per-abutment inner surfaces — TILTED distal (shared axis != d
     expect(mesialUc.total).toBe(0); // mesial: shared axis == own axis, fully seatable
     expect(distalUc.patchFacing).toBe(0);
     expect(distalUc.patchOcc).toBe(0);
-    // HONEST bridge physics: at 30° tilt the shared axis [0,0,1] exceeds the
-    // distal die's own ~15° taper, so the distal MARGIN itself cannot draw along
-    // the shared axis — the residual is the marginal-seal SKIRT only (never the
+    // HONEST bridge physics: at 15° tilt the shared axis [0,0,1] uses up the
+    // distal die's own ~15° taper, so the distal MARGIN itself hardly draws along
+    // the shared axis — any residual is the marginal-seal SKIRT only (never the
     // fit-surface patch). This is the shared-axis constraint's real cost on a
     // bridge whose abutments are too divergent for a common seating path;
     // reported, not hidden.
     expect(distalUc.total).toBe(distalUc.skirtFacing + distalUc.skirtOcc);
 
     console.log(
-      `[bridge][tilt30][inner] margin fit: mesial ${(mesialFit * 1000).toFixed(3)} µm / distal ${(distalFit * 1000).toFixed(3)} µm (gate 10 µm).\n` +
-        `[bridge][tilt30][inner] shared-vs-own DIVERGENCE on distal = ${(divergenceMm * 1000).toFixed(1)} µm (patch tris shared ${distalShared.patchTriangleCount} / own ${distalOwn.patchTriangleCount}).\n` +
-        `[bridge][tilt30][inner] self-consistency along SHARED axis: mesial total ${mesialUc.total}; ` +
+      `[bridge][tilt15][inner] margin fit: mesial ${(mesialFit * 1000).toFixed(3)} µm / distal ${(distalFit * 1000).toFixed(3)} µm (gate 10 µm).\n` +
+        `[bridge][tilt15][inner] shared-vs-own DIVERGENCE on distal = ${(divergenceMm * 1000).toFixed(1)} µm (patch tris shared ${distalShared.patchTriangleCount} / own ${distalOwn.patchTriangleCount}).\n` +
+        `[bridge][tilt15][inner] self-consistency along SHARED axis: mesial total ${mesialUc.total}; ` +
         `distal PATCH ${distalUc.patchFacing + distalUc.patchOcc} (exact) + SKIRT residual ${distalUc.skirtFacing + distalUc.skirtOcc} ` +
-        `(the shared-axis constraint cost — [0,0,1] exceeds the distal die's taper).`,
+        `(the shared-axis constraint cost — [0,0,1] uses up the distal die's taper).`,
     );
+  });
+
+  // Until kernel 0.47.0 this abutment was built, with a skirt 199 µm inside the tooth
+  // (ADR-029, Known limits).
+  it('an abutment tilted 30°, far beyond its own ~15° taper, is refused with the place', { timeout: 120_000 }, async () => {
+    const fx = bridgeFixture({ tiltDeg: 30, dieOptions: COMPACT });
+    const error = await buildInnerSurface(fx.distal.mesh, {
+      ...GAP, pitchMm: PITCH_MM, marginLoop: fx.distal.worldMarginRing, insertionAxis: [0, 0, 1],
+    }).then(() => null, (caught: unknown) => caught);
+    expect(error).toBeInstanceOf(MarginCutError);
+    expect(error).toMatchObject({ reason: 'notAtTheCut' });
+    // The place is on the intaglio, over the tooth.
+    const { pointMm } = error as MarginCutError;
+    expect(closestPoint(fx.distal.mesh, buildBvh(fx.distal.mesh), pointMm).distance).toBeLessThan(GAP.cementGapMm + PITCH_MM);
   });
 });

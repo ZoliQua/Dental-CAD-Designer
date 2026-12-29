@@ -464,8 +464,13 @@
  * 0.46.0 (Phase 15 Task 3, ADR-028): `buildInnerSurface` takes an opt-in
  * `milling` tool and widens the intaglio where the tool's ball cannot reach.
  * Without it every path is unchanged. See docs/CHANGELOG-kernel.md's `[0.46.0]`
- * entry. */
-export const KERNEL_VERSION = '0.46.0';
+ * entry.
+ *
+ * 0.47.0 (Phase 15 Task 10, ADR-029): `buildInnerSurface` cuts the offset
+ * surface at a constant distance from the margin instead of at one plane, so
+ * the intaglio follows a wavy margin. Every crown and bridge intaglio changes;
+ * inlays and onlays do not. See docs/CHANGELOG-kernel.md's `[0.47.0]` entry. */
+export const KERNEL_VERSION = '0.47.0';
 
 export type { IndexedMesh } from './mesh/types.ts';
 export { detSin, detCos, detAtan, detAtan2, detAsin, detAcos, detExp, detPow, detHypot } from './math/detMath.ts';
@@ -640,6 +645,9 @@ export {
   type InnerSurfaceSolidHooks,
   type InnerSurfaceToolRelief,
   applyToolRelief,
+  MarginCutError,
+  type MarginCutErrorReason,
+  type MarginOutline,
   effectiveToolRadiusMm,
   toolReliefErrorBoundMm,
   InconsistentCavityFieldError,

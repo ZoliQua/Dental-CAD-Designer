@@ -154,11 +154,17 @@ journaled operation:
 2. **The offset method.** The signed distance field of the prep is sampled
    on a voxel grid (default pitch 20 µm), the offset iso-surface is
    extracted by marching cubes, and the result goes through manifold
-   cleanup. The grid covers only the prep region above the margin, but the
-   distance queries run against the full mesh.
+   cleanup. The grid covers the prep region above the margin and four pitches
+   below it, but the distance queries run against the full mesh.
 3. **Undercut blockout** along the insertion axis (a solid draft close).
-4. **Skirt to the margin.** The open boundary of the intaglio is the
-   confirmed margin polyline (the marginal seal).
+4. **Cut along the margin** ([ADR-029](adr/029-the-intaglio-follows-a-wavy-margin.md)).
+   The offset surface is cut at a constant distance above and inside the
+   margin (70 µm, or 1.4 pitches if that is more), so the cut follows a margin
+   that rises and falls. If no single clean cut exists, `MarginCutError` names
+   the reason and the place.
+5. **Skirt to the margin.** A narrow strip joins the cut to the confirmed
+   margin polyline, which is the open boundary of the intaglio (the marginal
+   seal).
 
 **Error bound.** In a zone where the gap is constant, a produced vertex lies
 within `pitch / 2` of the true offset surface (10 µm at the default pitch).

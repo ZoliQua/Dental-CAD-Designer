@@ -187,7 +187,9 @@ test.describe.serial('Phase 9 — a crown on the real arch-case-01 with captured
     expect(dieOp.inputHashes[0]).toMatch(/^[0-9a-f]{64}$/);
 
     await chooseNotMilled(page);
-    await page.getByTestId('crown-inner-pitch').fill('150');
+    // 80 µm: since kernel 0.47.0 the die must certify the larger gap plus eight pitches
+    // (it was four). At the former 150 µm that is 1.25 mm; this die certifies 0.73 mm.
+    await page.getByTestId('crown-inner-pitch').fill('80');
     await page.getByTestId('crown-inner-run').click();
     await expect(page.getByTestId('crown-inner-readout')).toBeVisible({ timeout: 300_000 });
     await expect(page.getByTestId('crown-error')).toHaveCount(0);

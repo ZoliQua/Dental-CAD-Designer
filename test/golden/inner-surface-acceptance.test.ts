@@ -21,8 +21,9 @@ import {
   destinationVertex,
   distanceToClosedPolyline,
   extractMarginRegion,
+  extractPrepDie,
   findBoundaryLoops,
-  intake,
+  findSelfIntersections,
   suggestInsertionAxis,
   AXIS_DEFAULT_ROI_RADIUS_MM,
   type IndexedMesh,
@@ -41,64 +42,6 @@ interface Reference {
 
 function loadReference(tooth: number): Reference {
   return JSON.parse(readFileSync(join(repoRoot, 'test-fixtures', 'margins', 'arch-case-01', `${tooth}.reference.json`), 'utf8')) as Reference;
-}
-
-/** Extracts the tooth-11 prep neighbourhood (triangles with any vertex within
- * `radiusMm` of the margin centroid) from the OPEN arch scan and CAPS its
- * boundary loops into a watertight local prep die (a fan to each loop's
- * centroid). The caps sit at/below the extraction boundary — buildInnerSurface
- * crops the intaglio at the margin plane, so the caps only serve to make
- * `signedDistance` well-defined near the prep (an open intraoral scan has no
- * inside/outside). This is the "extract the tooth-11 prep ROI" the brief calls
- * for; closing the raw scan to a watertight solid is otherwise repair-pipeline
- * work outside Task 4. Returns the intake-cleaned local prep die. */
-function extractCappedPrep(mesh: IndexedMesh, centroid: Vec3, radiusMm: number): IndexedMesh {
-  const r2 = radiusMm * radiusMm;
-  const within = (v: number): boolean => {
-    const dx = mesh.positions[v * 3]! - centroid[0];
-    const dy = mesh.positions[v * 3 + 1]! - centroid[1];
-    const dz = mesh.positions[v * 3 + 2]! - centroid[2];
-    return dx * dx + dy * dy + dz * dz <= r2;
-  };
-  const remap = new Map<number, number>();
-  const positions: number[] = [];
-  const localOf = (v: number): number => {
-    let l = remap.get(v);
-    if (l === undefined) {
-      l = positions.length / 3;
-      positions.push(mesh.positions[v * 3]!, mesh.positions[v * 3 + 1]!, mesh.positions[v * 3 + 2]!);
-      remap.set(v, l);
-    }
-    return l;
-  };
-  const tris: number[] = [];
-  const tc = mesh.indices.length / 3;
-  for (let t = 0; t < tc; t++) {
-    const a = mesh.indices[t * 3]!, b = mesh.indices[t * 3 + 1]!, c = mesh.indices[t * 3 + 2]!;
-    if (within(a) || within(b) || within(c)) tris.push(localOf(a), localOf(b), localOf(c));
-  }
-  let sub: IndexedMesh = { positions: new Float64Array(positions), indices: Uint32Array.from(tris) };
-  // Intake first (weld/orient/drop degenerates) so halfedge boundary loops are clean.
-  sub = intake({ kind: 'indexed', mesh: sub }).mesh;
-
-  // Cap every boundary loop with a fan to its centroid.
-  const hm = buildHalfedge(sub);
-  const loops = findBoundaryLoops(hm).map((loop) => loop.map((he) => destinationVertex(hm, he)));
-  const capPositions = Array.from(sub.positions);
-  const capTris = Array.from(sub.indices);
-  for (const loop of loops) {
-    let cx = 0, cy = 0, cz = 0;
-    for (const v of loop) { cx += sub.positions[v * 3]!; cy += sub.positions[v * 3 + 1]!; cz += sub.positions[v * 3 + 2]!; }
-    cx /= loop.length; cy /= loop.length; cz /= loop.length;
-    const centerIdx = capPositions.length / 3;
-    capPositions.push(cx, cy, cz);
-    for (let i = 0; i < loop.length; i++) {
-      // Boundary halfedges traverse origin->dest with interior on one side;
-      // fan (dest, origin, center) closes it (winding fixed by intake below).
-      capTris.push(loop[i]!, loop[(i + 1) % loop.length]!, centerIdx);
-    }
-  }
-  return intake({ kind: 'indexed', mesh: { positions: new Float64Array(capPositions), indices: Uint32Array.from(capTris) } }).mesh;
 }
 
 function boundaryLoopsPos(mesh: IndexedMesh): Vec3[][] {
@@ -140,15 +83,13 @@ describe.skipIf(!RUN)('buildInnerSurface — ACCEPTANCE: arch-case-01 tooth 11 (
     const bvh = buildBvh(mesh);
     const axis = suggestInsertionAxis(mesh, bvh, region).best.direction;
 
-    // The raw arch scan is OPEN — extract + cap a watertight tooth-11 prep die.
-    let cx = 0, cy = 0, cz = 0;
-    for (const p of marginLoop) { cx += p[0]; cy += p[1]; cz += p[2]; }
-    const marginCentroid: Vec3 = [cx / marginLoop.length, cy / marginLoop.length, cz / marginLoop.length];
-    let maxMarginR = 0;
-    for (const p of marginLoop) maxMarginR = Math.max(maxMarginR, detHypot(p[0] - marginCentroid[0], p[1] - marginCentroid[1], p[2] - marginCentroid[2]));
-    const prep = extractCappedPrep(mesh, marginCentroid, maxMarginR + 3.0);
+    // The die is the app's own (`extractPrepDie`). Until kernel 0.47.0 this lane capped a
+    // ball-shaped cut of the scan with fans; that die had 1194 self-intersecting face
+    // pairs, so its inside was not defined, and the intaglio is now refused on it.
+    const prep = extractPrepDie(mesh, marginLoop, axis).mesh;
+    expect(findSelfIntersections(prep).intersectingPairCount).toBe(0);
     const prepStats = analyzeMesh(prep);
-    console.log(`[INNER-SURFACE-SOLID REAL arch-case-01 #11] capped prep: ${prep.indices.length / 3} tris, watertight=${prepStats.watertight}, boundaryEdges=${prepStats.boundaryEdgeCount}`);
+    console.log(`[INNER-SURFACE-SOLID REAL arch-case-01 #11] prep die: ${prep.indices.length / 3} tris, watertight=${prepStats.watertight}, boundaryEdges=${prepStats.boundaryEdgeCount}`);
     expect(prepStats.watertight).toBe(true);
 
     const GAP = { marginalGapMm: 0.02, cementGapMm: 0.05, spacerStartMm: 0.8, blendWidthMm: 0.3 };
@@ -184,5 +125,40 @@ describe.skipIf(!RUN)('buildInnerSurface — ACCEPTANCE: arch-case-01 tooth 11 (
 
     expect(fit.loopCount).toBeGreaterThanOrEqual(1);
     expect(fit.max).toBeLessThanOrEqual(0.010);
+  });
+});
+
+// On tooth 21 two pieces of the offset surface end in the groove at the margin;
+// on tooth 12 the ring and the margin turn a corner at different places. Both
+// once gave a skirt that crossed itself. `buildInnerSurface` does not look for
+// self-intersections, so this lane does.
+describe.skipIf(!RUN)('buildInnerSurface — the cut along real wavy margins, arch-case-01 [RUN_INNER_SURFACE_ACCEPTANCE=1]', () => {
+  it.each([11, 12, 21])('tooth %i: one clean loop on the margin, and no self-intersection', { timeout: 900_000 }, async (tooth) => {
+    const mesh = loadUpperjawMesh();
+    const ref = loadReference(tooth);
+    const marginLoop: Vec3[] = ref.resampledPoints.map((p) => [p[0], p[1], p[2]]);
+    const seeds = ref.anchors.map((a) => ({ triangleIndex: a.triangleIndex, barycentric: a.barycentric as Vec3 }));
+    const region = extractMarginRegion(mesh, buildHalfedge(mesh), seeds, AXIS_DEFAULT_ROI_RADIUS_MM);
+    const insertionAxis = suggestInsertionAxis(mesh, buildBvh(mesh), region).best.direction;
+    const die = extractPrepDie(mesh, marginLoop, insertionAxis).mesh;
+
+    const result = await buildInnerSurface(die, {
+      marginalGapMm: 0.02,
+      cementGapMm: 0.05,
+      spacerStartMm: 0.8,
+      blendWidthMm: 0.3,
+      pitchMm: 0.05,
+      marginLoop,
+      insertionAxis,
+    });
+
+    const { intersectingPairCount } = findSelfIntersections(result.mesh);
+    const fit = marginFit(result.mesh, marginLoop);
+    console.log(`[INNER-SURFACE-SOLID REAL arch-case-01 #${tooth}] skirt ${result.skirtTriangleCount} tris | margin fit ${(fit.max * 1000).toFixed(3)} µm | self-intersections ${intersectingPairCount}`);
+    expect(result.stats.manifoldEdges).toBe(true);
+    expect(result.stats.componentCount).toBe(1);
+    expect(fit.loopCount).toBe(1);
+    expect(fit.max).toBeLessThanOrEqual(0.010);
+    expect(intersectingPairCount).toBe(0);
   });
 });

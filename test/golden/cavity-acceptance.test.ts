@@ -58,7 +58,7 @@ const µm = (mm: number): string => `${(mm * 1000).toFixed(3)} µm`;
 // golden change (bump + changelog), never a silent regen (the WASM boolean is
 // manifoldVersion-guarded, the crown-acceptance precedent).
 // ---------------------------------------------------------------------------
-const EXPECTED_KERNEL_VERSION = '0.46.0';
+const EXPECTED_KERNEL_VERSION = '0.47.0';
 const EXPECTED_MANIFOLD_VERSION = '3.5.1';
 function installedManifoldVersion(): string {
   const pkg = JSON.parse(readFileSync(join(repoRoot, 'node_modules', 'manifold-3d', 'package.json'), 'utf8')) as { version: string };
@@ -186,7 +186,10 @@ const PINNED_STAGE_HASHES: Readonly<Record<string, string>> = {
   // Advanced 0.45.0 → 0.46.0 (Phase 15 Task 3): MECHANICAL, metadata-only — every geometry
   // stage is byte-identical (verified at 0.45.0 with the new code); the QC report embeds
   // kernelVersion. Old hash: a58565d486e3443f5d2470ab9dafa6fb82652e0d9b3feb3dcb1d6d0e0e2c2e1b. See docs/CHANGELOG-kernel.md's [0.46.0] entry.
-  'cavity-inlay-qc': '528a464ef777a1ca260700679468cf7113451689ff996e1b1df138c87a137db3',
+  // Advanced 0.46.0 → 0.47.0 (Phase 15 Task 10): MECHANICAL, metadata-only — every geometry
+  // stage is byte-identical (verified at 0.46.0 with the new code); the QC report embeds
+  // kernelVersion. Old hash: 528a464ef777a1ca260700679468cf7113451689ff996e1b1df138c87a137db3. See docs/CHANGELOG-kernel.md's [0.47.0] entry.
+  'cavity-inlay-qc': '4427dfdfff0bc51416885c3becce44b0788e1935fbf1c1054264c70e9b705be5',
   // --- onlay chain (incl. cuspCoverage.select) ---
   // NOTE: the cuspCoverage pin is BIT-IDENTICAL to the kernel op's committed
   // extended-outline golden (cuspCoverage.test.ts's sha at 0.21.0) — a strong
@@ -289,7 +292,10 @@ const PINNED_STAGE_HASHES: Readonly<Record<string, string>> = {
   // Advanced 0.45.0 → 0.46.0 (Phase 15 Task 3): MECHANICAL, metadata-only — every geometry
   // stage is byte-identical (verified at 0.45.0 with the new code); the QC report embeds
   // kernelVersion. Old hash: 5c8bc78ae5f8aa035076e0dbe1b137bb0ac4d22ea3ed1305f1527471a061179e. See docs/CHANGELOG-kernel.md's [0.46.0] entry.
-  'cavity-onlay-qc': '5e2c71db21290653f4bd5370265f1723b36699db3ba1b9663a700fc846bcc698',
+  // Advanced 0.46.0 → 0.47.0 (Phase 15 Task 10): MECHANICAL, metadata-only — every geometry
+  // stage is byte-identical (verified at 0.46.0 with the new code); the QC report embeds
+  // kernelVersion. Old hash: 5e2c71db21290653f4bd5370265f1723b36699db3ba1b9663a700fc846bcc698. See docs/CHANGELOG-kernel.md's [0.47.0] entry.
+  'cavity-onlay-qc': 'b7dfd7df8b68b6525046449adeee12e127dc9809dbbe9253e3ecfdf71df075a8',
 };
 
 const INLAY_GATE_ORDER = ['watertight', 'manifold', 'selfIntersection', 'minWallThickness', 'marginFit', 'seamDihedral', 'seating', 'contact'];

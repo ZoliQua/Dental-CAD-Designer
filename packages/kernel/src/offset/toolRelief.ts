@@ -8,16 +8,20 @@
 //
 // The field is `buildInnerSurface`'s: x-fastest samples in the frame where the
 // insertion axis is +Z, negative inside C, `+Infinity` = "no data" (outside the
-// footprint, and every slice below `zCutIndex`, the crop plane).
+// footprint, and below the margin outside its outline). The crown ends at the
+// margin: the wall is the finished uncompensated surface, cut near the margin and
+// joined to it by the skirt (marginCut.ts). "Height" below means the height above
+// the nearest margin point, seen along the axis.
 //
 // ## Construction
 //
-//  1. S = marching cubes of the field at 0. All distances are taken to S, never
-//     to samples: a sample-based distance is off by up to a pitch and would
-//     find false residuals on flat walls.
+//  1. S = the wall, a mesh the caller supplies: marching cubes of the field at 0,
+//     cut and skirted. All distances are taken to S, never to samples: a
+//     sample-based distance is off by up to a pitch and would find false residuals
+//     on flat walls. The skirt counts for the distances, but is not relieved.
 //  2. P = the reachable centres, the points of C at least r from S, extracted
 //     as marching cubes of (r - depth).
-//  3. For each vertex q of S: p = its nearest centre, s = |p - q| - r. It is a
+//  3. For each vertex q of S above the cut: p = its nearest centre, s = |p - q| - r. It is a
 //     residual if s > pitch / 2 (the dead band).
 //     Points between vertices are added where neighbours are served from
 //     different parts of P (`findReliefAxes`).
@@ -26,17 +30,27 @@
 //     Protected samples keep their value: the relief is clipped there, and what
 //     that would leave open is closed again (`closeClippedReliefs`).
 //
-// ### Below the crop plane
+// ### Below the cut
 //
-// "The cavity counts as open downwards" needs a shape for what lies below the
-// plane. A wall that flares towards the margin (every chamfer) is touched by a
-// ball whose centre is up to r BELOW the wall point, so centres at or above the
-// plane alone would report such a wall as unreachable. A fully open half-space
-// is wrong too: it would let the ball in from under the crown's own rim. The
-// walls are therefore continued below the plane along their own slope, by
-// extrapolating the lowest two slices. This is used for distances only; nothing
-// below the plane is written. `ToolCannotEnterError` still requires a centre at
-// or above the plane.
+// A wall that flares towards the margin (every chamfer) is touched by a ball
+// whose centre is up to r BELOW the wall point, so centres above the margin alone
+// would report such a wall as unreachable. A fully open half-space is wrong too:
+// it would let the ball in from under the crown's own rim. So below the cut a
+// point counts as inside the cavity if, and only if, it lies inside the margin's
+// outline (`cavityValue`). That is known down to any depth; P reaches r below the
+// lowest margin point. `ToolCannotEnterError` still requires a centre at or above
+// the margin's height.
+//
+// ### The protected zone
+//
+// No sample changes that lies within `protectMm` of the margin line, or whose cut
+// value (marginCut.ts) is at most the cut length plus two pitches. The second
+// part keeps the cut edge, and so the skirt, where they are: a cell that the cut
+// edge crosses has its corners within sqrt(3) pitches of it. The tube around the
+// margin line is widened to the same length for this reason.
+//
+// A relief is `clipped` where the protected zone keeps it from opening a sample
+// above the margin's height. Below it there is nothing to open: the crown ends.
 //
 // ### The nearest centre
 //
@@ -59,9 +73,11 @@
 // 3 p² / r, where p = pitch, L = `fieldLipschitz`, and `offsetErrorBoundMm` is
 // p/2 plus the Float32 storage and marching-cubes clamp terms. It is relative to
 // the cavity that S encloses; S against the exact field is the intaglio's own,
-// separately reported bound. For centres up to r below the crop plane, "the
-// cavity" means the continued walls described above: the bound says nothing
-// about how well they match the skirt that is built there later.
+// separately reported bound. S includes the skirt, so near the margin the ball is
+// checked against the surface that is really built there. Two things are left out
+// there: the wall in the protected zone is not relieved (`marginReliefClipped`
+// says if the tool needed it), and what the ball leaves on the skirt itself is not
+// looked for. `measureToolAccess` measures both on the finished surface.
 //
 // TOO LITTLE: material the ball cannot remove stays. Bounded by `errorBoundMm`
 // wherever no relief was clipped, whatever the shape of P:
@@ -87,9 +103,13 @@
 //  * in a tight niche (a post near a wall) the search can end early, at its step
 //    limit or on tangent planes that contradict each other. It then returns the
 //    best centre found so far, at worst its start on P's mesh.
-// The relief then comes from a farther centre, or a cavity that could have been
+// Then the relief comes from a farther centre, or a cavity that could have been
 // relieved is refused. This never leaves more material, and `maxOvercutMm`
 // reports the result as it is.
+// Smallest is meant per wall point: the ball that needs the least shift. Where a
+// sharp upright edge runs out at the margin, that ball can stand below the margin
+// and reach out farther beside the point than one straight across (0.25 instead of
+// 0.16 mm for r = 0.6 mm on a right-angled edge without a chamfer).
 import type { Bvh } from '../bvh/types.ts';
 import type { Vec3 } from '../bvh/geometry.ts';
 import type { IndexedMesh } from '../mesh/types.ts';
@@ -98,6 +118,8 @@ import { closestPoint } from '../bvh/closestPoint.ts';
 import { weldVertices } from '../intake/weld.ts';
 import { detHypot } from '../math/detMath.ts';
 import { marchingCubesSlab, muClampEpsilon, type MarchingCubesSoup, type ScalarGrid } from './marchingCubes.ts';
+import { RELIEF_WRITE_MARGIN_PITCHES } from './cavityField.ts';
+import type { MarginOutline } from './marginCut.ts';
 import { offsetErrorBoundMm } from './offsetMesh.ts';
 import { runSteps, runStepsCooperatively, within, type StepHooks, type Steps } from './steps.ts';
 import type { ToolApproach } from './toolApproach.ts';
@@ -117,11 +139,22 @@ export interface ToolReliefInput {
   readonly field: ScalarGrid;
   /** Lipschitz constant of `field`: `1 + blendZoneLipschitz(gaps)`. */
   readonly fieldLipschitz: number;
-  /** First slice at or above the crop plane. */
-  readonly zCutIndex: number;
+  /** How the uncompensated surface ends at the margin, in the field's frame. */
+  readonly follow: {
+    /** The finished uncompensated surface: the patch cut from marching cubes of
+     * `field` at 0, then its skirt down to the margin. */
+    readonly wall: IndexedMesh;
+    /** The patch's vertices and triangles; they come first in `wall`. */
+    readonly ownVertexCount: number;
+    readonly ownTriangleCount: number;
+    /** The cut length (`marginCutLengthMm`). */
+    readonly cutMm: number;
+    readonly outline: MarginOutline;
+  };
   /** Closed margin polyline, in the field's frame. */
   readonly marginLoop: readonly Vec3[];
-  /** No sample within this distance of the margin loop changes, mm. */
+  /** No sample within this distance of the margin loop changes, mm. The zone is
+   * never narrower than the cut needs (module doc). */
   readonly protectMm: number;
   /** Effective tool radius (`effectiveToolRadiusMm`), at least two pitches. */
   readonly radiusMm: number;
@@ -141,13 +174,13 @@ export interface ToolReliefResult {
   /** Surface points that were relieved, each counted once: vertices the tool
    * could not reach, and points added between them at a watershed. */
   readonly residualCount: number;
-  /** True if a relief would have reached the protected zone. */
+  /** True if a relief would have opened the protected zone above the margin. */
   readonly marginReliefClipped: boolean;
   /** Upper bound on the material the ball still leaves on the relieved
    * surface, mm, where no relief was clipped. `maxOvercutMm` is measured, not
    * estimated. How far it can exceed the ideal: this module's `@errorBound`. */
   readonly errorBoundMm: number;
-  /** The surface of the input field, for `overcutPerVertex`. */
+  /** `follow.wall`, for `overcutPerVertex`. */
   readonly uncompensated: Surface;
 }
 
@@ -169,7 +202,7 @@ export class ToolReliefTooLargeError extends Error {
   }
 }
 
-/** The ball fits nowhere in the cavity above the crop plane. */
+/** The ball fits nowhere in the cavity above the margin. */
 export class ToolCannotEnterError extends Error {
   readonly radiusMm: number;
   constructor(radiusMm: number) {
@@ -232,7 +265,7 @@ const BLOCK = 16;
 const SQRT3 = Math.sqrt(3);
 /** Reliefs are written this far beyond their surface, in pitches: more than the
  * cell diagonal, so no cell that crosses the new surface has a no-data corner. */
-const WRITE_MARGIN_PITCHES = 2;
+const WRITE_MARGIN_PITCHES = RELIEF_WRITE_MARGIN_PITCHES;
 /** `nearestCentre` stops once the depth is within this many pitches of r. */
 const CENTRE_TOLERANCE_PITCHES = 1e-3;
 const MAX_CENTRE_ITERATIONS = 64;
@@ -243,9 +276,9 @@ const WATERSHED_ALLOWANCE_PITCHES = 0.25;
  * pauses. */
 const ITEMS_PER_PAUSE = 1024;
 
-/** Where the phases after the extraction of S start in the progress: P, the
- * relief axes, writing, measuring. A guess; only the display depends on it. */
-const PHASE_STARTS = [0.05, 0.3, 0.8, 0.95] as const;
+/** Where the phases after P start in the progress: the relief axes, writing,
+ * measuring. A guess; only the display depends on it. */
+const PHASE_STARTS = [0.3, 0.8, 0.95] as const;
 
 export interface Surface {
   readonly mesh: IndexedMesh;
@@ -253,7 +286,7 @@ export interface Surface {
 }
 
 function validateInput(input: ToolReliefInput): void {
-  const { field, fieldLipschitz, zCutIndex, marginLoop, protectMm, radiusMm } = input;
+  const { field, fieldLipschitz, follow, marginLoop, protectMm, radiusMm } = input;
   if (!(Number.isFinite(radiusMm) && radiusMm >= 2 * field.pitchMm)) {
     throw new RangeError(`toolRelief: radiusMm must be finite and at least two pitches, got ${radiusMm}`);
   }
@@ -263,8 +296,17 @@ function validateInput(input: ToolReliefInput): void {
   if (!(Number.isFinite(fieldLipschitz) && fieldLipschitz >= 1)) {
     throw new RangeError(`toolRelief: fieldLipschitz must be finite and >= 1, got ${fieldLipschitz}`);
   }
-  if (!(Number.isInteger(zCutIndex) && zCutIndex >= 0 && zCutIndex <= field.dims[2] - 2)) {
-    throw new RangeError(`toolRelief: zCutIndex must be an integer in [0, ${field.dims[2] - 2}], got ${zCutIndex}`);
+  const { wall, ownVertexCount, ownTriangleCount, cutMm } = follow;
+  if (!(Number.isFinite(cutMm) && cutMm > 0)) {
+    throw new RangeError(`toolRelief: cutMm must be finite and > 0, got ${cutMm}`);
+  }
+  for (const [name, own, all] of [
+    ['ownVertexCount', ownVertexCount, wall.positions.length / 3],
+    ['ownTriangleCount', ownTriangleCount, wall.indices.length / 3],
+  ] as const) {
+    if (!(Number.isInteger(own) && own > 0 && own <= all)) {
+      throw new RangeError(`toolRelief: ${name} must be an integer in [1, ${all}], got ${own}`);
+    }
   }
   if (marginLoop.length < 3) {
     throw new RangeError(`toolRelief: marginLoop must have >= 3 points, got ${marginLoop.length}`);
@@ -345,24 +387,60 @@ function visitBlocks(
   }
 }
 
-/** The cavity with its walls continued below the crop plane (module doc). */
-export interface OpenCavity {
-  readonly field: ScalarGrid;
-  readonly zCutIndex: number;
-  /** Continued slices: grid z indices from `zCutIndex - belowCount`. */
-  readonly belowCount: number;
+/** The margin below every column of a grid: `MarginOutline.foot` by column. */
+interface MarginColumns {
+  /** > 0 inside the outline. */
+  readonly insideMm: Float64Array;
+  readonly heightMm: Float64Array;
 }
 
+function marginColumns(field: ScalarGrid, outline: MarginOutline): MarginColumns {
+  const [nx, ny] = field.dims;
+  const insideMm = new Float64Array(nx * ny);
+  const heightMm = new Float64Array(nx * ny);
+  for (let iy = 0; iy < ny; iy++) {
+    for (let ix = 0; ix < nx; ix++) {
+      const [x, y] = samplePosition(field, ix, iy, 0);
+      const foot = outline.foot(x, y);
+      insideMm[iy * nx + ix] = foot.insideMm;
+      heightMm[iy * nx + ix] = foot.heightMm;
+    }
+  }
+  return { insideMm, heightMm };
+}
+
+/** The cavity, open downwards inside the margin's outline (module doc). */
+export interface OpenCavity {
+  readonly field: ScalarGrid;
+  readonly columns: MarginColumns;
+  readonly cutMm: number;
+  /** Heights of the lowest and the highest margin point. */
+  readonly marginZ: readonly [number, number];
+}
+
+export function openCavity(field: ScalarGrid, outline: MarginOutline, cutMm: number): OpenCavity {
+  let low = Infinity;
+  let high = -Infinity;
+  for (const p of outline.loop) {
+    low = Math.min(low, p[2]);
+    high = Math.max(high, p[2]);
+  }
+  return { field, columns: marginColumns(field, outline), cutMm, marginZ: [low, high] };
+}
+
+/** The field's value, or ±1 where only the side is known: outside the outline
+ * below the cut, and below the grid, where `iz` is negative. */
 function cavityValue(cavity: OpenCavity, ix: number, iy: number, iz: number): number {
-  const { grid, dims } = cavity.field;
-  const slice = dims[0] * dims[1];
-  const column = iy * dims[0] + ix;
-  if (iz >= cavity.zCutIndex) return grid[iz * slice + column]!;
-  const lowest = grid[cavity.zCutIndex * slice + column]!;
-  const next = grid[(cavity.zCutIndex + 1) * slice + column]!;
-  if (!Number.isFinite(lowest) || !Number.isFinite(next)) return lowest;
-  // Draft-closed, so `next >= lowest`: the continuation is draft-closed too.
-  return lowest - (cavity.zCutIndex - iz) * (next - lowest);
+  const { field, columns, cutMm } = cavity;
+  const column = iy * field.dims[0] + ix;
+  const outside = !(columns.insideMm[column]! > 0);
+  if (outside && sampleHeight(field, iz) < columns.heightMm[column]! + cutMm) return 1;
+  if (iz < 0) return outside ? 1 : -1;
+  return field.grid[iz * field.dims[0] * field.dims[1] + column]!;
+}
+
+function sampleHeight(field: ScalarGrid, iz: number): number {
+  return field.origin[2] + ((field.firstIndex?.[2] ?? 0) + iz) * field.pitchMm;
 }
 
 function samplePosition(field: ScalarGrid, ix: number, iy: number, iz: number): Vec3 {
@@ -375,59 +453,27 @@ function samplePosition(field: ScalarGrid, ix: number, iy: number, iz: number): 
 }
 
 /** S, and how many of its vertices and triangles (the first ones) lie on the
- * cavity proper rather than on the continuation (`extractCavitySurface`). */
+ * cavity proper rather than on the skirt. */
 export interface CavitySurface extends Surface {
   readonly ownVertexCount: number;
   readonly ownTriangleCount: number;
 }
 
-/** Marching cubes of the cavity field at 0, with the walls continued below the
- * crop plane. */
-export function extractCavitySurface(cavity: OpenCavity): CavitySurface {
-  const { field, zCutIndex, belowCount } = cavity;
-  const [nx, ny, nz] = field.dims;
-  const soups: MarchingCubesSoup[] = [];
-  let ownTriangleCount = 0;
-  for (let z = zCutIndex; z <= nz - 2; z++) {
-    const soup = marchingCubesSlab(field, 0, z);
-    soups.push(soup);
-    ownTriangleCount += soup.triangleCount;
-  }
-  const below = new Float64Array(nx * ny * (belowCount + 1));
-  let flat = 0;
-  for (let k = 0; k <= belowCount; k++) {
-    for (let iy = 0; iy < ny; iy++) {
-      for (let ix = 0; ix < nx; ix++) below[flat++] = cavityValue(cavity, ix, iy, zCutIndex - belowCount + k);
-    }
-  }
-  const belowGrid: ScalarGrid = {
-    grid: below,
-    dims: [nx, ny, belowCount + 1],
-    origin: samplePosition(field, 0, 0, zCutIndex - belowCount),
-    pitchMm: field.pitchMm,
-  };
-  for (let k = 0; k < belowCount; k++) soups.push(marchingCubesSlab(belowGrid, 0, k));
-  const surface = weldSoups(soups);
-  // Welding numbers vertices by first occurrence, and the cavity came first.
-  let ownVertexCount = 0;
-  for (let i = 0; i < ownTriangleCount * 3; i++) {
-    ownVertexCount = Math.max(ownVertexCount, surface.mesh.indices[i]! + 1);
-  }
-  return { ...surface, ownVertexCount, ownTriangleCount };
-}
-
-/** P: marching cubes of (r - depth) at 0. Only samples next to the surface get
- * their real value; the others get ±1 by side, which gives the same mesh.
+/** P: marching cubes of (r - depth) at 0. Only samples within a pitch of the
+ * surface get their real value; the others get ±1 by side. That gives the same
+ * mesh, and one that does not depend on how the blocks were divided where P ends
+ * at the outline, below the cut, instead of at a depth of r.
  * Exported for tests, like the other steps below. */
 export function extractReachableCentres(cavity: OpenCavity, wall: Surface, radiusMm: number, lipschitz: number): Surface {
   return runSteps(reachableCentresSteps(cavity, wall, radiusMm, lipschitz));
 }
 
 function* reachableCentresSteps(cavity: OpenCavity, wall: Surface, radiusMm: number, lipschitz: number): Steps<Surface> {
-  const { field, zCutIndex, belowCount } = cavity;
+  const { field, columns, cutMm, marginZ } = cavity;
   const { pitchMm } = field;
   const [nx, ny, nz] = field.dims;
-  const zStart = zCutIndex - belowCount;
+  // From r and two pitches below the lowest margin point.
+  const zStart = Math.min(0, Math.floor((marginZ[0] - radiusMm - sampleHeight(field, 0)) / pitchMm) - 2);
   const soups: MarchingCubesSoup[] = [];
   let entered = false;
 
@@ -436,20 +482,22 @@ function* reachableCentresSteps(cavity: OpenCavity, wall: Surface, radiusMm: num
     const zHigh = Math.min(zLow + BLOCK + 1, nz);
     const layer = new Float64Array(nx * ny * (zHigh - zLow));
     const indexOf = (ix: number, iy: number, iz: number): number => ((iz - zLow) * ny + iy) * nx + ix;
+    const isAboveMargin = (ix: number, iy: number, iz: number): boolean =>
+      sampleHeight(field, iz) >= columns.heightMm[iy * nx + ix]!;
     visitBlocks([0, 0, zLow], [nx, ny, zHigh], (lo, hi, middle, reachSamples) => {
       const reach = reachSamples * pitchMm;
       const value = cavityValue(cavity, middle[0], middle[1], middle[2]);
-      // The field's value bounds distances only where its Lipschitz constant
-      // holds. The continuation below the crop plane multiplies lateral slopes.
-      const bounded = lo[2] >= zCutIndex;
+      // The value bounds distances only where every sample has the field's own.
+      const bounded = lo[2] >= 0 && sampleHeight(field, lo[2]) >= marginZ[1] + cutMm;
       let uniform: 1 | -1 | null = null;
       if (bounded && value !== Infinity && value >= lipschitz * reach) uniform = 1; // all outside C
       else if (bounded && -value >= lipschitz * (radiusMm + reach + (1 + SQRT3) * pitchMm)) uniform = -1; // all deep enough
       else {
         const depth = closestPoint(wall.mesh, wall.bvh, samplePosition(field, middle[0], middle[1], middle[2])).distance;
         if (reach === 0) {
-          layer[indexOf(middle[0], middle[1], middle[2])] = value < 0 ? radiusMm - depth : 1;
-          if (value < 0 && depth > radiusMm && middle[2] >= zCutIndex) entered = true;
+          const beyond = value < 0 ? radiusMm - depth : 1;
+          layer[indexOf(middle[0], middle[1], middle[2])] = Math.abs(beyond) > pitchMm ? Math.sign(beyond) : beyond;
+          if (beyond < 0 && isAboveMargin(middle[0], middle[1], middle[2])) entered = true;
           return false;
         }
         if (depth + reach < radiusMm - pitchMm) uniform = 1; // all too shallow, or outside
@@ -460,7 +508,7 @@ function* reachableCentresSteps(cavity: OpenCavity, wall: Surface, radiusMm: num
           for (let ix = lo[0]; ix < hi[0]; ix++) {
             const side = uniform ?? (cavityValue(cavity, ix, iy, iz) < 0 ? -1 : 1);
             layer[indexOf(ix, iy, iz)] = side;
-            if (side < 0 && iz >= zCutIndex) entered = true;
+            if (side < 0 && isAboveMargin(ix, iy, iz)) entered = true;
           }
         }
       }
@@ -741,13 +789,15 @@ function valueBefore(before: ScalarGrid, shift: Index3, ix: number, iy: number, 
 }
 
 /** Lowers `field` in place (the caller's own copy, from `growField`) to the
- * union with the reliefs. `touched` marks the columns that changed. */
+ * union with the reliefs. `columns` are the field's own. `touched` marks the
+ * columns that changed. */
 function* writeReliefsSteps(
   field: ScalarGrid,
+  columns: MarginColumns,
   axes: Float64Array,
   input: ToolReliefInput,
 ): Steps<{ touched: Uint8Array; clipped: boolean }> {
-  const { zCutIndex, radiusMm, protectMm, fieldLipschitz, approach, marginLoop } = input;
+  const { follow, radiusMm, protectMm, fieldLipschitz, approach, marginLoop } = input;
   const { grid, dims, pitchMm } = field;
   const [nx, ny, nz] = dims;
   const slice = nx * ny;
@@ -758,14 +808,20 @@ function* writeReliefsSteps(
   const loop = segmentSurface(
     Float64Array.from(marginLoop.flatMap((p, i) => [...p, ...marginLoop[(i + 1) % marginLoop.length]!])),
   );
-  let loopTop = -Infinity;
-  for (const p of marginLoop) loopTop = Math.max(loopTop, p[2]);
+  let marginTop = -Infinity;
+  for (const p of [...marginLoop, ...follow.outline.loop]) marginTop = Math.max(marginTop, p[2]);
+  /** Keeps every cell that the cut edge crosses (module doc). */
+  const keepCutMm = follow.cutMm + 2 * pitchMm;
+  const tubeMm = Math.max(protectMm, keepCutMm);
   const isProtected = (ix: number, iy: number, iz: number): boolean => {
-    if (iz <= zCutIndex + 1) return true;
     const position = samplePosition(field, ix, iy, iz);
-    // The loop lies below the cavity: its height alone clears most samples.
-    if (position[2] - loopTop > protectMm) return false;
-    return closestPoint(loop.mesh, loop.bvh, position).distance <= protectMm;
+    // The margin lies below most of the cavity: height alone clears most samples.
+    if (position[2] - marginTop > tubeMm) return false;
+    const column = iy * nx + ix;
+    const inside = Math.max(columns.insideMm[column]!, 0);
+    const above = Math.max(position[2] - columns.heightMm[column]!, 0);
+    if (detHypot(inside, above) <= keepCutMm) return true; // the cut value
+    return closestPoint(loop.mesh, loop.bvh, position).distance <= tubeMm;
   };
 
   /** The one place that writes: applies `value` unless the sample is protected. */
@@ -775,7 +831,8 @@ function* writeReliefsSteps(
     if (!(value < old)) return;
     if (isProtected(ix, iy, iz)) {
       // A no-data sample next to the relief would leave a hole: also a clip.
-      if (value < (old === Infinity ? SQRT3 * pitchMm : 0) && old >= 0) clipped = true;
+      const opens = value < (old === Infinity ? SQRT3 * pitchMm : 0) && old >= 0;
+      if (opens && sampleHeight(field, iz) > columns.heightMm[iy * nx + ix]!) clipped = true;
       return;
     }
     grid[flat] = value;
@@ -793,10 +850,10 @@ function* writeReliefsSteps(
     return true;
   };
   // One layer of blocks at a time: the same blocks as in one go.
-  for (let z = zCutIndex; z < nz; z += BLOCK) {
+  for (let z = 0; z < nz; z += BLOCK) {
     const zEnd = Math.min(z + BLOCK, nz);
     visitBlocks([0, 0, z], [nx, ny, zEnd], visit);
-    yield (zEnd - zCutIndex) / (nz - zCutIndex);
+    yield zEnd / nz;
   }
 
   if (approach === 'axisParallel') {
@@ -806,7 +863,7 @@ function* writeReliefsSteps(
       for (let ix = 0; ix < nx; ix++) {
         const column = iy * nx + ix;
         if (touched[column] === 0) continue;
-        for (let iz = nz - 2; iz >= zCutIndex; iz--) lower(ix, iy, iz, grid[(iz + 1) * slice + column]!);
+        for (let iz = nz - 2; iz >= 0; iz--) lower(ix, iy, iz, grid[(iz + 1) * slice + column]!);
       }
     }
   }
@@ -825,13 +882,12 @@ function closeClippedReliefs(
   after: ScalarGrid,
   shift: Index3,
   touched: Uint8Array,
-  zCutIndex: number,
 ): boolean {
   const [nx, ny, nz] = after.dims;
   const { grid, pitchMm } = after;
   const slice = nx * ny;
   const besideNoData = (ix: number, iy: number, iz: number): boolean => {
-    for (let z = Math.max(iz - 1, zCutIndex); z <= iz + 1; z++) {
+    for (let z = Math.max(iz - 1, 0); z <= iz + 1; z++) {
       for (let y = iy - 1; y <= iy + 1; y++) {
         for (let x = ix - 1; x <= ix + 1; x++) {
           if (x < 0 || y < 0 || x >= nx || y >= ny || z >= nz || grid[z * slice + y * nx + x] === Infinity) return true;
@@ -851,7 +907,7 @@ function closeClippedReliefs(
   for (let iy = 0; iy < ny; iy++) {
     for (let ix = 0; ix < nx; ix++) {
       if (touched[iy * nx + ix] === 0) continue;
-      for (let iz = zCutIndex; iz < nz; iz++) {
+      for (let iz = 0; iz < nz; iz++) {
         const flat = iz * slice + iy * nx + ix;
         if (!(grid[flat]! < 0)) continue;
         const old = valueBefore(before, shift, ix, iy, iz);
@@ -888,7 +944,6 @@ function* measureReliefSteps(
   after: ScalarGrid,
   shift: Index3,
   touched: Uint8Array,
-  zCutIndex: number,
   wall: Surface,
 ): Steps<{ maxOvercutMm: number; addedVolumeMm3: number }> {
   const [nx, ny, nz] = after.dims;
@@ -902,7 +957,7 @@ function* measureReliefSteps(
   const measureEdge = (ix: number, iy: number, iz: number, value: number, axis: 0 | 1 | 2, sign: 1 | -1): void => {
     const next = [ix, iy, iz];
     next[axis]! += sign;
-    if (next[axis]! < (axis === 2 ? zCutIndex : 0) || next[axis]! >= after.dims[axis]) return;
+    if (next[axis]! < 0 || next[axis]! >= after.dims[axis]) return;
     const other = grid[(next[2]! * ny + next[1]!) * nx + next[0]!]!;
     if (value < 0 === other < 0 || other === Infinity) return;
     const mu = Math.min(1 - muEps, Math.max(muEps, value / (value - other)));
@@ -913,7 +968,7 @@ function* measureReliefSteps(
   for (let iy = 0; iy < ny; iy++) {
     for (let ix = 0; ix < nx; ix++) {
       if (touched[iy * nx + ix] === 0) continue;
-      for (let iz = zCutIndex; iz < nz; iz++) {
+      for (let iz = 0; iz < nz; iz++) {
         const value = grid[(iz * ny + iy) * nx + ix]!;
         const old = valueBefore(before, shift, ix, iy, iz);
         if (value === old) continue;
@@ -932,13 +987,14 @@ function* measureReliefSteps(
 /**
  * How far each vertex of the compensated surface lies from the uncompensated
  * one, mm: what the extra-gap heatmap shows. `positions` are the vertices of
- * marching cubes of `relief.field` at 0, in the field's frame; `before` is the
+ * the finished compensated surface in the field's frame: marching cubes of
+ * `relief.field` at 0, cut and skirted as `follow.wall` was; `before` is the
  * field the relief was applied to.
  *
  * The distance is the one `maxOvercutMm` is the largest of: unsigned, to the
- * closest point of the marching-cubes surface of `before`, its walls continued
- * below the crop plane. A vertex between two samples the relief did not change
- * has not moved, and reads exactly 0.
+ * closest point of `follow.wall`. A vertex in a grid cell none of whose samples
+ * the relief changed has not moved, and reads exactly 0. That covers the cut
+ * edge, the skirt's own rings and the margin, which lie in the protected zone.
  *
  * @errorBound The distance between the two meshes is exact to Float64 rounding.
  * Against the exact surfaces, each mesh has its own bound: `errorBoundMm` for
@@ -961,10 +1017,13 @@ function* overcutPerVertexSteps(positions: Float64Array, before: ScalarGrid, rel
   const first = after.firstIndex ?? [0, 0, 0];
   const firstBefore = before.firstIndex ?? [0, 0, 0];
   const shift: Index3 = [firstBefore[0] - first[0], firstBefore[1] - first[1], firstBefore[2] - first[2]];
-  const isChanged = (ix: number, iy: number, iz: number): boolean =>
-    grid[(iz * dims[1] + iy) * dims[0] + ix]! !== valueBefore(before, shift, ix, iy, iz);
+  const isChanged = (ix: number, iy: number, iz: number): boolean => {
+    if (ix < 0 || iy < 0 || iz < 0 || ix >= dims[0] || iy >= dims[1] || iz >= dims[2]) return false;
+    return grid[(iz * dims[1] + iy) * dims[0] + ix]! !== valueBefore(before, shift, ix, iy, iz);
+  };
   // Marching cubes keeps a vertex at least this far from both samples of its
-  // lattice edge, so on the other two axes it is far closer to a sample.
+  // lattice edge, so on the other two axes it is far closer to a sample. A vertex
+  // of the cut or the skirt lies anywhere in its cell.
   const onEdge = muClampEpsilon(pitchMm) / 2;
   let measured = 0;
   for (let v = 0; v < overcutMm.length; v++) {
@@ -978,7 +1037,13 @@ function* overcutPerVertexSteps(positions: Float64Array, before: ScalarGrid, rel
       low[a] = between ? Math.floor(index) : nearest;
       high[a] = between ? Math.floor(index) + 1 : nearest;
     }
-    if (!isChanged(low[0]!, low[1]!, low[2]!) && !isChanged(high[0]!, high[1]!, high[2]!)) continue;
+    let moved = false;
+    for (let iz = low[2]!; iz <= high[2]!; iz++) {
+      for (let iy = low[1]!; iy <= high[1]!; iy++) {
+        for (let ix = low[0]!; ix <= high[0]!; ix++) moved ||= isChanged(ix, iy, iz);
+      }
+    }
+    if (!moved) continue;
     overcutMm[v] = closestPoint(uncompensated.mesh, uncompensated.bvh, position).distance;
     if (++measured % ITEMS_PER_PAUSE === 0) yield (v + 1) / overcutMm.length;
   }
@@ -990,11 +1055,11 @@ function* overcutPerVertexSteps(positions: Float64Array, before: ScalarGrid, rel
  * wall — see this module's doc for the construction and `@errorBound`.
  *
  * Deterministic: same input, same bytes. The input field is never mutated. A
- * sample's value never rises. Samples within `protectMm` of the margin loop,
- * and those at or below slice `zCutIndex + 1`, are never changed.
+ * sample's value never rises. Samples in the protected zone (module doc) are never
+ * changed.
  *
- * @throws {RangeError} for an invalid radius, slice, loop or constant.
- * @throws {ToolCannotEnterError} if the ball fits nowhere above the crop plane.
+ * @throws {RangeError} for an invalid radius, wall, loop or constant.
+ * @throws {ToolCannotEnterError} if the ball fits nowhere above the margin.
  * @throws {ToolReliefTooLargeError} if a wall point needs a relief deeper than
  * the tool's radius.
  * @throws {InconsistentCavityFieldError} if the field is no distance field.
@@ -1010,7 +1075,7 @@ export function applyToolReliefCooperatively(input: ToolReliefInput, hooks?: Ste
 
 function* toolReliefSteps(input: ToolReliefInput): Steps<ToolReliefResult> {
   validateInput(input);
-  const { field, fieldLipschitz, zCutIndex, radiusMm } = input;
+  const { field, fieldLipschitz, follow, radiusMm } = input;
   const { pitchMm } = field;
 
   let maxAbsCoordMm = 0;
@@ -1019,22 +1084,22 @@ function* toolReliefSteps(input: ToolReliefInput): Steps<ToolReliefResult> {
   }
   const errorBoundMm = toolReliefErrorBoundMm({ pitchMm, radiusMm, fieldLipschitz, maxAbsCoordMm });
 
-  const cavity: OpenCavity = { field, zCutIndex, belowCount: Math.ceil(radiusMm / pitchMm) + 2 };
-  const wall = extractCavitySurface(cavity);
-  if (wall.ownVertexCount === 0) throw new ToolCannotEnterError(radiusMm);
-  const [centresFrom, axesFrom, writeFrom, measureFrom] = PHASE_STARTS;
-  yield centresFrom;
-  const centres = yield* within(reachableCentresSteps(cavity, wall, radiusMm, fieldLipschitz), centresFrom, axesFrom);
+  const cavity = openCavity(field, follow.outline, follow.cutMm);
+  const { ownVertexCount, ownTriangleCount } = follow;
+  const wall: CavitySurface = { mesh: follow.wall, bvh: buildBvh(follow.wall), ownVertexCount, ownTriangleCount };
+  const [axesFrom, writeFrom, measureFrom] = PHASE_STARTS;
+  const centres = yield* within(reachableCentresSteps(cavity, wall, radiusMm, fieldLipschitz), 0, axesFrom);
   const axes = yield* within(reliefAxesSteps(wall, centres, radiusMm, pitchMm), axesFrom, writeFrom);
   const residualCount = axes.length / 6;
   const unchanged = { field, maxOvercutMm: 0, addedVolumeMm3: 0, residualCount, errorBoundMm, uncompensated: wall };
   if (residualCount === 0) return { ...unchanged, marginReliefClipped: false };
 
   const grown = growField(field, axes, radiusMm + WRITE_MARGIN_PITCHES * pitchMm);
-  const { touched, clipped } = yield* within(writeReliefsSteps(grown.field, axes, input), writeFrom, measureFrom);
+  const columns = marginColumns(grown.field, follow.outline);
+  const { touched, clipped } = yield* within(writeReliefsSteps(grown.field, columns, axes, input), writeFrom, measureFrom);
   if (!touched.includes(1)) return { ...unchanged, marginReliefClipped: clipped };
-  const takenBack = closeClippedReliefs(field, grown.field, grown.shift, touched, zCutIndex);
-  const measured = yield* within(measureReliefSteps(field, grown.field, grown.shift, touched, zCutIndex, wall), measureFrom, 1);
+  const takenBack = closeClippedReliefs(field, grown.field, grown.shift, touched);
+  const measured = yield* within(measureReliefSteps(field, grown.field, grown.shift, touched, wall), measureFrom, 1);
   return {
     field: grown.field,
     ...measured,

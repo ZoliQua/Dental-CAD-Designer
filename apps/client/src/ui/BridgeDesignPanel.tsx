@@ -32,6 +32,7 @@ import type { Restoration } from '@dqcad/shared-types';
 import { bridgeDesignEngine, type PonticStyleName } from '../engine/bridgeDesign';
 import { BRIDGE_FIXTURE_TEETH } from '../engine/bridgeGeometry';
 import { isBridgeQcStale } from '../engine/bridgeWorkflow';
+import { errorHintKey } from '../engine/errorHint';
 import { insertionAxisIsPlaceholder } from '../engine/restorations';
 import { useCaseStore } from '../state/caseStore';
 import { ToolAccessNotChecked } from './ToolAccessNotChecked';
@@ -94,6 +95,7 @@ export function BridgeDesignPanel() {
   const [pendingId, setPendingId] = useState('');
   const [pitchUm, setPitchUm] = useState(DEFAULT_PITCH_UM);
   const [startError, setStartError] = useState<string | null>(null);
+  const [startHintKey, setStartHintKey] = useState<string | null>(null);
 
   const restorations = document.restorations.filter((r) => r.type === 'bridge');
   const hasGingivaScan = document.scene.some((n) => n.role === 'gingiva');
@@ -102,14 +104,17 @@ export function BridgeDesignPanel() {
   function handleStartFromCase(): void {
     if (!pendingId) return;
     setStartError(null);
+    setStartHintKey(null);
     void bridgeDesignEngine.startFromCase(pendingId, { pitchMm: pitchUm / 1000 }).catch((error: unknown) => {
       setStartError(t('bridge.startErrorCase', { message: error instanceof Error ? error.message : String(error) }));
+      setStartHintKey(error instanceof Error ? errorHintKey(`${error.name}: ${error.message}`) : null);
     });
   }
 
   function handleStartDemo(): void {
     if (!pendingId) return;
     setStartError(null);
+    setStartHintKey(null);
     try {
       bridgeDesignEngine.startDemo(pendingId);
     } catch (error) {
@@ -183,6 +188,11 @@ export function BridgeDesignPanel() {
                 {startError}
               </p>
             )}
+            {startHintKey && (
+              <p className="bridge-panel__error-hint" data-testid="bridge-start-error-hint">
+                {t(startHintKey)}
+              </p>
+            )}
           </div>
         )}
       </section>
@@ -217,6 +227,7 @@ function BridgeWorkflow({ restorationId }: { restorationId: string }) {
   const error = useBridgeStore((state) => state.error);
   const errorStage = useBridgeStore((state) => state.errorStage);
   const errorKey = useBridgeStore((state) => state.errorKey);
+  const hintKey = error ? errorHintKey(error) : null;
   const errorDetail = useBridgeStore((state) => state.errorDetail);
   const busyStage = useBridgeStore((state) => state.busyStage);
 
@@ -269,6 +280,11 @@ function BridgeWorkflow({ restorationId }: { restorationId: string }) {
               message: errorKey ? t(errorKey, { detail: errorDetail ?? '' }) : error,
             })}
           </span>
+          {hintKey && (
+            <span className="bridge-panel__error-hint" data-testid="bridge-error-hint">
+              {t(hintKey)}
+            </span>
+          )}
           <button type="button" onClick={() => bridgeDesignEngine.clearError()} data-testid="bridge-error-clear">
             {t('bridge.clearError')}
           </button>

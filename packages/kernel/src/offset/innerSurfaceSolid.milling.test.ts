@@ -152,13 +152,17 @@ function expectOvercutPerVertex(milled: InnerSurfaceSolidResult, plain: InnerSur
 }
 
 describe('buildInnerSurface without milling', () => {
-  // The analytic test's fixtures, hashed at kernel 0.45.0 before this option
-  // existed. The first one is that file's GOLDEN_COMPACT_DIE_HASH.
+  // The analytic test's fixtures; the first one is that file's
+  // GOLDEN_COMPACT_DIE_HASH. Re-pinned at 0.47.0 (ADR-029: the cut follows the
+  // margin). Old hashes, in order: f616f1e6367b3c47c7cda295c106bb1d848ac85164c86c58e0097e7ee396a852,
+  // 19b3a8bf10f71c07079ae0e35d21e67c8ca8f1748f63f6020206e8a45ab9a74a,
+  // 6d9e8708bbd2b4b4bc08bfaebec373080bbb1a8e0e68ea43c69ca90d6d7e3570. The last one
+  // had a tilt of 0.5, which is refused now (that file has the test).
   it.each([
-    [0.06, 240, 0, 'f616f1e6367b3c47c7cda295c106bb1d848ac85164c86c58e0097e7ee396a852'],
-    [0.08, 180, 0, '19b3a8bf10f71c07079ae0e35d21e67c8ca8f1748f63f6020206e8a45ab9a74a'],
-    [0.06, 240, 0.2, '6d9e8708bbd2b4b4bc08bfaebec373080bbb1a8e0e68ea43c69ca90d6d7e3570'],
-    [0.06, 240, 0.5, 'c6d3b06172e89d5312b53539c125ce463cf294fc289e1575390572d4bb521968'],
+    [0.06, 240, 0, 'b8135ef9121f8ca0c15b069550cdac3a143ac320bb9511d79af334c47b6fd90c'],
+    [0.08, 180, 0, '8b4c6b6e12421670cbfc91d5c73e0fb80b4204db0464829e1fc906e86f7533e7'],
+    [0.06, 240, 0.2, '3fe74909249dd674cf88b103320ca3c01ea5fcb787ff6754ad07dd622153b5cc'],
+    [0.06, 240, 0.3, '6a097f3db635e4c2c0f4277540ede11d0eb8a43c196a286be283e89b76ad0db9'],
   ])('pitch %s, %s margin points, axis tilted by %s: the hash has not moved', { timeout: 60_000 }, async (pitchMm, points, tilt, hash) => {
     const { mesh } = shoulderPrepMesh({
       gingivalRadiusMm: 1.5, marginRadiusMm: 1.2, topRadiusMm: 0.8, marginHeightMm: 0.5, totalHeightMm: 2, segments: 96,

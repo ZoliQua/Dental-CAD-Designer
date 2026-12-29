@@ -486,7 +486,13 @@
       "CrownDesignChangedError": "The design changed while this step ran: the crown was closed or loaded again, or an earlier step, a neighbour, the milling choice or the material changed. The result was discarded. Continue with the first step that is not done.",
       "ToolReliefTooLargeError": "The preparation is narrower than the milling tool in one place. Round or widen the preparation, or choose a smaller tool.",
       "ToolCannotEnterError": "The milling tool does not fit into the crown. Choose a smaller tool.",
-      "InconsistentCavityFieldError": "The prepared die has crossing or inverted surfaces, so the tool cannot be checked against it. Repair the scan near the preparation and prepare the die again."
+      "InconsistentCavityFieldError": "The prepared die has crossing or inverted surfaces, so the tool cannot be checked against it. Repair the scan near the preparation and prepare the die again.",
+      "MarginCutError": {
+        "ringRunsBackwards": "The margin folds back on itself in one place, so the inner surface cannot be joined to it. Smooth the margin at the place given (scan coordinates).",
+        "notOneRing": "The inner surface has a hole or falls apart near the margin. Check the scan for holes or loose parts at the place given (scan coordinates), and prepare the die again.",
+        "emptyPatch": "There is no inner surface above the margin. Check that the margin runs around this preparation and that the insertion axis points out of it.",
+        "notAtTheCut": "The inner surface does not reach the margin in one place: the preparation bulges out over the margin along the insertion axis, or the margin is too sharp there. Tilt the insertion axis or correct the margin at the place given (scan coordinates)."
+      }
     },
     "prepDieTitle": "1 · Prepared die",
     "prepDieNote": "Cuts the closed prep die from the target scan around the margin. Every later step designs on it, never on the whole scan.",

@@ -144,6 +144,7 @@ function rebuildLoop(flat: Float64Array): Vec3[] {
  * @throws {TypeError} for invalid pitch/gaps/spacer/blend/loop/axis (before heavy work).
  * @throws {PitchTooSmallError} / {BlendWidthTooNarrowError} / {NonWatertightMeshError}
  * / {SdfGridTooLargeError} / {EmptyOffsetResultError} / {NoBoundaryLoopError} (@dqcad/kernel).
+ * @throws {MarginCutError} (@dqcad/kernel) when no clean cut follows the margin.
  * @throws with `milling`: {ToolCannotEnterError} / {ToolReliefTooLargeError}, and
  * {RangeError} for an invalid tool (@dqcad/kernel).
  */

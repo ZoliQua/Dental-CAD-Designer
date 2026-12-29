@@ -523,8 +523,10 @@ export function taperedBoxPrepMesh(opts: TaperedBoxPrepMeshOptions = {}): Tapere
  * - `chamfer`: the box's own 45° chamfer;
  * - `shoulder`: the chamfer pressed flat to about 5°;
  * - `bulge`: a chamfer whose wall, on the +x side, swells out past the margin:
- *   an undercut along the axis. */
-export type WavyDieFoot = 'chamfer' | 'shoulder' | 'bulge';
+ *   an undercut along the axis;
+ * - `groove`: a chamfer whose wall, on the +x side, is drawn in just above it by
+ *   up to 0.2 mm: an undercut that stays inside the margin. */
+export type WavyDieFoot = 'chamfer' | 'shoulder' | 'bulge' | 'groove';
 
 export interface WavyDieMeshOptions {
   /** How far the margin drops on the ±y sides below its height on the ±x
@@ -546,6 +548,11 @@ const SHOULDER_RISE = 0.08;
 /** Heights above the un-bent margin between which `bulge` swells. */
 const BULGE_FROM_MM = 0.05;
 const BULGE_TO_MM = 1.3;
+/** Depth of `groove` as a fraction of the distance to the axis, and its extent
+ * below and above the chamfer's upper edge. */
+const GROOVE_FRACTION = 0.12;
+const GROOVE_BELOW_MM = 0.1;
+const GROOVE_ABOVE_MM = 0.7;
 
 /** Halves edges until each is at most `maxEdgeMm(a, b)` long. Every edge is
  * halved the same way from both its triangles, so nothing tears. */
@@ -614,12 +621,16 @@ export function wavyDieMesh(opts: WavyDieMeshOptions = {}): TaperedBoxPrepMesh {
         : footTop + ((z - chamferWidthMm) * (heightMm - footTop)) / (heightMm - chamferWidthMm);
     }
     const radius = detHypot(x, y);
-    if (foot === 'bulge' && x > 0 && z > BULGE_FROM_MM && z < BULGE_TO_MM) {
-      const s = detSin((Math.PI * (z - BULGE_FROM_MM)) / (BULGE_TO_MM - BULGE_FROM_MM));
-      const scale = 1 + bulgeFraction * (x / radius) * (x / radius) * s * s;
+    /** Moves the +x side out by `fraction` between two heights. */
+    const swell = (fraction: number, from: number, to: number): void => {
+      if (!(x > 0 && z > from && z < to)) return;
+      const s = detSin((Math.PI * (z - from)) / (to - from));
+      const scale = 1 + fraction * (x / radius) * (x / radius) * s * s;
       x *= scale;
       y *= scale;
-    }
+    };
+    if (foot === 'bulge') swell(bulgeFraction, BULGE_FROM_MM, BULGE_TO_MM);
+    if (foot === 'groove') swell(-GROOVE_FRACTION, chamferWidthMm - GROOVE_BELOW_MM, chamferWidthMm + GROOVE_ABOVE_MM);
     const wave = radius > 0 ? (y0 / radius) * (y0 / radius) : 0;
     // Below the margin the block is stretched down to a flat base.
     if (z < 0) return [x, y, z - marginDropMm * (wave * (1 + z) - z)];

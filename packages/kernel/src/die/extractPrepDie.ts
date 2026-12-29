@@ -54,10 +54,11 @@
 // ## The clearance certificate
 //
 // The PROTECTED prism P is every point whose projection lies inside M or
-// within `protectBandMm` of it, at height ≥ H. The intaglio reads the die only
-// from cells inside P (its footprint mask is M plus its crop band, which the
-// caller keeps ≤ `protectBandMm`, above the margin). The certificate is a
-// LOWER BOUND on the distance from every synthetic triangle to P:
+// within `protectBandMm` of it, at height ≥ H. The intaglio reads the die from
+// cells inside P and from cells straight below it, down to four pitches under H
+// (offset/cavityField.ts; its footprint is M plus its crop band, which the caller
+// keeps ≤ `protectBandMm`). The certificate is a LOWER BOUND on the distance from
+// every synthetic triangle to P:
 //
 //  - a wall quad over rim edge (u, v): its points project onto the 2-D segment
 //    uv and sit no higher than max(h_u, h_v). With L = the exact 2-D distance
@@ -67,8 +68,9 @@
 //  - the floor: every point is H − floor below P.
 //
 // Any cell of P closer to the die than the certificate therefore has its
-// closest feature on the kept scan surface, so the intaglio near its iso
-// surface is a function of the patient's scan alone. The die is a genuine
+// closest feature on the kept scan surface. For a cell d below P the same holds
+// up to the certificate less d; `prepDieInnerSurfaceNeeds` allows for that. So the
+// intaglio near its iso surface is a function of the patient's scan alone. The die is a genuine
 // closed solid, so the sign of every cell, deep inside or not, is right by
 // construction. The caller states the clearance it needs
 // (`requiredClearanceMm`); a smaller certificate throws
@@ -94,6 +96,7 @@ import {
   compactSubmesh,
   largestComponentWithoutPinches,
 } from '../neighbour/extractNeighbourRegion.ts';
+import { BELOW_MARGIN_PITCHES } from '../offset/cavityField.ts';
 import {
   applyR,
   axisFrame,
@@ -118,8 +121,10 @@ export const PREP_DIE_DEFAULT_DEPTH_SKIRT_MM = 1.0;
 export const PREP_DIE_DEFAULT_PROTECT_BAND_MM = 0.5;
 /** Default floor drop below the lowest kept vertex (mm). */
 export const PREP_DIE_DEFAULT_FLOOR_GAP_MM = 0.5;
-/** Default required clearance (mm): the larger gap (50 µm) plus four
- * pitches of 50 µm. A caller with other values passes its own. */
+/** Default required clearance (mm): what an intaglio with a 50 µm gap needs at
+ * pitches up to 25 µm (`prepDieInnerSurfaceNeeds`); the clinical pitch is 20 µm.
+ * Real dies measure more, and `assertPrepDieCoversInnerSurface` compares the
+ * measured value. A caller with other values passes its own. */
 export const PREP_DIE_DEFAULT_REQUIRED_CLEARANCE_MM = 0.25;
 /** A margin point lies on the kept surface when it is within this distance of
  * it (mm): 0.1 µm, an order of magnitude below the 1 µm display resolution
@@ -208,7 +213,7 @@ export class PrepDieCoverageError extends Error {
     super(
       reason === 'clearance'
         ? `extractPrepDie: the die's certified clearance ${measuredMm.toFixed(4)} mm is short of the ` +
-            `${requiredMm.toFixed(4)} mm this intaglio needs (the larger gap plus four pitches) — use a finer pitch or a wider skirt`
+            `${requiredMm.toFixed(4)} mm this intaglio needs (the larger gap plus eight pitches) — use a finer pitch or a wider skirt`
         : `extractPrepDie: the die's protected band ${measuredMm.toFixed(4)} mm is narrower than this intaglio's ` +
             `crop band ${requiredMm.toFixed(4)} mm — use a finer pitch`,
     );
@@ -226,21 +231,22 @@ export class PrepDieCoverageError extends Error {
  *  - `cropBandMm`: its field is sampled within the crop band of the margin
  *    polygon (`innerSurfaceCropBandMm`), so the protected prism must be at
  *    least that wide;
- *  - `requiredClearanceMm`: the larger gap plus four pitches. The iso
+ *  - `requiredClearanceMm`: the larger gap plus eight pitches. The iso
  *    surface lies at most the larger gap from the die, and a marching-cubes
  *    corner that takes part in it is within √3 pitches of the iso surface;
  *    the blockout's running minimum only carries values down a column that
  *    are already that close. Every such corner is therefore nearer the die
- *    than the larger gap plus two pitches, and a clearance beyond that makes
- *    its closest feature a kept scan feature. Four pitches leave a margin of
- *    two.
+ *    than the larger gap plus two pitches. It lies at most four pitches below
+ *    the protected prism (`BELOW_MARGIN_PITCHES`), and the synthetic closure is
+ *    nearer to it by as much. A clearance beyond the sum makes its closest
+ *    feature a kept scan feature. Eight pitches leave a margin of two.
  */
 export function prepDieInnerSurfaceNeeds(
   gaps: { readonly marginalGapMm: number; readonly cementGapMm: number },
   pitchMm: number,
 ): { cropBandMm: number; requiredClearanceMm: number } {
   const maxGapMm = Math.max(gaps.marginalGapMm, gaps.cementGapMm);
-  return { cropBandMm: innerSurfaceCropBandMm(maxGapMm, pitchMm), requiredClearanceMm: maxGapMm + 4 * pitchMm };
+  return { cropBandMm: innerSurfaceCropBandMm(maxGapMm, pitchMm), requiredClearanceMm: maxGapMm + (BELOW_MARGIN_PITCHES + 4) * pitchMm };
 }
 
 /**

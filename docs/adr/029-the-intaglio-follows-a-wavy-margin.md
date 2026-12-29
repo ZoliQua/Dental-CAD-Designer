@@ -50,7 +50,11 @@ ADR-028, so `toolAccess` fails on wavy margins.
    with its place, not a folded surface.
 5. **Scope.** Every new or recomputed crown, milled or not, and bridge
    abutments. Inlays and onlays keep their own construction; whether they have
-   the same fault is measured and reported, not changed here.
+   the same fault is measured and reported, not changed here. Measured, skirt to
+   tooth, minimum / median / maximum in µm: inlays 0 / 13.6 / 61.8 and
+   0 / 13.3 / 38.7; onlays −179 / 20 / 425 and −269 / 20 / 425, chamfered −90 and
+   −92 / 20 / 425. Onlays have the fault: 7 to 9 % of their skirt samples lie
+   inside the tooth.
 6. **Tool relief.** ADR-028's relief uses the real wall down to the cut, not a
    straight extension of it. The zone within `marginExclusionMm` of the margin
    stays protected.
@@ -80,8 +84,18 @@ ADR-028, so `toolAccess` fails on wavy margins.
 - **Saved cases** keep their stored surface until it is recomputed. When QC runs
   again on an old crown, the new gate measures it too and may fail it. The way
   out is to rebuild the intaglio.
-- On a planar margin the surface changes by at most 16 µm, and only within
-  0.2 mm of the margin.
+- On a planar margin the surface changes only within 0.2 mm of the margin.
+  Measured in the implementation: up to 23 µm on a chamfer and 73 µm on a flat
+  shoulder (the spike saw 16). At those points the new surface is on target and
+  the old one was not.
+- **Memory.** On tooth 11 at 0.02 mm the peak rises from 1.14 to 1.29 GB without a
+  tool, from 1.19 to 1.74 GB with a 1.0 mm tool tilting and from 1.40 to 2.05 GB
+  with it parallel to the axis. The time falls by about a third.
+- **A coarse pitch is refused sooner on a shallow die.** The field reads four
+  pitches below the margin, so the die must certify the larger gap plus eight
+  pitches (was four): 1.25 mm at 150 µm, 0.53 mm at 60 µm, 0.21 mm at the default
+  20 µm. The synthetic die of e2e phase 4 certifies 1.00 mm, tooth 11 0.73 mm and
+  tooth 12 0.51 mm.
 
 ## Acceptance
 
@@ -99,5 +113,21 @@ ADR-028, so `toolAccess` fails on wavy margins.
 - The unprepared teeth 11 and 21 still fail `toolAccess` (47 and 45 µm) in the
   spike; the cause is not isolated. No real **prepared** tooth was available.
 - Tooth 12 overhangs its own margin by 54 µm along its axis. No cut fixes that.
-- A bulge wider than the footprint mask (gap plus three pitches) still cuts into
-  the die. `seating` reports it.
+- A preparation that bulges out past the footprint mask is refused:
+  `MarginCutError` with the reason `notAtTheCut` and the place. How far it may
+  bulge out depends on the pitch: about 1.6 pitches more than the gap.
+- For the same reason a bridge abutment tilted far from the shared axis is
+  refused. Skirt to die in µm at a 0.06 mm pitch:
+
+  | Tilt | compact die, before | now | full-size die, before | now |
+  |---|---|---|---|---|
+  | 10° | 0 to 23 | 0 to 24 | −2 to 50 | 0 to 25 |
+  | 15° | 0 to 51 | 0 to 52 | −1273 to 161 | refused |
+  | 20° | 0 to 92 | refused | −691 to 82 | refused |
+  | 30° | −199 to 54 | refused | −1487 to 50 | refused |
+
+  At 20° the compact die was built before without cutting into the tooth, and is
+  refused now.
+- Where the wall drafts less at the margin than atan(gap / cut distance), about
+  13 to 16 degrees, the skirt leans out over the insertion axis. On a compact
+  die with an 11.5 degree wall it leans by 15 µm, less than the marginal gap.

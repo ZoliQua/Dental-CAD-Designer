@@ -16,7 +16,6 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { FdiTooth, Vec3 } from '@dqcad/shared-types';
 import {
-  detHypot,
   AXIS_DEFAULT_ROI_RADIUS_MM,
   analyzeMesh,
   buildBvh,
@@ -25,9 +24,9 @@ import {
   destinationVertex,
   distanceToClosedPolyline,
   extractMarginRegion,
+  extractPrepDie,
   findBoundaryLoops,
   intake,
-  marginLoopPolyline,
   suggestInsertionAxis,
   KERNEL_VERSION,
   type IndexedMesh,
@@ -81,54 +80,12 @@ function hashMesh(mesh: IndexedMesh): string {
   return h.digest('hex');
 }
 function handle(contentHash: string, mesh: IndexedMesh): PipelineMeshHandle { return { contentHash, mesh }; }
-function centroidOf(loop: readonly Vec3[]): Vec3 {
-  let x = 0, y = 0, z = 0;
-  for (const p of loop) { x += p[0]; y += p[1]; z += p[2]; }
-  return [x / loop.length, y / loop.length, z / loop.length];
-}
-/** Extract + cap a watertight tooth-11 prep die from the open arch scan. */
-function extractCappedPrep(mesh: IndexedMesh, centroid: Vec3, radiusMm: number): IndexedMesh {
-  const r2 = radiusMm * radiusMm;
-  const within = (v: number): boolean => {
-    const dx = mesh.positions[v * 3]! - centroid[0], dy = mesh.positions[v * 3 + 1]! - centroid[1], dz = mesh.positions[v * 3 + 2]! - centroid[2];
-    return dx * dx + dy * dy + dz * dz <= r2;
-  };
-  const remap = new Map<number, number>();
-  const positions: number[] = [];
-  const localOf = (v: number): number => {
-    let l = remap.get(v);
-    if (l === undefined) { l = positions.length / 3; positions.push(mesh.positions[v * 3]!, mesh.positions[v * 3 + 1]!, mesh.positions[v * 3 + 2]!); remap.set(v, l); }
-    return l;
-  };
-  const tris: number[] = [];
-  const tc = mesh.indices.length / 3;
-  for (let t = 0; t < tc; t++) {
-    const a = mesh.indices[t * 3]!, b = mesh.indices[t * 3 + 1]!, c = mesh.indices[t * 3 + 2]!;
-    if (within(a) || within(b) || within(c)) tris.push(localOf(a), localOf(b), localOf(c));
-  }
-  let sub: IndexedMesh = intake({ kind: 'indexed', mesh: { positions: new Float64Array(positions), indices: Uint32Array.from(tris) } }).mesh;
-  const hm = buildHalfedge(sub);
-  const loops = findBoundaryLoops(hm).map((loop) => loop.map((he) => destinationVertex(hm, he)));
-  const capPositions = Array.from(sub.positions);
-  const capTris = Array.from(sub.indices);
-  for (const loop of loops) {
-    let cx = 0, cy = 0, cz = 0;
-    for (const v of loop) { cx += sub.positions[v * 3]!; cy += sub.positions[v * 3 + 1]!; cz += sub.positions[v * 3 + 2]!; }
-    cx /= loop.length; cy /= loop.length; cz /= loop.length;
-    const centerIdx = capPositions.length / 3;
-    capPositions.push(cx, cy, cz);
-    for (let i = 0; i < loop.length; i++) capTris.push(loop[i]!, loop[(i + 1) % loop.length]!, centerIdx);
-  }
-  sub = intake({ kind: 'indexed', mesh: { positions: new Float64Array(capPositions), indices: Uint32Array.from(capTris) } }).mesh;
-  return sub;
-}
 
 describe.skipIf(!RUN)('QC gate suite — REAL arch-case-01 tooth 11 [RUN_QC_REAL=1]', () => {
   it('runs the full crown chain + runCrownQc; REPORTS every gate honestly', { timeout: 1_800_000 }, async () => {
     const TOOTH = 11 as FdiTooth;
     const upper = loadUpperjawMesh();
     const ref11 = loadReference(11);
-    const loop11 = marginLoopPolyline({ closed: ref11.closed, resampledPoints: ref11.resampledPoints });
     const marginPts: Vec3[] = ref11.resampledPoints.map((p) => [p[0], p[1], p[2]]);
 
     const hm = buildHalfedge(upper);
@@ -137,14 +94,13 @@ describe.skipIf(!RUN)('QC gate suite — REAL arch-case-01 tooth 11 [RUN_QC_REAL
     const bvh = buildBvh(upper);
     const insertionAxis = suggestInsertionAxis(upper, bvh, region).best.direction;
 
-    const c11 = centroidOf(loop11);
     // Neighbours 12/21 + antagonist, captured from the scans as closed solids.
     const { nb12, nb21, antagonist } = captureTooth11Neighbours(upper, bvh, loadLowerjaw(), ref11.resampledPoints, insertionAxis);
 
-    // Capped prep die + inner intaglio (T4).
-    let maxMarginR = 0;
-    for (const p of marginPts) maxMarginR = Math.max(maxMarginR, detHypot(p[0] - c11[0], p[1] - c11[1], p[2] - c11[2]));
-    const die = extractCappedPrep(upper, c11, maxMarginR + 3.0);
+    // The die is the app's own (`extractPrepDie`). Until kernel 0.47.0 this lane capped a
+    // ball-shaped cut of the scan with fans; that die had 1194 self-intersecting face
+    // pairs, so its inside was not defined, and the intaglio is now refused on it.
+    const die = extractPrepDie(upper, marginPts, insertionAxis).mesh;
     const dieStats = analyzeMesh(die);
     console.log(`[QC REAL #11] die watertight=${dieStats.watertight} tris=${die.indices.length / 3}`);
     const inner = (await buildInnerSurface(die, { pitchMm: 0.12, marginalGapMm: 0.02, cementGapMm: 0.05, spacerStartMm: 0.8, blendWidthMm: 0.3, marginLoop: marginPts, insertionAxis })).mesh;

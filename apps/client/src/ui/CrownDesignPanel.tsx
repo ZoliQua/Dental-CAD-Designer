@@ -14,6 +14,7 @@ import { useTranslation } from 'react-i18next';
 import type { Restoration } from '@dqcad/shared-types';
 import { crownDesignEngine } from '../engine/crownDesign';
 import { isQcStale } from '../engine/crownWorkflow';
+import { errorHintKey } from '../engine/errorHint';
 import { insertionAxisIsPlaceholder } from '../engine/restorations';
 import { useCaseStore } from '../state/caseStore';
 import { GateProvenanceNote, StandInDisclosure } from './StandInDisclosure';
@@ -50,27 +51,6 @@ function run(action: () => Promise<void>): void {
 
 function um(mm: number): string {
   return (mm * 1000).toFixed(0);
-}
-
-/** Engine errors whose cause and remedy the panel explains in the user's
- * language (the banner still shows the engine's own message). */
-const ERROR_HINT_NAMES = new Set([
-  'PrepDieClearanceError',
-  'PrepDieRegionError',
-  'PrepDieInvalidError',
-  'PrepDieCoverageError',
-  'CrownDieReplayMismatchError',
-  'IntaglioBindingError',
-  'CrownDesignChangedError',
-  'ToolReliefTooLargeError',
-  'ToolCannotEnterError',
-  'InconsistentCavityFieldError',
-]);
-
-/** The error name the engine prefixes to its message (`Name: message`). */
-function errorName(message: string): string {
-  const colon = message.indexOf(':');
-  return colon > 0 ? message.slice(0, colon) : '';
 }
 
 export function CrownDesignPanel() {
@@ -152,6 +132,7 @@ function CrownWorkflow({ restorationId }: { restorationId: string }) {
   const error = useCrownStore((state) => state.error);
   const errorStage = useCrownStore((state) => state.errorStage);
   const errorReason = useCrownStore((state) => state.errorReason);
+  const hintKey = error ? errorHintKey(error) : null;
   const busyStage = useCrownStore((state) => state.busyStage);
 
   const restoration = document.restorations.find((r) => r.id === restorationId);
@@ -179,9 +160,9 @@ function CrownWorkflow({ restorationId }: { restorationId: string }) {
               message: errorReason ? t(REASON_KEY[errorReason]) : error,
             })}
           </span>
-          {ERROR_HINT_NAMES.has(errorName(error)) && (
+          {hintKey && (
             <span className="crown-panel__error-hint" data-testid="crown-error-hint">
-              {t(`crown.errorHint.${errorName(error)}`)}
+              {t(hintKey)}
             </span>
           )}
           <button type="button" onClick={() => crownDesignEngine.clearError()} data-testid="crown-error-clear">

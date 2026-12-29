@@ -400,7 +400,9 @@ test.describe.serial('Phase 4 crown-design workflow (buildable synthetic fixture
     // journaled parameter — CLAUDE.md) keeps the SDF/marching-cubes offset
     // fast for this small synthetic die inside a real browser Web Worker.
     await chooseNotMilled(page);
-    await page.getByTestId('crown-inner-pitch').fill('150');
+    // 80 µm: since kernel 0.47.0 the die must certify the larger gap plus eight pitches
+    // (it was four). At the former 150 µm that is 1.25 mm; this die certifies 1.00 mm.
+    await page.getByTestId('crown-inner-pitch').fill('80');
     await page.getByTestId('crown-inner-run').click();
     await expect(page.getByTestId('crown-inner-readout')).toBeVisible({ timeout: 120_000 });
     await expect(page.getByTestId('crown-error')).toHaveCount(0);

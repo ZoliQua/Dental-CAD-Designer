@@ -59,6 +59,62 @@ flag — investigate, don't regenerate").
    see that script's module doc), review the diff, then commit the refreshed
    file together with the `KERNEL_VERSION` bump and this changelog entry.
 
+## [0.47.0] — Phase 15 Task 10: the intaglio follows a wavy margin
+
+**A deliberate change of every crown and bridge intaglio (ADR-029), approved by
+the user on 2026-12-28. Pins moved: `innerSurface` and what contains it (shell,
+sculpted crown, final mesh, exported bytes) in the P4 standin crown, the four
+open-arch lanes and the bridge built from the case; `constructShell` in
+`kernel-ops.json`; the server traceability golden. Inlay, onlay, anatomy
+placement, morph, prep die, margin, intake and synthetic-bridge geometry is
+BYTE-IDENTICAL, verified at `0.46.0` with the new code; the cavity and
+synthetic-bridge `*-qc` pins advance by their version string only. No gate
+verdict changed in any golden.**
+
+- **The defect.** `buildInnerSurface` cut the offset surface at one plane above
+  the highest margin point and joined it to the margin with a straight skirt.
+  On a wavy margin that skirt was as tall as the margin's drop, and there the
+  crown did not follow the die.
+- **The change.**
+  - The field runs to four pitches below the lowest margin point. A column stops
+    once it is too deep inside the cavity to matter (`offset/cavityField.ts`).
+  - The surface is clipped at `hypot(max(s, 0), max(t, 0)) = c`, with `s` the
+    distance inside the margin outline, `t` the height above the nearest margin
+    point, and `c` the larger of 0.07 mm and 1.4 pitches (`offset/marginCut.ts`).
+  - The skirt is a strip of about that height. It runs along the margin and stays
+    off the die. Its points keep their order along the margin where the die has a
+    valley; on tooth 11 at 0.02 mm it crossed itself there (4 pairs, now 0).
+  - The tool relief (ADR-028) reads the real wall down to the cut. It protects
+    the cut and the skirt as well as `marginExclusionMm`.
+- **Measured, skirt to die** (intended gap 20–50 µm; negative = inside the die),
+  minimum / median / maximum in µm at a 0.05 mm pitch:
+
+  | `arch-case-01` | 0.46.0 | 0.47.0 | Self-intersections |
+  |---|---|---|---|
+  | tooth 11 | −238 / 79 / 446 | 0 / 13 / 26 | 0 → 0 |
+  | tooth 12 | −251 / 39 / 194 | 0 / 13 / 65 | 0 → 0 |
+  | tooth 21 | −99 / 73 / 344 | 0 / 13 / 46 | 39 → 0 |
+
+  The margins of the golden crowns and bridges are planar: 0 to 20 µm before and
+  after. There the new surface differs only within 0.2 mm of the margin.
+- **The pontic and the connectors** of the bridge built from the case move with
+  the abutments, because both are placed from the abutments' vertices. The
+  pontic's outer surface moves by 0.1 µm at most. The connectors move by up to
+  53 µm and keep their 11.31 mm² cross-section.
+- **New refusal.** `MarginCutError`, with a reason and the place in the mesh's
+  own frame: a margin that runs backwards, a surface that falls apart at the
+  margin, or a preparation that bulges out past the margin (`notAtTheCut`).
+  Before, such a bulge cut into the die without a word. A bridge abutment tilted
+  far beyond its own taper is refused for the same reason (ADR-029, Known limits).
+- `prepDieInnerSurfaceNeeds` asks for the larger gap plus eight pitches of
+  clearance (was four), because the field now reads below the margin. A coarse
+  pitch is therefore refused sooner on a shallow die (`PrepDieCoverageError`). At
+  150 µm the need is 1.25 mm (was 0.65); the synthetic die of e2e phase 4 certifies
+  1.00 mm and tooth 11 0.73 mm. At 60 µm it is 0.53 mm (was 0.29); tooth 12
+  certifies 0.51 mm. At the default 20 µm it is 0.21 mm.
+- **`errorBoundMm`** keeps its meaning and value. The skirt lies between the
+  margin and the cut, not on the offset surface.
+
 ## [0.46.0] — Phase 15 Task 3: the intaglio is compensated for the milling tool
 
 **A deliberate, opt-in intaglio change (ADR-028, sections 1–3). No geometry

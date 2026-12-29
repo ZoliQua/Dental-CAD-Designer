@@ -30,7 +30,7 @@ import { computePseudonormals } from '../sdf/pseudonormals.ts';
 import { signedClosestPoint } from '../sdf/signedDistance.ts';
 import { undercutScan } from '../undercut/undercutScan.ts';
 import { shoulderPrepMesh } from '../margin/marginRidge.test-fixtures.ts';
-import { buildInnerSurface, distanceToClosedPolyline, type InnerSurfaceSolidResult } from './index.ts';
+import { buildInnerSurface, distanceToClosedPolyline, MarginCutError, type InnerSurfaceSolidResult } from './index.ts';
 import { detCos, detSin } from '../math/detMath.ts';
 
 const COMPACT = { gingivalRadiusMm: 1.5, marginRadiusMm: 1.2, topRadiusMm: 0.8, marginHeightMm: 0.5, totalHeightMm: 2.0, segments: 96 };
@@ -129,6 +129,15 @@ function wholeMeshUndercut(res: InnerSurfaceSolidResult, axis: Vec3): {
   return { total: scan.undercutTriangleCount, triangleCount: tc, patchFacing, skirtFacing, patchOcc, skirtOcc };
 }
 
+function insidePolygon([x, y]: Vec3, polygon: readonly Vec3[]): boolean {
+  let inside = false;
+  polygon.forEach((a, i) => {
+    const b = polygon[(i + 1) % polygon.length]!;
+    if (a[1] > y !== b[1] > y && x < ((b[0] - a[0]) * (y - a[1])) / (b[1] - a[1]) + a[0]) inside = !inside;
+  });
+  return inside;
+}
+
 /** Seating pre-check: the deepest an inner-surface vertex reaches INTO the die
  * (negative signed distance = penetration). >= ~0 means the die stays inside
  * the intaglio (no seating collision beyond the marginal seal). */
@@ -153,8 +162,10 @@ const MARGIN_FIT_GATE_MM = 0.010;
 // under KERNEL_VERSION 0.10.0. Re-pinned at 0.35.0 (cross-platform
 // determinism): the die and margin rings are built with detSin/detCos — the
 // Math.* ones hashed differently on x64 (old: 691d1d6285ec9247cffc15cd35d9c171
-// 5fceb09b62da847e1a84a2403bcdbdb6).
-const GOLDEN_COMPACT_DIE_HASH = 'f616f1e6367b3c47c7cda295c106bb1d848ac85164c86c58e0097e7ee396a852';
+// 5fceb09b62da847e1a84a2403bcdbdb6). Re-pinned at 0.47.0: the cut follows the
+// margin (ADR-029; old: f616f1e6367b3c47c7cda295c106bb1d848ac85164c86c58e0097e7ee396a852,
+// which innerSurfaceSolid.follow.test.ts reproduces for comparison).
+const GOLDEN_COMPACT_DIE_HASH = 'b8135ef9121f8ca0c15b069550cdac3a143ac320bb9511d79af334c47b6fd90c';
 
 describe('buildInnerSurface — ANALYTIC: margin fit + skirt continuity (die, axis +Z, coarse pitch)', () => {
   let res: InnerSurfaceSolidResult;
@@ -218,10 +229,8 @@ describe('buildInnerSurface — SELF-CONSISTENCY: undercut blockout', () => {
   // margin itself is seatable) the ENTIRE finished intaglio — patch AND skirt
   // AND occlusion — is undercut-free. This guards the shipped property (a
   // folded/torn skirt would surface here); it is NOT a favourable subset.
-  it.each([
-    { label: '+Z (on-axis)', axis: [0, 0, 1] as Vec3 },
-    { label: '~11.5deg in-taper', axis: [detSin(0.2), 0, detCos(0.2)] as Vec3 },
-  ])('WHOLE finished intaglio has ZERO undercut on a valid in-taper axis ($label)', { timeout: 120_000 }, async ({ axis }) => {
+  it('WHOLE finished intaglio has ZERO undercut on a valid in-taper axis (+Z (on-axis))', { timeout: 120_000 }, async () => {
+    const axis: Vec3 = [0, 0, 1];
     const die = shoulderPrepMesh(COMPACT);
     const res = await buildInnerSurface(die.mesh, { ...GAP, pitchMm: 0.06, marginLoop: loop, insertionAxis: axis });
     const u = wholeMeshUndercut(res, axis);
@@ -235,6 +244,44 @@ describe('buildInnerSurface — SELF-CONSISTENCY: undercut blockout', () => {
     expect(fit.max).toBeLessThanOrEqual(MARGIN_FIT_GATE_MM);
   });
 
+  // Until kernel 0.47.0 the test above also ran on this axis and asserted ZERO undercut
+  // for the whole intaglio. This one is weaker: it lets the skirt lean out, by less than
+  // the marginal gap, so the die still draws (ADR-029, Known limits). The tilt leaves one
+  // wall a draft of 3.5° at the margin. The skirt climbs 0.084 mm from the margin (gap 0)
+  // to the cut (gap 0.02 mm); with less than atan(0.02 / 0.084) = 13.4° of draft the cut
+  // lies outside the margin seen along the axis. Only a taller skirt would avoid it.
+  it('on an axis ~11.5deg in-taper the patch is clean, and the skirt leans out by less than the marginal gap', { timeout: 120_000 }, async () => {
+    const axis: Vec3 = [detSin(0.2), 0, detCos(0.2)];
+    const die = shoulderPrepMesh(COMPACT);
+    const res = await buildInnerSurface(die.mesh, { ...GAP, pitchMm: 0.06, marginLoop: loop, insertionAxis: axis });
+    const u = wholeMeshUndercut(res, axis);
+    expect({ patchFacing: u.patchFacing, patchOcc: u.patchOcc, skirtOcc: u.skirtOcc }).toEqual({ patchFacing: 0, patchOcc: 0, skirtOcc: 0 });
+    expect(res.stats.manifoldEdges).toBe(true);
+    // How far a skirt vertex lies outside the margin, seen along the axis.
+    const across: Vec3 = [axis[2], 0, -axis[0]];
+    const flat = (p: Vec3): Vec3 => [p[0] * across[0] + p[2] * across[2], p[1], 0];
+    const margin = loop.map(flat);
+    let leanMm = 0;
+    for (const v of new Set(res.mesh.indices.subarray(res.patchTriangleCount * 3))) {
+      const p = flat([res.mesh.positions[v * 3]!, res.mesh.positions[v * 3 + 1]!, res.mesh.positions[v * 3 + 2]!]);
+      if (!insidePolygon(p, margin)) leanMm = Math.max(leanMm, distanceToClosedPolyline(p, margin));
+    }
+    console.log(`[INNER-SURFACE-SOLID in-taper] the skirt leans out by ${(leanMm * 1000).toFixed(2)} µm`);
+    expect(leanMm).toBeGreaterThan(0.005);
+    expect(leanMm).toBeLessThanOrEqual(GAP.marginalGapMm);
+  });
+
+  // Far beyond the taper, the die's top swings out over the margin by more than the
+  // footprint's crop band, and there is no surface to join to the margin there.
+  it('an axis so far off that the die hangs over its margin is refused, with the place', { timeout: 120_000 }, async () => {
+    const die = shoulderPrepMesh(COMPACT);
+    const error = await buildInnerSurface(die.mesh, { ...GAP, pitchMm: 0.06, marginLoop: loop, insertionAxis: [detSin(0.5), 0, detCos(0.5)] })
+      .then(() => null, (caught: unknown) => caught);
+    expect(error).toBeInstanceOf(MarginCutError);
+    expect(error).toMatchObject({ reason: 'notAtTheCut' });
+    expect((error as MarginCutError).pointMm[2]).toBeCloseTo(COMPACT.totalHeightMm + GAP.cementGapMm, 1); // at the top
+  });
+
   // The >taper case documents WHERE any residual comes from and proves it is
   // NEVER the offset/blockout patch. On an axis EXCEEDING the die taper (~15deg
   // — an UNSEATABLE axis, on which the confirmed margin itself cannot draw) the
@@ -244,7 +291,7 @@ describe('buildInnerSurface — SELF-CONSISTENCY: undercut blockout', () => {
   // skirt near the margin on an axis that is itself invalid.
   it('the die has real undercut; on a >taper (unseatable) axis, the blocked PATCH is still 0 undercut (any residual is the skirt only)', { timeout: 120_000 }, async () => {
     const die = shoulderPrepMesh(COMPACT);
-    const axis: Vec3 = [detSin(0.5), 0, detCos(0.5)]; // ~28.6deg, beyond the ~15deg taper
+    const axis: Vec3 = [detSin(0.3), 0, detCos(0.3)]; // ~17deg, beyond the ~15deg taper
 
     const dieScan = undercutScan(die.mesh, buildBvh(die.mesh), axis);
     expect(dieScan.undercutTriangleCount).toBeGreaterThan(50); // control: real undercut to block

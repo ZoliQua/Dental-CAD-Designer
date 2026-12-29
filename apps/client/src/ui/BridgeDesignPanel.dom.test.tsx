@@ -21,7 +21,7 @@
 //     assembly + QC (the stale-QC guard: a stale report NEVER keeps displaying),
 //     the re-run QC BLOCKS on the connector gate, and ACKNOWLEDGE journals it.
 // Same no-mock philosophy + fixture-per-file convention as the cavity dom test.
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import '../i18n';
@@ -30,6 +30,7 @@ import { bridgeDesignEngine } from '../engine/bridgeDesign';
 import { buildBridgeFixture } from '../engine/bridgeGeometry';
 import { createRestoration } from '../engine/restorations';
 import { type MeshStats } from '../engine/repair';
+import { useBridgeStore } from '../state/bridgeStore';
 import type { FdiTooth, MarginLine, Vec3 } from '@dqcad/shared-types';
 import { BridgeDesignPanel } from './BridgeDesignPanel';
 
@@ -295,5 +296,9 @@ describe('BridgeDesignPanel — browser-lane critical path (real WorkerPool, 3-u
     expect(restoration(id).qc).not.toBeNull();
     expect(restoration(id).qc!.gates.find((g) => g.gate === 'connectorCrossSection')!.passed).toBe(false);
     await waitFor(() => expect(screen.getByTestId('bridge-qc-failed')).toBeTruthy(), { timeout: 30_000 });
+
+    // A margin error of an abutment is explained in the user's language.
+    act(() => useBridgeStore.setState({ error: 'MarginCutError: marginCut: the cut edge runs back (ringRunsBackwards) at [1.000, 2.000, 3.000] mm', errorStage: 'abutmentSurfaces' }));
+    expect(screen.getByTestId('bridge-error-hint').textContent).toContain('The margin folds back on itself');
   }, 600_000);
 });

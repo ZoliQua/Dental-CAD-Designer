@@ -2,8 +2,9 @@
 //
 // Analytic-first tests for the milling-tool relief. Every cavity below is a
 // closed-form field written straight into a grid: +Z is the insertion axis,
-// z = 0 is the crop plane, negative is inside, slices below the crop plane are
-// the `+Infinity` sentinel, exactly like `buildInnerSurface`'s field.
+// negative is inside. The margin runs round the cavity's section one cut length
+// below z = 0, so a vertical wall is cut at z = 0; the wall is cut and skirted,
+// and the field ends below the margin, as in `buildInnerSurface`.
 //
 // The single 90° edge is tested on a CYLINDRICAL cavity: its only edge is the
 // 90° ring between wall and ceiling. A box also has three-face corners, whose
@@ -15,19 +16,22 @@ import { buildBvh } from '../bvh/build.ts';
 import { closestPoint } from '../bvh/closestPoint.ts';
 import type { Vec3 } from '../bvh/geometry.ts';
 import { analyzeMesh } from '../intake/analyze.ts';
+import type { IndexedMesh } from '../mesh/types.ts';
 import { weldVertices } from '../intake/weld.ts';
+import { clipAtMargin, marginCutLengthMm, marginCutValue, marginOutline, skirtAlongMargin, type MarginOutline } from './marginCut.ts';
 import { marchingCubes, type ScalarGrid } from './marchingCubes.ts';
 import {
   applyToolRelief,
   applyToolReliefCooperatively,
   effectiveToolRadiusMm,
-  extractCavitySurface,
   extractReachableCentres,
   findReliefAxes,
   InconsistentCavityFieldError,
   nearestCentre,
+  openCavity,
   ToolCannotEnterError,
   ToolReliefTooLargeError,
+  type CavitySurface,
   type MillingToolParams,
   type Surface,
   type ToolReliefInput,
@@ -87,33 +91,63 @@ function union(a: Field, b: Field): Field {
   return (x, y, z) => Math.min(a(x, y, z), b(x, y, z));
 }
 
-/** Samples `field` over ±halfX × ±halfY × [-3 pitch, top], cropped at z = 0.
- * A quarter-pitch lateral offset keeps faces off the lattice. */
-function sampleCavity(
-  field: Field,
-  halfX: number,
-  halfY: number,
-  top: number,
-  pitchMm: number,
-): { field: ScalarGrid; zCutIndex: number } {
-  const zCutIndex = 3;
+/** The section of `field` at height `z`, seen from the axis: 720 points. */
+function sectionLoop(field: Field, z: number, reach: number): Vec3[] {
+  return Array.from({ length: 720 }, (_, i): Vec3 => {
+    const a = (2 * Math.PI * (i + 0.5)) / 720;
+    let [inside, outside] = [0, reach];
+    for (let k = 0; k < 50; k++) {
+      const middle = (inside + outside) / 2;
+      if (field(middle * Math.cos(a), middle * Math.sin(a), z) < 0) inside = middle;
+      else outside = middle;
+    }
+    return [inside * Math.cos(a), inside * Math.sin(a), z];
+  });
+}
+
+function surfaceOf(field: ScalarGrid): IndexedMesh {
+  const soup = marchingCubes(field, 0);
+  return weldVertices({ positions: soup.positions, normals: null, triangleCount: soup.triangleCount });
+}
+
+/** The field's surface, cut near the margin and joined to it. */
+function followMargin(field: ScalarGrid, outline: MarginOutline): ToolReliefInput['follow'] {
+  const cutMm = marginCutLengthMm(field.pitchMm);
+  const patch = clipAtMargin(surfaceOf(field), outline, cutMm);
+  const { mesh: wall } = skirtAlongMargin(patch, outline, {
+    cutMm,
+    marginalGapMm: GAP_MM,
+    signedDistance: (p) => ({ distanceMm: 1, foot: [p[0], p[1], p[2] - 1] }), // there is no die
+  });
+  return { wall, ownVertexCount: patch.positions.length / 3, ownTriangleCount: patch.indices.length / 3, cutMm, outline };
+}
+
+interface SampledCavity {
+  readonly field: ScalarGrid;
+  /** The slice at z = 0. */
+  readonly zeroIndex: number;
+  readonly outline: MarginOutline;
+}
+
+/** Samples `field` over ±halfX × ±halfY, from four pitches below the margin to
+ * `top`. A quarter-pitch lateral offset keeps faces off the lattice. */
+function sampleCavity(field: Field, halfX: number, halfY: number, top: number, pitchMm: number): SampledCavity {
+  const cutMm = marginCutLengthMm(pitchMm);
+  const outline = marginOutline(sectionLoop(field, -cutMm, 2 * Math.max(halfX, halfY)));
+  const bottomMm = -cutMm - 4 * pitchMm;
+  const zeroIndex = Math.floor(-bottomMm / pitchMm);
   const nx = Math.ceil((2 * halfX) / pitchMm) + 1;
   const ny = Math.ceil((2 * halfY) / pitchMm) + 1;
-  const nz = zCutIndex + Math.ceil(top / pitchMm) + 1;
-  const origin: Vec3 = [-halfX + 0.25 * pitchMm, -halfY + 0.25 * pitchMm, -zCutIndex * pitchMm];
-  const grid = new Float32Array(nx * ny * nz).fill(Number.POSITIVE_INFINITY);
-  for (let iz = zCutIndex; iz < nz; iz++) {
-    for (let iy = 0; iy < ny; iy++) {
-      for (let ix = 0; ix < nx; ix++) {
-        grid[(iz * ny + iy) * nx + ix] = field(
-          origin[0] + ix * pitchMm,
-          origin[1] + iy * pitchMm,
-          (iz - zCutIndex) * pitchMm,
-        );
-      }
+  const nz = zeroIndex + Math.ceil(top / pitchMm) + 1;
+  const origin: Vec3 = [-halfX + 0.25 * pitchMm, -halfY + 0.25 * pitchMm, -zeroIndex * pitchMm];
+  const grid = new Float32Array(nx * ny * nz);
+  for (let iy = 0; iy < ny; iy++) {
+    for (let ix = 0; ix < nx; ix++) {
+      const [x, y] = [origin[0] + ix * pitchMm, origin[1] + iy * pitchMm];
+      for (let iz = 0; iz < nz; iz++) grid[(iz * ny + iy) * nx + ix] = field(x, y, (iz - zeroIndex) * pitchMm);
     }
   }
-  return { field: { grid, dims: [nx, ny, nz], origin, pitchMm }, zCutIndex };
+  return { field: { grid, dims: [nx, ny, nz], origin, pitchMm }, zeroIndex, outline };
 }
 
 function circleLoop(radius: number, z: number, count = 96): Vec3[] {
@@ -126,12 +160,13 @@ function circleLoop(radius: number, z: number, count = 96): Vec3[] {
 const FAR_LOOP = circleLoop(50, -50);
 
 function reliefInput(
-  sampled: { field: ScalarGrid; zCutIndex: number },
+  { field, outline }: SampledCavity,
   radiusMm: number,
   overrides: Partial<ToolReliefInput> = {},
 ): ToolReliefInput {
   return {
-    ...sampled,
+    field,
+    follow: followMargin(field, outline),
     fieldLipschitz: 1,
     marginLoop: FAR_LOOP,
     protectMm: 0,
@@ -153,7 +188,7 @@ function hashGrid(field: ScalarGrid): string {
 function forEachInputSample(
   before: ScalarGrid,
   after: ScalarGrid,
-  visit: (oldValue: number, newValue: number, position: Vec3, iz: number) => void,
+  visit: (oldValue: number, newValue: number, position: Vec3) => void,
 ): void {
   // Same lattice: a grown field keeps the origin and starts at another index.
   expect(after.origin).toEqual(before.origin);
@@ -172,7 +207,6 @@ function forEachInputSample(
             before.origin[1] + iy * before.pitchMm,
             before.origin[2] + iz * before.pitchMm,
           ],
-          iz,
         );
       }
     }
@@ -253,9 +287,23 @@ describe('applyToolRelief — overcut against the closed form', () => {
     [0.4, 0.148],
     [0.6, 0.232],
   ])('three-face corner, r = %s: overcut %s mm', (radiusMm, expected) => {
-    const result = applyToolRelief(reliefInput(sampleCavity(boxCavity(3, 3, 2, GAP_MM), 1.8, 1.8, 2.3, 0.05), radiusMm));
+    // Under the ceiling only: where the box's upright edges run out at the margin,
+    // the ball also comes from below, and its relief is larger for r = 0.6.
+    const sampled = sampleCavity(boxCavity(3, 3, 2, GAP_MM), 1.8, 1.8, 2.3, 0.05);
+    const input = reliefInput(sampled, radiusMm);
+    const result = applyToolRelief(input);
+    const before = buildBvh(input.follow.wall);
+    const { positions } = surfaceOf(result.field);
+    let overcutMm = 0;
+    for (let i = 0; i < positions.length; i += 3) {
+      if (positions[i + 2]! < 1) continue;
+      const vertex: Vec3 = [positions[i]!, positions[i + 1]!, positions[i + 2]!];
+      overcutMm = Math.max(overcutMm, closestPoint(input.follow.wall, before, vertex).distance);
+    }
+    expect(Math.abs(overcutMm - expected)).toBeLessThanOrEqual(result.errorBoundMm);
+    expect(Math.abs(overcutMm - (1 - 1 / Math.sqrt(3)) * (radiusMm - GAP_MM))).toBeLessThanOrEqual(OVERCUT_ACCURACY_MM);
+    expect(result.maxOvercutMm).toBeGreaterThanOrEqual(overcutMm - 1e-9);
     expect(Math.abs(result.maxOvercutMm - expected)).toBeLessThanOrEqual(result.errorBoundMm);
-    expect(Math.abs(result.maxOvercutMm - (1 - 1 / Math.sqrt(3)) * (radiusMm - GAP_MM))).toBeLessThanOrEqual(OVERCUT_ACCURACY_MM);
   });
 
   it('the error bound halves with the pitch, and fits the 0.025 mm gate at 0.02 mm pitch', () => {
@@ -288,12 +336,12 @@ describe('applyToolRelief — overcut against the closed form', () => {
   });
 
   it('leaves the compensated surface manifold and reachable: a second pass finds at most the bound', () => {
-    const input = reliefInput(sampleCavity(roundCavity(1.5, 2, GAP_MM), 1.8, 1.8, 2.3, 0.05), 0.4);
+    const sampled = sampleCavity(roundCavity(1.5, 2, GAP_MM), 1.8, 1.8, 2.3, 0.05);
+    const input = reliefInput(sampled, 0.4);
     const first = applyToolRelief(input);
-    const soup = marchingCubes(first.field, 0);
-    const stats = analyzeMesh(weldVertices({ positions: soup.positions, normals: null, triangleCount: soup.triangleCount }));
-    expect(stats.manifoldEdges).toBe(true);
-    const second = applyToolRelief({ ...input, field: first.field });
+    const follow = followMargin(first.field, sampled.outline);
+    expect(analyzeMesh(follow.wall)).toMatchObject({ manifoldEdges: true, componentCount: 1 });
+    const second = applyToolRelief({ ...input, field: first.field, follow });
     expect(second.maxOvercutMm).toBeLessThanOrEqual(first.errorBoundMm);
   });
 });
@@ -306,8 +354,8 @@ describe('applyToolRelief — where nothing is needed, or nothing is possible', 
     expect(result).toMatchObject({ maxOvercutMm: 0, addedVolumeMm3: 0, residualCount: 0, marginReliefClipped: false });
   });
 
-  it('a wall that flares towards the crop plane is not a residual there', () => {
-    // 45° flare: the tool touches it from a centre BELOW the crop plane.
+  it('a wall that flares towards the margin is not a residual there', () => {
+    // 45° flare: the tool touches it from a centre BELOW the margin.
     const flare = roundCavity(1.2, 2, 0.45, Math.PI / 4);
     const input = reliefInput(sampleCavity(flare, 3.6, 3.6, 2.3, 0.05), 0.4);
     expect(applyToolRelief(input).field).toBe(input.field);
@@ -340,7 +388,10 @@ describe('applyToolRelief — where nothing is needed, or nothing is possible', 
     // A closed box whose half x > 0.3 has the wrong sign, as beside an inverted
     // part of a die: the wall between the halves is 0.05 mm from "1 mm deep".
     const inverted: Field = (x, y, z) => (x > 0.3 ? 1 : Math.min(-1, boxCavity(3, 3, 2, GAP_MM)(x, y, z)));
-    const input = reliefInput(sampleCavity(inverted, 1.2, 1.2, 1.5, 0.05), 0.4);
+    // Its surface has no closed ring at the margin: the sound box lends its wall.
+    const { field } = sampleCavity(inverted, 1.2, 1.2, 1.5, 0.05);
+    const box = sampleCavity((x, y, z) => boxCavity(2, 2, 1, GAP_MM)(x, y, z), 1.2, 1.2, 1.5, 0.05);
+    const input = { ...reliefInput(box, 0.4), field };
     expect(() => applyToolRelief(input)).toThrow(InconsistentCavityFieldError);
   });
 
@@ -349,17 +400,24 @@ describe('applyToolRelief — where nothing is needed, or nothing is possible', 
     ['radiusMm below two pitches', { radiusMm: 0.09 }],
     ['protectMm', { protectMm: -1 }],
     ['fieldLipschitz', { fieldLipschitz: 0.9 }],
-    ['zCutIndex', { zCutIndex: 1000 }],
   ])('rejects an invalid %s', (_name, overrides) => {
     const sampled = sampleCavity(roundCavity(0.8, 0.8, GAP_MM), 1, 1, 1, 0.05);
     expect(() => applyToolRelief(reliefInput(sampled, 0.4, overrides))).toThrow(RangeError);
+  });
+
+  it.each([
+    ['cutMm', { cutMm: 0 }],
+    ['ownVertexCount', { ownVertexCount: 1e9 }],
+    ['ownTriangleCount', { ownTriangleCount: 0 }],
+  ])('rejects an invalid follow.%s', (_name, overrides) => {
+    const input = reliefInput(sampleCavity(roundCavity(0.8, 0.8, GAP_MM), 1, 1, 1, 0.05), 0.4);
+    expect(() => applyToolRelief({ ...input, follow: { ...input.follow, ...overrides } })).toThrow(RangeError);
   });
 });
 
 describe('applyToolRelief — the protected margin', () => {
   it.each(['tilting', 'axisParallel'] as const)('%s: clips the relief and leaves every protected sample alone', (approach) => {
-    // A wide foot 0.1 mm tall under a tall core: the foot's corner is 0.1 mm
-    // above the crop plane.
+    // A wide foot under a tall core: the foot's corner is 0.1 mm above the cut.
     const footed = union(roundCavity(1, 2, 0.45), roundCavity(1.9, 0.1, GAP_MM));
     const sampled = sampleCavity(footed, 2.2, 2.2, 2.3, 0.05);
     const marginLoop = circleLoop(1.9, -0.15);
@@ -367,9 +425,10 @@ describe('applyToolRelief — the protected margin', () => {
     expect(result.marginReliefClipped).toBe(true);
     let protectedCount = 0;
     let changedProtected = 0;
-    forEachInputSample(sampled.field, result.field, (oldValue, newValue, [x, y, z], iz) => {
+    const cutZoneMm = marginCutLengthMm(0.05) + 2 * 0.05;
+    forEachInputSample(sampled.field, result.field, (oldValue, newValue, [x, y, z]) => {
       // The 96-gon loop is at most 1.1 µm inside the circle used here.
-      const isProtected = iz <= sampled.zCutIndex + 1 || Math.hypot(Math.hypot(x, y) - 1.9, z + 0.15) <= 0.2 - 0.0011;
+      const isProtected = marginCutValue(sampled.outline, [x, y, z]) <= cutZoneMm || Math.hypot(Math.hypot(x, y) - 1.9, z + 0.15) <= 0.2 - 0.0011;
       if (!isProtected) return;
       protectedCount++;
       if (!Object.is(oldValue, newValue)) changedProtected++;
@@ -381,7 +440,7 @@ describe('applyToolRelief — the protected margin', () => {
 
 describe('applyToolRelief — no-data samples beside a relief', () => {
   it('counts as clipped when a protected no-data sample would leave a hole', () => {
-    // The groove ends just above the two protected slices. With data all round
+    // The groove ends just above the protected zone around the cut. With data all round
     // it is not clipped; cut the footprint close to the wall and it is.
     const cavity = roundCavity(1.5, 0.64, GAP_MM);
     const footprint: Field = (x, y, z) => (Math.hypot(x, y) > 1.575 ? Infinity : cavity(x, y, z));
@@ -394,7 +453,7 @@ describe('applyToolRelief — no-data samples beside a relief', () => {
 
 describe('reachable centres', () => {
   it.each([[0, 45], [0, 50], [0, 60], [20, 60]])(
-    'walls flaring by %s° and %s°: the block shortcuts change nothing, below the crop plane either',
+    'walls flaring by %s° and %s°: the block shortcuts change nothing, below the margin either',
     (degX, degY) => {
       const [a, b] = [(degX * Math.PI) / 180, (degY * Math.PI) / 180];
       const field: Field = (x, y, z) =>
@@ -403,8 +462,10 @@ describe('reachable centres', () => {
           (Math.abs(y) - 1) * Math.cos(b) + z * Math.sin(b),
           z - 1,
         );
-      const cavity = { ...sampleCavity(field, 1.3, 1.3, 1.3, 0.05), belowCount: 10 };
-      const wall = extractCavitySurface(cavity);
+      const sampled = sampleCavity(field, 1.3, 1.3, 1.3, 0.05);
+      const { wall: mesh, cutMm } = followMargin(sampled.field, sampled.outline);
+      const cavity = openCavity(sampled.field, sampled.outline, cutMm);
+      const wall = { mesh, bvh: buildBvh(mesh) };
       const fast = extractReachableCentres(cavity, wall, 0.4, 1);
       // A huge Lipschitz constant switches the value-based shortcuts off.
       const full = extractReachableCentres(cavity, wall, 0.4, 1e6);
@@ -476,8 +537,13 @@ describe('reachable centres', () => {
     // between two rows of vertices, their worst case.
     const [pitchMm, radiusMm] = [0.05, 0.4];
     const field: Field = (x, y, z) => Math.max(boxCavity(3, 3, 2, GAP_MM)(x, y, z), 0.3 - Math.hypot(x - 0.6, y - 0.0375));
-    const cavity = { ...sampleCavity(field, 1.8, 1.8, 2.3, pitchMm), belowCount: 10 };
-    const wall = extractCavitySurface(cavity);
+    // The post stands on the margin's plane, so there is no one ring to skirt.
+    const sampled = sampleCavity(field, 1.8, 1.8, 2.3, pitchMm);
+    const cavity = openCavity(sampled.field, sampled.outline, marginCutLengthMm(pitchMm));
+    const mesh = surfaceOf(sampled.field);
+    const wall: CavitySurface = {
+      mesh, bvh: buildBvh(mesh), ownVertexCount: mesh.positions.length / 3, ownTriangleCount: mesh.indices.length / 3,
+    };
     const axes = findReliefAxes(wall, extractReachableCentres(cavity, wall, radiusMm, 1), radiusMm, pitchMm);
     let uncovered = 0;
     for (let z = 0.6; z < 1.2; z += 0.01) {
@@ -520,7 +586,7 @@ describe('applyToolRelief — axisParallel', () => {
     const { grid, dims } = result.field;
     const slice = dims[0] * dims[1];
     let rising = 0;
-    for (let i = sampled.zCutIndex * slice; i < grid.length - slice; i++) if (grid[i]! > grid[i + slice]!) rising++;
+    for (let i = sampled.zeroIndex * slice; i < grid.length - slice; i++) if (grid[i]! > grid[i + slice]!) rising++;
     expect(result.marginReliefClipped).toBe(false);
     expect(rising).toBe(0);
   });

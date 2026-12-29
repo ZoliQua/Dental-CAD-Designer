@@ -351,13 +351,13 @@ describe('extractPrepDie — an already closed single die goes through the same 
 describe('the die certificate against the intaglio it serves', () => {
   const gaps = { marginalGapMm: 0.02, cementGapMm: 0.05 };
 
-  it('needs the intaglio\'s own crop band laterally and the larger gap plus four pitches of clearance', () => {
+  it('needs the intaglio\'s own crop band laterally and the larger gap plus eight pitches of clearance', () => {
     const needs = prepDieInnerSurfaceNeeds(gaps, 0.08);
     expect(needs.cropBandMm).toBe(innerSurfaceCropBandMm(0.05, 0.08));
-    expect(needs.requiredClearanceMm).toBeCloseTo(0.05 + 4 * 0.08, 12);
+    expect(needs.requiredClearanceMm).toBeCloseTo(0.05 + 8 * 0.08, 12);
     // The extraction defaults are exactly the needs of a 50 µm gap at a
-    // 50 µm pitch (clearance), and cover every pitch up to 0.15 mm (band).
-    expect(prepDieInnerSurfaceNeeds({ marginalGapMm: 0.05, cementGapMm: 0.05 }, 0.05).requiredClearanceMm).toBeCloseTo(
+    // 25 µm pitch (clearance), and cover every pitch up to 0.15 mm (band).
+    expect(prepDieInnerSurfaceNeeds({ marginalGapMm: 0.05, cementGapMm: 0.05 }, 0.025).requiredClearanceMm).toBeCloseTo(
       PREP_DIE_DEFAULT_REQUIRED_CLEARANCE_MM,
       12,
     );
@@ -382,7 +382,7 @@ describe('the die certificate against the intaglio it serves', () => {
     expect(error).toBeInstanceOf(PrepDieCoverageError);
     expect((error as PrepDieCoverageError).reason).toBe('clearance');
     expect((error as PrepDieCoverageError).measuredMm).toBe(0.3);
-    expect((error as PrepDieCoverageError).requiredMm).toBeCloseTo(0.37, 12);
+    expect((error as PrepDieCoverageError).requiredMm).toBeCloseTo(0.69, 12);
 
     let bandError: unknown;
     try {

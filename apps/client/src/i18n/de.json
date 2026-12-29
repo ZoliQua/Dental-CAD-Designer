@@ -486,7 +486,13 @@
       "CrownDesignChangedError": "Das Design hat sich geändert, während dieser Schritt lief: Die Krone wurde geschlossen oder neu geladen, oder ein früherer Schritt, ein Nachbarzahn, die Fräswahl oder das Material wurde geändert. Das Ergebnis wurde verworfen. Mit dem ersten Schritt fortfahren, der noch nicht fertig ist.",
       "ToolReliefTooLargeError": "Die Präparation ist an einer Stelle schmaler als das Fräswerkzeug. Runden oder verbreitern Sie die Präparation oder wählen Sie ein kleineres Werkzeug.",
       "ToolCannotEnterError": "Das Fräswerkzeug passt nicht in die Krone. Wählen Sie ein kleineres Werkzeug.",
-      "InconsistentCavityFieldError": "Der vorbereitete Stumpf hat sich kreuzende oder umgestülpte Flächen, daher kann das Werkzeug nicht geprüft werden. Reparieren Sie den Scan nahe der Präparation und bereiten Sie den Stumpf neu vor."
+      "InconsistentCavityFieldError": "Der vorbereitete Stumpf hat sich kreuzende oder umgestülpte Flächen, daher kann das Werkzeug nicht geprüft werden. Reparieren Sie den Scan nahe der Präparation und bereiten Sie den Stumpf neu vor.",
+      "MarginCutError": {
+        "ringRunsBackwards": "Die Präparationsgrenze läuft an einer Stelle zurück, daher lässt sich die Innenfläche nicht anschließen. Glätten Sie die Grenze an der angegebenen Stelle (Scankoordinaten).",
+        "notOneRing": "Die Innenfläche hat nahe der Präparationsgrenze ein Loch oder zerfällt in Teile. Prüfen Sie den Scan an der angegebenen Stelle (Scankoordinaten) auf Löcher oder lose Teile und bereiten Sie den Stumpf neu vor.",
+        "emptyPatch": "Über der Präparationsgrenze gibt es keine Innenfläche. Prüfen Sie, ob die Grenze um diese Präparation verläuft und die Einschubachse aus ihr heraus zeigt.",
+        "notAtTheCut": "Die Innenfläche erreicht die Präparationsgrenze an einer Stelle nicht: Die Präparation ragt in Richtung der Einschubachse über die Grenze hinaus, oder die Grenze ist dort zu spitz. Kippen Sie die Einschubachse oder korrigieren Sie die Grenze an der angegebenen Stelle (Scankoordinaten)."
+      }
     },
     "prepDieTitle": "1 · Vorbereiteter Stumpf",
     "prepDieNote": "Schneidet den geschlossenen Präparationsstumpf um die Präparationsgrenze aus dem Zielscan. Alle weiteren Schritte arbeiten auf ihm, nie auf dem ganzen Scan.",

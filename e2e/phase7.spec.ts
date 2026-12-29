@@ -339,7 +339,9 @@ test.describe.serial('Phase 7 export & manufacturing-handoff workflow (buildable
     await expect(page.getByTestId('crown-error')).toHaveCount(0);
 
     await chooseNotMilled(page);
-    await page.getByTestId('crown-inner-pitch').fill('150');
+    // 80 µm: since kernel 0.47.0 the die must certify the larger gap plus eight pitches
+    // (it was four). At the former 150 µm that is 1.25 mm; this die certifies 1.00 mm.
+    await page.getByTestId('crown-inner-pitch').fill('80');
     await page.getByTestId('crown-inner-run').click();
     await expect(page.getByTestId('crown-inner-readout')).toBeVisible({ timeout: 120_000 });
     await expect(page.getByTestId('crown-error')).toHaveCount(0);
