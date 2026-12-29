@@ -1499,7 +1499,7 @@ describe('crownDesign controller — QC is tied to the crown\'s own intaglio (Ph
     await crownDesignEngine.applySculptStroke(outerStroke(id));
     expect(useCrownStore.getState().sculpt!.movedVertexCount).toBeGreaterThan(0);
     await crownDesignEngine.runQc();
-    expect(qcOf(id)!.gates).toHaveLength(8);
+    expect(qcOf(id)!.gates).toHaveLength(9);
   }, 120_000);
 
   it('QC refuses after an unlocked fit-surface stroke; rebuilding the shell clears it', async () => {
@@ -1516,7 +1516,7 @@ describe('crownDesign controller — QC is tied to the crown\'s own intaglio (Ph
 
     await crownDesignEngine.constructShell();
     await crownDesignEngine.runQc();
-    expect(qcOf(id)!.gates).toHaveLength(8);
+    expect(qcOf(id)!.gates).toHaveLength(9);
   }, 120_000);
 });
 
@@ -1662,6 +1662,22 @@ describe('crownDesign controller — the milling choice (ADR-028)', () => {
     await crownDesignEngine.acknowledgeGate('minWallThickness');
     expect(lastPayload('runQc')).toMatchObject({ toolAccess, acknowledgedGates: ['minWallThickness'] });
     expect(crownDesignEngine.exportQcContext(restorationId)!.toolAccess).toEqual(toolAccess);
+  });
+
+  it('QC, its re-run on an acknowledgment, and the export context hold the crown to the gaps it was built with', async () => {
+    const gaps = { marginalGapMm: 0.02, cementGapMm: 0.05, spacerStartMm: 0.8, blendWidthMm: 0.3 };
+    await runToQc();
+    expect(lastOp('crown-inner-surface').params).toMatchObject(gaps);
+    expect(lastPayload('runQc')['cementGap']).toEqual({ ...gaps, overcutMm: 0 });
+
+    setManufacturing(restorationId, milled(1.25));
+    await runToQc();
+    const cementGap = { ...gaps, overcutMm: lastOp('crown-inner-surface').params['maxOvercutMm'] };
+    expect(cementGap.overcutMm).toBe(0.1);
+    expect(lastPayload('runQc')['cementGap']).toEqual(cementGap);
+    await crownDesignEngine.acknowledgeGate('minWallThickness');
+    expect(lastPayload('runQc')).toMatchObject({ cementGap, acknowledgedGates: ['minWallThickness'] });
+    expect(crownDesignEngine.exportQcContext(restorationId)!.cementGap).toEqual(cementGap);
   });
 
   it('"not milled": the job, the op, QC and the export context are those of before', async () => {

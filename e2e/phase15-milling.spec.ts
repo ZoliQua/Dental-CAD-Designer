@@ -165,6 +165,8 @@ test.describe('Phase 15 — the milling choice of a crown', () => {
     }
     // It passes, although the hint said that it may fail at this pitch.
     await expect(page.getByTestId('crown-qc-gate-toolAccess')).toHaveAttribute('data-passed', 'true');
+    // The inner surface follows the die, but for the overcut.
+    await expect(page.getByTestId('crown-qc-gate-cementGap')).toHaveAttribute('data-passed', 'true');
     await expect(page.getByTestId('crown-milling-access')).toHaveAttribute('data-status', 'passed');
     await expect(page.getByTestId('crown-milling-access-hint')).toHaveCount(0);
 

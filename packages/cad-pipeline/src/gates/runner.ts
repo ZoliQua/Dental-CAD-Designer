@@ -97,8 +97,8 @@ export interface RunQcGatesOptions {
  * cannot be acknowledged past — the mesh is simply NOT manufacturable
  * (unmillable/unprintable) and cannot even be booleaned, so there is no
  * clinical scenario in which a user proceeds "with a warning". Distinct from
- * the soft gates (marginFit, minWallThickness, seating, contact, seamDihedral,
- * cuspCoverage, connectorCrossSection, ponticRelief) that CLAUDE.md invariant 4
+ * the soft gates (marginFit, cementGap, minWallThickness, seating, contact, seamDihedral,
+ * cuspCoverage, connectorCrossSection, ponticRelief, toolAccess) that CLAUDE.md invariant 4
  * permits to be acknowledged-with-a-journaled-warning.
  *
  * These string literals MIRROR the gate-name constants `WATERTIGHT_GATE_NAME`,

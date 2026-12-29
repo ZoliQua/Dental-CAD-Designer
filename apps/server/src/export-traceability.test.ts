@@ -750,8 +750,15 @@ describe('QC traceability document — server generation, storage, routes', () =
     // document's mesh, bytes and journal hashes and its measured values moved.
     // Previous (0.46.0):
     // 7a4d8a8b6683a1cc41d594e93fb804a367abc575361cffe1fbbc0db33e512084.
+    //
+    // MOVED within 0.47.0 (Phase 15 Task 11, ADR-029), for two reasons: the
+    // report has the new gate cementGap, and the FIXTURE builds its intaglio at
+    // 50 instead of 80 µm (crown-qc-fixture.testutil.ts: the new gate rejects the
+    // coarse one), so its mesh, bytes and journal hashes moved. The kernel's
+    // geometry did not change: the golden stage hashes are byte-identical.
+    // Previous: c4c197f04819d65e8927858fbdda2aa15c002f624faa2149614227257766cae4.
     expect(sha256Hex(json)).toBe(
-      'c4c197f04819d65e8927858fbdda2aa15c002f624faa2149614227257766cae4',
+      '6ae8f6f3d867d2e161871af9b04b4c5b57745dd19a2ee333ebd976150983a5ca',
     );
   });
 });

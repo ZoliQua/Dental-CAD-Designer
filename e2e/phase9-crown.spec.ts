@@ -264,7 +264,7 @@ test.describe.serial('Phase 9 — a crown on the real arch-case-01 with captured
     await expect(page.getByTestId('crown-qc-table')).toBeVisible({ timeout: 300_000 });
     await expect(page.getByTestId('crown-error')).toHaveCount(0);
     await expect(page.getByTestId('crown-qc-failed')).toBeVisible();
-    await expect(page.locator('[data-testid^="crown-qc-gate-"]')).toHaveCount(8);
+    await expect(page.locator('[data-testid^="crown-qc-gate-"]')).toHaveCount(9);
     const failing = await page
       .locator('[data-testid^="crown-qc-gate-"][data-passed="false"]')
       .evaluateAll((rows) => rows.map((r) => r.getAttribute('data-testid')));

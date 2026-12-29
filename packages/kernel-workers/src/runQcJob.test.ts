@@ -1,6 +1,6 @@
 // runQc job test (Phase 4 Task 9) — the crown QC-gate-suite worker job.
 // cad-pipeline's gate tests cover each gate's logic; here we prove the
-// payload→runCrownQc wiring, the full 8-gate report shape, monotonic per-gate
+// payload→runCrownQc wiring, the full 9-gate report shape, monotonic per-gate
 // progress to 1, and cooperative cancellation. A genuine watertight synthetic
 // crown is built (buildInnerSurface + constructShell) so every gate has real
 // input; contact residuals are supplied on-target inline (the morph is not the
@@ -36,7 +36,7 @@ async function buildPayload() {
   const marginPts: Vec3[] = [];
   const marginFlatArr = marginFlat(MARGIN_R, MARGIN_Z, 240);
   for (let i = 0; i < marginFlatArr.length; i += 3) marginPts.push([marginFlatArr[i]!, marginFlatArr[i + 1]!, marginFlatArr[i + 2]!]);
-  const inner = (await buildInnerSurface(die, { pitchMm: 0.1, marginalGapMm: 0.02, cementGapMm: 0.05, spacerStartMm: 0.8, blendWidthMm: 0.3, marginLoop: marginPts, insertionAxis: AXIS })).mesh;
+  const inner = (await buildInnerSurface(die, { pitchMm: 0.05, marginalGapMm: 0.02, cementGapMm: 0.05, spacerStartMm: 0.8, blendWidthMm: 0.3, marginLoop: marginPts, insertionAxis: AXIS })).mesh;
   const outer = buildFrustum(MARGIN_R + 1.0, TOP_R + 1.0, MARGIN_Z, TOP_Z + 1.0, 96, true, false);
   const shell = await constructShell(outer, inner, { insertionAxis: AXIS, marginLoop: marginPts });
   return {
@@ -52,19 +52,20 @@ async function buildPayload() {
       { kind: 'antagonist', targetPenetrationMm: 0, achievedSignedDistanceMm: 0, contactResidualMm: 0.0001, regionResidualMm: 0.0001, clampBound: false },
     ],
     contactClampWarning: false,
+    cementGap: { marginalGapMm: 0.02, cementGapMm: 0.05, spacerStartMm: 0.8, blendWidthMm: 0.3, overcutMm: 0 },
     kernelVersion: KERNEL_VERSION, profileVersion: '1.1.0', journalHash: 'jh',
   };
 }
 
 describe('runQcJob', () => {
-  it('runs the full 8-gate report; progress climbs to 1', async () => {
+  it('runs the full 9-gate report; progress climbs to 1', async () => {
     const payload = await buildPayload();
     const progresses: number[] = [];
     const ctx: JobContext = { progress: (f) => progresses.push(f), cancelled: () => false };
     const { report } = await runQcJob(payload, ctx);
 
     expect(report.gates.map((g) => g.gate)).toEqual([
-      'watertight', 'manifold', 'selfIntersection', 'minWallThickness', 'marginFit', 'seating', 'connectorCrossSection', 'contact',
+      'watertight', 'manifold', 'selfIntersection', 'minWallThickness', 'marginFit', 'cementGap', 'seating', 'connectorCrossSection', 'contact',
     ]);
     expect(report.kernelVersion).toBe(KERNEL_VERSION);
     for (const g of report.gates) expect(g.passed, `${g.gate}: ${g.message}`).toBe(true);
@@ -103,18 +104,29 @@ describe('runQcJob', () => {
     const payload = await buildPayload();
     const ctx: JobContext = { progress: () => {}, cancelled: () => false };
     const { report } = await runQcJob({ ...payload, toolAccess: { radiusMm: 0.4, approach: 'tilting', marginReliefClipped: true } }, ctx);
-    expect(report.gates).toHaveLength(9);
+    expect(report.gates).toHaveLength(10);
     expect(report.gates.at(-1)).toMatchObject({ gate: 'toolAccess', passed: false });
     expect(report.gates.at(-1)!.message).toContain('clipped');
+  }, 120000);
+
+  it('passes cementGap on to the gate, and can be cancelled while that is measured', async () => {
+    const payload = await buildPayload();
+    const wanted = { ...payload, cementGap: { ...payload.cementGap, cementGapMm: 0.12 } };
+    const { report } = await runQcJob(wanted, { progress: () => {}, cancelled: () => false });
+    expect(report.gates.find((g) => g.gate === 'cementGap')).toMatchObject({ passed: false });
+    let last = 0;
+    const ctx: JobContext = { progress: (f) => void (last = f), cancelled: () => last > 0.6 };
+    await expect(runQcJob(payload, ctx)).rejects.toBeInstanceOf(JobCancelledError);
+    expect(last).toBeLessThan(0.9); // the gates themselves have not started
   }, 120000);
 
   it('can be cancelled during the tool measurement, between two gates\' worth of progress', async () => {
     const payload = await buildPayload();
     let last = 0;
-    const ctx: JobContext = { progress: (f) => void (last = f), cancelled: () => last >= 0.6 };
+    const ctx: JobContext = { progress: (f) => void (last = f), cancelled: () => last >= 0.75 };
     const milled = { ...payload, toolAccess: { radiusMm: 0.4, approach: 'tilting' as const, marginReliefClipped: false } };
     await expect(runQcJob(milled, ctx)).rejects.toBeInstanceOf(JobCancelledError);
-    expect(last).toBeLessThan(0.8); // the gates themselves have not started
+    expect(last).toBeLessThan(0.9); // the gates themselves have not started
   }, 120000);
 
   it('throws JobCancelledError when cancelled up front', async () => {

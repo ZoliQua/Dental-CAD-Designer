@@ -89,6 +89,10 @@ export interface CrownExportQcContext {
    * (a journaled PARAM, never a server re-measurement — invariant 6). Omitted
    * when the outer was not healed ⇒ 0 both sides ⇒ byte-identical report. */
   healErrorBoundMm?: number;
+  /** ADR-029 — the gap the intaglio was built for, and the largest overcut of its
+   * relief for the milling tool (0 when not milled). The server refuses values
+   * that are not those of the saved case. */
+  cementGap: { marginalGapMm: number; cementGapMm: number; spacerStartMm: number; blendWidthMm: number; overcutMm: number };
   /** ADR-028 — the tool the intaglio was built for; present iff the crown is
    * milled. The server derives the radius itself and refuses a different one. */
   toolAccess?: { radiusMm: number; approach: 'tilting' | 'axisParallel'; marginReliefClipped: boolean };

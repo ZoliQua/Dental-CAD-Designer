@@ -752,6 +752,7 @@ export const crownValidateQcBodySchema = {
     'connectorAreaTargetMm2',
     'contacts',
     'contactClampWarning',
+    'cementGap',
     'kernelVersion',
     'profileVersion',
     'journalHash',
@@ -779,6 +780,21 @@ export const crownValidateQcBodySchema = {
     // Rides into the export context too (NOT in EXPORT_CONTEXT_FORBIDDEN_KNOBS).
     // Absent ⇒ 0.
     healErrorBoundMm: { type: 'number', minimum: 0 },
+    // The gap the intaglio was built for and its overcut (ADR-029): the
+    // cementGap gate. Rides into the export context too, where
+    // export-cement-gap.ts checks every value.
+    cementGap: {
+      type: 'object',
+      required: ['marginalGapMm', 'cementGapMm', 'spacerStartMm', 'blendWidthMm', 'overcutMm'],
+      additionalProperties: false,
+      properties: {
+        marginalGapMm: { type: 'number', minimum: 0 },
+        cementGapMm: { type: 'number', minimum: 0 },
+        spacerStartMm: { type: 'number', exclusiveMinimum: 0 },
+        blendWidthMm: { type: 'number', exclusiveMinimum: 0 },
+        overcutMm: { type: 'number', minimum: 0 },
+      },
+    },
     // The milling tool (ADR-028) — adds the toolAccess gate. Rides into the
     // export context too, where export-milling.ts checks every value.
     toolAccess: {

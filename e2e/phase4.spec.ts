@@ -447,7 +447,7 @@ test.describe.serial('Phase 4 crown-design workflow (buildable synthetic fixture
     await expect(page.getByTestId('crown-error')).toHaveCount(0);
 
     // Stage 6 — QC. The headline honesty finding (measured by this spec, NOT
-    // asserted/forced): 6 of 8 gates genuinely PASS outright (watertight,
+    // asserted/forced): 6 of the 8 gates of that time genuinely PASS outright (watertight,
     // manifold, selfIntersection, marginFit 0.000 mm, connectorCrossSection
     // N/A, contact 0.020 mm) — but `minWallThickness` and `seating` FAIL at
     // the exact cervical seam. This is the SAME margin-band "feather to zero
@@ -468,12 +468,14 @@ test.describe.serial('Phase 4 crown-design workflow (buildable synthetic fixture
     // to dodge the finding or (CLAUDE.md: never) weakening the gate. See
     // docs/demos/phase-4.md's open items for the full disclosure + the
     // `marginExclusionMm` -> profile/QC-wiring follow-up this implies.
+    // The cementGap gate is slow on this tall upright die: a QC run took 58 s on a busy
+    // machine, and every acknowledgement runs QC again. Hence the long waits.
     await page.getByTestId('crown-qc-run').click();
-    await expect(page.getByTestId('crown-qc-table')).toBeVisible({ timeout: 60_000 });
+    await expect(page.getByTestId('crown-qc-table')).toBeVisible({ timeout: 240_000 });
     await expect(page.getByTestId('crown-error')).toHaveCount(0);
 
     const gateRows = page.locator('[data-testid^="crown-qc-gate-"]');
-    await expect(gateRows).toHaveCount(8);
+    await expect(gateRows).toHaveCount(9);
 
     // Acknowledge exactly whichever gates genuinely failed (branch on the
     // real result — a regression that fails a DIFFERENT/additional gate
@@ -483,7 +485,7 @@ test.describe.serial('Phase 4 crown-design workflow (buildable synthetic fixture
     let pendingCount = await pendingAckButtons.count();
     while (pendingCount > 0) {
       await pendingAckButtons.first().click();
-      await expect(pendingAckButtons).toHaveCount(pendingCount - 1, { timeout: 30_000 });
+      await expect(pendingAckButtons).toHaveCount(pendingCount - 1, { timeout: 240_000 });
       pendingCount = await pendingAckButtons.count();
     }
 
@@ -540,7 +542,7 @@ test.describe.serial('Phase 4 crown-design workflow (buildable synthetic fixture
     // failed is still shown as acknowledged (never a re-surfaced pending
     // "Acknowledge" button for a decision the dentist already made).
     const gateRows = page.locator('[data-testid^="crown-qc-gate-"]');
-    await expect(gateRows).toHaveCount(8);
+    await expect(gateRows).toHaveCount(9);
     const pendingAckButtons = page.locator('[data-testid^="crown-qc-gate-"][data-passed="false"] [data-testid^="crown-qc-ack-"]');
     await expect(pendingAckButtons).toHaveCount(0);
   });

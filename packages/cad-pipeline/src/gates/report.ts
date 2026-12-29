@@ -8,7 +8,7 @@
 // ## The gate set + order (runner.ts's documented Task-9 order)
 //
 //   watertight → manifold → selfIntersection → minWallThickness → marginFit →
-//   seating → connectorCrossSection → contact (→ toolAccess, for a milled crown)
+//   cementGap → seating → connectorCrossSection → contact (→ toolAccess, for a milled crown)
 //
 // ## Async measure, sync gates (determinism preserved)
 //
@@ -51,6 +51,7 @@ import { marginFitGate } from './marginFit.ts';
 import { measureSeating, seatingGate, type SeatingMeasurement } from './seating.ts';
 import { connectorCrossSectionGate, type ConnectorCrossSection } from './connectorCrossSection.ts';
 import { contactGate, type ContactResidualInput } from './contact.ts';
+import { cementGapGate, measureCementGapForGate, type CementGapTarget } from './cementGap.ts';
 import { measureToolAccessForGate, toolAccessGate, type ToolAccessInput } from './toolAccess.ts';
 
 export interface RunCrownQcInput {
@@ -82,6 +83,10 @@ export interface RunCrownQcInput {
    * gate (the consumer summation the kernel doc requires — see `contact.ts`'s
    * `outerShiftBoundMm`). Omit ⇒ 0 ⇒ byte-identical to the pre-heal report. */
   readonly healErrorBoundMm?: number;
+  /** The gap the intaglio was built for, and the overcut its relief for the milling
+   * tool reported (0 when not milled): what the cementGap gate measures against
+   * (ADR-029). Required: no crown report without that gate. */
+  readonly cementGap: CementGapTarget;
   /** The milling tool the intaglio was built for (ADR-028) — adds the toolAccess
    * gate, last. Absent (not milled, or a case from before Phase 15) ⇒ no such
    * gate, and a report byte-identical to before. */
@@ -126,12 +131,13 @@ interface CrownQcContext {
  *
  * @param onProgress optional [0..1] progress callback — emitted at the two WASM
  * measurement phases and once per gate (for the worker job's progress UI).
- * @param checkCancel awaited now and then during the toolAccess measurement, the
- * one that can take many seconds; throws to cancel.
+ * @param checkCancel awaited now and then during the cementGap and toolAccess
+ * measurements, which can take many seconds; throws to cancel.
  *
  * @throws {IntaglioBindingError} before any gate runs, if `innerSurfaceMesh` is
  * not the intaglio inside `crownSolid`: the gates that measure it would then
  * describe another crown.
+ * @throws {CementGapInputError} if `cementGap` or the margin loop is unusable.
  * @throws {ToolAccessInputError} if `toolAccess` or the margin loop is unusable.
  */
 export async function runCrownQc(
@@ -150,10 +156,29 @@ export async function runCrownQc(
   const selfIntersection = await measureSelfIntersection(input.crownSolid);
   onProgress?.(0.6);
 
-  // The gates share the rest of the progress; the tool measurement, if any, takes
-  // the first half of it.
-  const { toolAccess } = input;
-  const gatesFrom = toolAccess ? 0.8 : 0.6;
+  // The two long measurements, then the gates, share the rest of the progress.
+  const { cementGap, toolAccess } = input;
+  const toolFrom = toolAccess ? 0.75 : 0.9;
+  const gatesFrom = 0.9;
+  const progressing = (from: number, to: number) => ({
+    onProgress: (fraction: number): void => onProgress?.(from + (to - from) * fraction),
+    checkCancel,
+  });
+  const gapMeasurement = await measureCementGapForGate(
+    {
+      innerSurfaceMesh: input.innerSurfaceMesh,
+      dieSolid: input.dieSolid,
+      marginResampledPoints: input.marginResampledPoints,
+      insertionAxis: input.insertionAxis,
+      // Named one by one, as for the tool below.
+      marginalGapMm: cementGap.marginalGapMm,
+      cementGapMm: cementGap.cementGapMm,
+      spacerStartMm: cementGap.spacerStartMm,
+      blendWidthMm: cementGap.blendWidthMm,
+      overcutMm: cementGap.overcutMm,
+    },
+    progressing(0.6, toolFrom),
+  );
   const toolInput: ToolAccessInput | null = toolAccess
     ? {
         innerSurfaceMesh: input.innerSurfaceMesh,
@@ -169,10 +194,7 @@ export async function runCrownQc(
     : null;
   const toolMeasurement =
     toolInput &&
-    (await measureToolAccessForGate(toolInput, {
-      onProgress: (fraction) => onProgress?.(0.6 + (gatesFrom - 0.6) * fraction),
-      checkCancel,
-    }));
+    (await measureToolAccessForGate(toolInput, progressing(toolFrom, gatesFrom)));
 
   const baseGates: readonly QcGate<CrownQcContext>[] = [
     (c) => watertightGate({ stats: c.stats }),
@@ -194,6 +216,7 @@ export async function runCrownQc(
         marginResampledPoints: c.input.marginResampledPoints,
         thresholdMm: c.input.marginFitThresholdMm,
       }),
+    () => cementGapGate({ measurement: gapMeasurement, overcutMm: cementGap.overcutMm }),
     (c) => seatingGate({ measurement: c.seating, interferenceVolumeToleranceMm3: c.input.seatingInterferenceVolumeToleranceMm3 }),
     (c) => connectorCrossSectionGate({ connectorAreaTargetMm2: c.input.connectorAreaTargetMm2, connectors: c.input.connectors }),
     (c) =>
@@ -211,7 +234,7 @@ export async function runCrownQc(
   const total = baseGates.length;
   const gates: readonly QcGate<CrownQcContext>[] = baseGates.map((gate, i) => (c: CrownQcContext) => {
     const result = gate(c);
-    onProgress?.(gatesFrom + ((toolAccess ? 0.2 : 0.4) * (i + 1)) / total);
+    onProgress?.(gatesFrom + ((1 - gatesFrom) * (i + 1)) / total);
     return result;
   });
 

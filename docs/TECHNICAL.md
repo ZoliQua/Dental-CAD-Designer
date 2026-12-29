@@ -307,6 +307,7 @@ never passes on a sentinel value.
 | `selfIntersection` | BVH-accelerated exact triangle–triangle scan, and manifold-3d acceptance | 0 intersecting non-adjacent face pairs (bound: exact; 1e-9 mm on-plane snap for near-coplanar pairs) |
 | `minWallThickness` | inner↔outer closest-surface distance, sampled on both surfaces (a lower bound on the true wall) | sampled minimum **minus the sample spacing** ≥ the profile minimum, axial and occlusal |
 | `marginFit` | the intaglio's margin boundary loop vs the dense margin spline | maximum ≤ 10 µm |
+| `cementGap` (crowns) | how far the intaglio lies from the preparation plus the intended gap, draft-closed along the axis. Sampled, at most 0.1 mm apart; nothing within 0.2 mm of the margin | every sample within ±25 µm; on the wide side plus the overcut for the milling tool |
 | `seating` | the exact boolean intersection volume of the crown and the die (manifold-3d) | ≤ 1·10⁻⁶ mm³ |
 | `contact` | proximal and occlusal contact residuals after the morph, verified on the case's scan | within 50 µm of the profile target |
 | `connectorCrossSection` | proven lower bound of each connector's minimum area | ≥ 9 / 7 mm² |

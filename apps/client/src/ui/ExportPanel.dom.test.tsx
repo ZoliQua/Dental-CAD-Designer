@@ -66,6 +66,7 @@ const CROWN_CTX: CrownExportQcContext = {
   contacts: [],
   contactClampWarning: false,
   marginExclusionMm: 0.2,
+  cementGap: { marginalGapMm: 0.02, cementGapMm: 0.05, spacerStartMm: 0.8, blendWidthMm: 0.3, overcutMm: 0 },
 };
 
 function seedRestoration(type: RestorationType, qc: QcReport | null): string {

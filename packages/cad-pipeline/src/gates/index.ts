@@ -97,6 +97,16 @@ export {
   type ToolAccessGateInput,
   type ToolAccessInput,
 } from './toolAccess.ts';
+export {
+  cementGapGate,
+  measureCementGapForGate,
+  CEMENT_GAP_GATE_NAME,
+  CEMENT_GAP_GATE_THRESHOLD_MM,
+  CEMENT_GAP_MARGIN_EXCLUSION_MM,
+  type CementGapGateInput,
+  type CementGapInput,
+  type CementGapTarget,
+} from './cementGap.ts';
 export { runCrownQc, type RunCrownQcInput } from './report.ts';
 export { NON_CASE_INPUT_MARKER, failClosedOnNonCaseInput, worstProvenance } from './provenance.ts';
 export {

@@ -71,13 +71,14 @@ describe('POST /api/restorations/:id/validate-qc — input-shaped errors map to 
     expect(String(json.message)).toContain('has no fitRegion');
   }, 120_000);
 
-  it('crown branch: marginResampledPoints: [] (schema-valid) → 400 with the MarginFitInputError message', async () => {
+  it('crown branch: marginResampledPoints: [] (schema-valid) → 400 with the CementGapInputError message', async () => {
     const { statusCode, json } = await post({ ...crownBody, marginResampledPoints: [] });
 
     expect(statusCode).toBe(400);
     expect(json.error).toBe('qc-invalid-input');
-    expect(json.errorName).toBe('MarginFitInputError');
-    expect(String(json.message)).toContain('marginFitGate');
+    // The first measurement that reads the loop refuses it.
+    expect(json.errorName).toBe('CementGapInputError');
+    expect(String(json.message)).toContain('marginLoop must have');
   }, 120_000);
 
   it("crown branch: an intaglio that is not the crown's own → 400 with the IntaglioBindingError message", async () => {

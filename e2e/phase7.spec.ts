@@ -380,10 +380,12 @@ test.describe.serial('Phase 7 export & manufacturing-handoff workflow (buildable
     // QC: genuinely FAILS minWallThickness + seating at the cervical seam (the
     // phase4 finding). Assert the honest FAIL -- do NOT acknowledge yet (the
     // gate-block segment below needs the failing, unacknowledged report).
+    // The cementGap gate is slow on this tall upright die: a QC run took 58 s on a busy
+    // machine, and every acknowledgement runs QC again. Hence the long waits.
     await page.getByTestId('crown-qc-run').click();
-    await expect(page.getByTestId('crown-qc-table')).toBeVisible({ timeout: 60_000 });
+    await expect(page.getByTestId('crown-qc-table')).toBeVisible({ timeout: 240_000 });
     await expect(page.getByTestId('crown-error')).toHaveCount(0);
-    await expect(page.locator('[data-testid^="crown-qc-gate-"]')).toHaveCount(8);
+    await expect(page.locator('[data-testid^="crown-qc-gate-"]')).toHaveCount(9);
     await expect(page.getByTestId('crown-qc-failed')).toBeVisible({ timeout: 15_000 });
     await expect(
       page.locator('[data-testid^="crown-qc-gate-"][data-passed="false"] [data-testid^="crown-qc-ack-"]'),
@@ -435,7 +437,7 @@ test.describe.serial('Phase 7 export & manufacturing-handoff workflow (buildable
     let pendingCount = await pendingAckButtons.count();
     while (pendingCount > 0) {
       await pendingAckButtons.first().click();
-      await expect(pendingAckButtons).toHaveCount(pendingCount - 1, { timeout: 30_000 });
+      await expect(pendingAckButtons).toHaveCount(pendingCount - 1, { timeout: 240_000 });
       pendingCount = await pendingAckButtons.count();
     }
     await expect(page.getByTestId('crown-qc-passed')).toBeVisible({ timeout: 15_000 });

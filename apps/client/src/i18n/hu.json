@@ -571,6 +571,10 @@
     "qcAcknowledged": "tudomásul véve",
     "axisPlaceholderWarning": "A behelyezési tengely nincs megerősítve — a tervezés az alapértelmezett [0,0,1] irányhoz készül. Erősítse meg a tengelyt a behelyezési-tengely eszközben a helyes alámenet-kezeléshez.",
     "qcStale": "A QC elavult — a terv módosult a jelentés óta. Futtassa újra a QC-t.",
+    "cementGap": {
+      "failed": "A belső felület nem a kívánt réssel követi a preparációt. Készítse el újra, vagy vegye tudomásul az eredményt.",
+      "notMeasured": "A rést nem lehetett ellenőrizni. Készítse el újra a belső felületet, vagy vegye tudomásul az eredményt."
+    },
     "milling": {
       "methodLabel": "Gyártás",
       "milled": "Marás",

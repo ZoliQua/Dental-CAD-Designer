@@ -665,6 +665,12 @@ export {
   TOOL_ACCESS_RESOLUTION_MM,
   type ToolAccessMeasurement,
   type ToolAccessParams,
+  measureCementGapDeviation,
+  CEMENT_GAP_RESOLUTION_MM,
+  CEMENT_GAP_WORK_LIMIT,
+  CementGapInputError,
+  type CementGapDeviation,
+  type CementGapDeviationParams,
 } from './offset/index.ts';
 
 export {

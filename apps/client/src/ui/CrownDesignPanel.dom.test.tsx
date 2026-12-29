@@ -478,6 +478,32 @@ describe('CrownDesignPanel — browser-lane critical path (real WorkerPool, synt
       expect(screen.queryByTestId('crown-milling-access-hint')).toBeNull();
     });
 
+    it.each([
+      [0.29, 'does not follow the preparation'],
+      [null, 'could not be checked'],
+    ])('a failed cementGap gate (%s) says what to do, until it is acknowledged', async (value, expected) => {
+      const gate = { gate: 'cementGap', passed: false, acknowledged: false, value, threshold: 0.025, unit: 'mm', message: '' };
+      const report = { gates: [gate], passed: false, kernelVersion: 'k', profileVersion: 'p', journalHash: 'shell' };
+      const { id } = await open((r) => ({
+        ...r,
+        stages: { prepDie: 'die', innerSurface: 'i', anatomyPlacement: 'a', morphState: 'm', finalMesh: 'shell' },
+        qc: report,
+      }));
+      expect(screen.getByTestId('crown-qc-cementgap-hint').textContent).toContain(expected);
+      expect(screen.getByTestId('crown-qc-ack-cementGap')).toBeTruthy();
+      const setGate = (change: object, opId: string) =>
+        act(() =>
+          caseStore.updateRestoration(
+            { ...restoration(id), qc: { ...report, gates: [{ ...gate, ...change }], passed: true } },
+            { ...caseStore.getDocument().history.at(-1)!, id: opId },
+          ),
+        );
+      setGate({ acknowledged: true }, 'ack');
+      expect(screen.queryByTestId('crown-qc-cementgap-hint')).toBeNull();
+      setGate({ passed: true }, 'pass');
+      expect(screen.queryByTestId('crown-qc-cementgap-hint')).toBeNull();
+    });
+
     it('an old case is not blocked and says "not checked", in its report table too', async () => {
       const gate = { gate: 'watertight', passed: true, acknowledged: false, value: 0, threshold: 0, unit: 'edges', message: '' };
       await open((r) => ({

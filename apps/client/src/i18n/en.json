@@ -571,6 +571,10 @@
     "qcAcknowledged": "acknowledged",
     "axisPlaceholderWarning": "Insertion axis not confirmed — designing against the default direction [0,0,1]. Confirm the axis in the insertion-axis tool for correct undercut handling.",
     "qcStale": "QC is stale — the design changed after this report. Re-run QC.",
+    "cementGap": {
+      "failed": "The inner surface does not follow the preparation with the intended gap. Build it again, or acknowledge the result.",
+      "notMeasured": "The gap could not be checked. Build the inner surface again, or acknowledge the result."
+    },
     "milling": {
       "methodLabel": "How it is made",
       "milled": "Milled",

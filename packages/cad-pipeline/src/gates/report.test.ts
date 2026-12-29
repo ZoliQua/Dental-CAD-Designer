@@ -84,10 +84,13 @@ const thinDome = (out: number): IndexedMesh => buildFrustum(MARGIN_R + out, TOP_
 
 const MARGIN = marginCircle(MARGIN_R, MARGIN_Z, 240);
 
+/** What `intaglio` builds, and what the cementGap gate holds it to. */
+const GAP = { marginalGapMm: 0.02, cementGapMm: 0.05, spacerStartMm: 0.8, blendWidthMm: 0.3 };
+
 let INNER: IndexedMesh | null = null;
 async function intaglio(): Promise<IndexedMesh> {
   if (!INNER) {
-    INNER = (await buildInnerSurface(die(), { pitchMm: 0.08, marginalGapMm: 0.02, cementGapMm: 0.05, spacerStartMm: 0.8, blendWidthMm: 0.3, marginLoop: MARGIN.resampledPoints, insertionAxis: AXIS })).mesh;
+    INNER = (await buildInnerSurface(die(), { pitchMm: 0.05, ...GAP, marginLoop: MARGIN.resampledPoints, insertionAxis: AXIS })).mesh;
   }
   return INNER;
 }
@@ -133,13 +136,13 @@ async function buildQcInput(outer: IndexedMesh, overrides?: Partial<RunCrownQcIn
     marginResampledPoints: MARGIN.resampledPoints, insertionAxis: AXIS,
     minWallThicknessMm: PROFILE.restorationParams.minWallThicknessMm, occlusalMinWallThicknessMm: PROFILE.occlusalMinWallThicknessMm,
     connectorAreaTargetMm2: PROFILE.connectorAreaMm2.anteriorMm2,
-    contacts, contactClampWarning,
+    contacts, contactClampWarning, cementGap: { ...GAP, overcutMm: 0 },
     kernelVersion: KERNEL_VERSION, profileVersion: PROFILE.version, journalHash: 'journal-hash-fixed',
     ...overrides,
   };
 }
 
-const GATE_ORDER = ['watertight', 'manifold', 'selfIntersection', 'minWallThickness', 'marginFit', 'seating', 'connectorCrossSection', 'contact'];
+const GATE_ORDER = ['watertight', 'manifold', 'selfIntersection', 'minWallThickness', 'marginFit', 'cementGap', 'seating', 'connectorCrossSection', 'contact'];
 
 describe('runCrownQc — STANDIN ACCEPTANCE (all gates pass)', () => {
   it('a genuine end-to-end synthetic crown passes EVERY gate', async () => {
@@ -164,6 +167,8 @@ describe('runCrownQc — STANDIN ACCEPTANCE (all gates pass)', () => {
     expect(analyzeMesh(input.crownSolid).watertight).toBe(true);
     // margin fit ≤ 10 µm.
     expect(byName['marginFit']!.value! * 1000).toBeLessThanOrEqual(10);
+    // on the intended gap, within the grid's error.
+    expect(Math.abs(byName['cementGap']!.value!)).toBeLessThanOrEqual(0.025);
     // seating interference ≈ 0: only the marginal-seal / Float32 noise sliver,
     // below the documented noise-floor tolerance (NOT wall penetration).
     expect(byName['seating']!.value!).toBeLessThanOrEqual(byName['seating']!.threshold!);
@@ -228,6 +233,40 @@ describe('runCrownQc — the intaglio must be the crown\'s own (Phase 15 Task 1)
   }, 180000);
 });
 
+describe('runCrownQc — cementGap (ADR-029)', () => {
+  const gapGate = async (cementGap: object) => {
+    const input = await buildQcInput(outerDome(1.0));
+    const report = await runCrownQc({ ...input, cementGap: { ...input.cementGap, ...cementGap } });
+    return { report, gate: report.gates.find((g) => g.gate === 'cementGap')! };
+  };
+
+  it('fails an intaglio that is not the one asked for, and can be acknowledged', async () => {
+    const { report, gate } = await gapGate({ cementGapMm: 0.12 });
+    expect(gate.passed).toBe(false);
+    // 0.07 mm too tight, and up to 0.025 mm of grid error.
+    expect(gate.value!).toBeLessThanOrEqual(-0.068);
+    expect(gate.value!).toBeGreaterThanOrEqual(-0.095);
+    expect(report.passed).toBe(false);
+    const input = await buildQcInput(outerDome(1.0), { cementGap: { ...GAP, cementGapMm: 0.12, overcutMm: 0 }, acknowledgedGates: ['cementGap'] });
+    const acknowledged = await runCrownQc(input);
+    expect(acknowledged.passed).toBe(true);
+    expect(acknowledged.gates.find((g) => g.gate === 'cementGap')).toMatchObject({ passed: false, acknowledged: true });
+  }, 180000);
+
+  it('the overcut widens the limit; extra fields in the payload replace nothing', async () => {
+    const plain = (await gapGate({ cementGapMm: 0 })).gate;
+    expect(plain.passed).toBe(false);
+    expect((await gapGate({ cementGapMm: 0, overcutMm: 0.04 })).gate.passed).toBe(true);
+    const extra = { marginExclusionMm: 50, insertionAxis: [0, 0, -1], workLimit: 1, dieSolid: null };
+    expect((await gapGate({ cementGapMm: 0, ...extra })).gate).toEqual(plain);
+  }, 180000);
+
+  it('leaves out 0.2 mm at the margin, whatever the other gates leave out', async () => {
+    const input = await buildQcInput(outerDome(1.0), { marginExclusionMm: 0.5 });
+    expect((await runCrownQc(input)).gates.find((g) => g.gate === 'cementGap')!.message).toContain('within 200 µm of the margin');
+  }, 180000);
+});
+
 describe('runCrownQc — toolAccess (ADR-028)', () => {
   const TOOL_ACCESS = { radiusMm: 0.4, approach: 'tilting', marginReliefClipped: false } as const;
 
@@ -235,7 +274,11 @@ describe('runCrownQc — toolAccess (ADR-028)', () => {
     const progress: number[] = [];
     const report = await runCrownQc(await buildQcInput(outerDome(1.0)), (f) => progress.push(f));
     expect(report.gates.map((g) => g.gate)).toEqual(GATE_ORDER);
-    expect(progress).toEqual([0, 0.1, 0.4, 0.6, ...GATE_ORDER.map((_, i) => 0.6 + (0.4 * (i + 1)) / 8), 1]);
+    // Between 0.6 and 0.9 the cementGap measurement reports as it goes.
+    const measuring = (f: number): boolean => f >= 0.6 && f < 0.9;
+    expect(progress).toEqual([...progress].sort((a, b) => a - b));
+    expect(progress.filter(measuring).length).toBeGreaterThan(1);
+    expect(progress.filter((f) => !measuring(f))).toEqual([0, 0.1, 0.4, ...GATE_ORDER.map((_, i) => 0.9 + ((1 - 0.9) * (i + 1)) / 9), 1]);
     const explicit = await runCrownQc(await buildQcInput(outerDome(1.0), { toolAccess: undefined }));
     expect(JSON.stringify(explicit)).toBe(JSON.stringify(report));
   }, 180000);

@@ -23,9 +23,9 @@
 //     holds the fitted ring, and the shell trims along it.
 //
 // Asserted for the built-in lane:
-//   1. the QC verdict, measured on case geometry (no stand-in): seven of the
-//      eight crown gates pass — watertight, manifold, self-intersection,
-//      margin fit (0.00 µm), seating on the extracted die, connector (N/A)
+//   1. the QC verdict, measured on case geometry (no stand-in): eight of the
+//      nine crown gates pass — watertight, manifold, self-intersection,
+//      margin fit (0.00 µm), cement gap, seating on the extracted die, connector (N/A)
 //      and contact against the captured neighbours. `minWallThickness` FAILS,
 //      honestly: the built-in template is plane-trimmed at the margin, so its
 //      cervical wall is a wedge, ~0.20 mm thick 0.2 mm above the margin (just
@@ -348,6 +348,7 @@ const GATES = [
   'selfIntersection',
   'minWallThickness',
   'marginFit',
+  'cementGap',
   'seating',
   'connectorCrossSection',
   'contact',
@@ -360,7 +361,7 @@ describe('Phase 10 Task 3 — the crown on an open scan (built-in template)', ()
     expect(findBoundaryLoops(buildHalfedge(scan))).toHaveLength(1);
   });
 
-  it('seven gates pass on case geometry, the cervical wall fails honestly; the die is certified; every stage op names its inputs; the hashes are pinned', async () => {
+  it('eight gates pass on case geometry, the cervical wall fails honestly; the die is certified; every stage op names its inputs; the hashes are pinned', async () => {
     const { restorationId, scanMeshId, report, stages } = await designCrown();
     console.log(`[crown-open-arch] kernel ${EXPECTED_KERNEL_VERSION}, pitch ${PITCH_MM} mm\n${table(report)}`);
 
@@ -454,7 +455,7 @@ describe('Phase 10 Task 5 — the crown on an open scan, fitted library template
   // move into their band, ADR-027 Decision 3), against 500 µm. The minimum
   // wall fails by about 10 µm. No gate is weakened. The all-gates lane is the
   // consistent arch (Phase 14, below).
-  it('seven gates pass on case geometry; the crown covers the intaglio above the neighbours\' level, the shortfall reported; the occlusal wall fails by about 10 µm', async () => {
+  it('eight gates pass on case geometry; the crown covers the intaglio above the neighbours\' level, the shortfall reported; the occlusal wall fails by about 10 µm', async () => {
     const { report, stages } = await designCrown('library', LIBRARY_TOOTH);
     const fitOp = opOf('crown-cervical-fit');
     console.log(
@@ -533,7 +534,7 @@ describe('Phase 14 — a consistent arch: the library premolar on the neighbours
 describe('Phase 11 Task 4 — the crown on an open scan, fitted library INCISOR 11 (asset 1.3.0)', () => {
   // The measured verdict (2026-11-08; the wall and the datum re-measured
   // 2026-11-16 under ADR-027). The 1.3.0 incisor is placed and
-  // fitted (residual 5.3 µm), and seven gates pass on case geometry: no
+  // fitted (residual 5.3 µm), and eight gates pass on case geometry: no
   // self-intersection, the margin and seating clean, both contacts
   // reached. The minimum wall fails (343 µm axial, 416 µm occlusal against
   // 500 µm): this die is ROUND — a premolar-shaped preparation, Ø 3.8 mm at
@@ -541,7 +542,7 @@ describe('Phase 11 Task 4 — the crown on an open scan, fitted library INCISOR 
   // inside that radius plus the wall. A real incisor preparation is
   // reduced lingually and incisally; that fixture is a tracked pending. No
   // gate is weakened (Phase 11 acceptance 3: the honest verdict).
-  it('seven gates pass on case geometry, the minimum wall fails on this round die; the library incisor is fitted; the hashes are pinned', async () => {
+  it('eight gates pass on case geometry, the minimum wall fails on this round die; the library incisor is fitted; the hashes are pinned', async () => {
     const { report, stages } = await designCrown('library', 11 as FdiTooth);
     const fitOp = opOf('crown-cervical-fit');
     console.log(

@@ -72,6 +72,7 @@
 import { createHash } from 'node:crypto';
 import {
   analyzeMesh,
+  INNER_SURFACE_DEFAULT_BLEND_WIDTH_MM,
   KERNEL_VERSION,
   type CanonicalFrameAxes,
   type IndexedMesh,
@@ -520,6 +521,14 @@ export async function assembleCrown(variant: CrownVariant): Promise<AssembledCro
     marginExclusionMm,
     contacts,
     contactClampWarning,
+    cementGap: {
+      marginalGapMm: PROFILE.restorationParams.marginalGapMm,
+      cementGapMm: PROFILE.restorationParams.cementGapMm,
+      spacerStartMm: PROFILE.restorationParams.spacerStartMm,
+      // The stage's default.
+      blendWidthMm: INNER_SURFACE_DEFAULT_BLEND_WIDTH_MM,
+      overcutMm: 0,
+    },
     kernelVersion: KERNEL_VERSION,
     profileVersion: PROFILE.version,
     journalHash: `crown-accept-${variant}`,

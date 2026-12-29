@@ -51,6 +51,7 @@ describe('traceability locale tables', () => {
       'seamDihedral',
       'cuspCoverageThickness',
       'ponticRelief',
+      'cementGap',
       'toolAccess',
     ];
     for (const locale of TRACEABILITY_LOCALES) {

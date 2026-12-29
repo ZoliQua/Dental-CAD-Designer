@@ -70,4 +70,12 @@ export {
   type ToolAccessMeasurement,
   type ToolAccessParams,
 } from './toolAccess.ts';
+export {
+  measureCementGapDeviation,
+  CEMENT_GAP_RESOLUTION_MM,
+  CEMENT_GAP_WORK_LIMIT,
+  CementGapInputError,
+  type CementGapDeviation,
+  type CementGapDeviationParams,
+} from './cementGapDeviation.ts';
 export type { StepHooks } from './steps.ts';

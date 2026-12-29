@@ -571,6 +571,10 @@
     "qcAcknowledged": "reconocido",
     "axisPlaceholderWarning": "Eje de inserción no confirmado — diseñando contra la dirección predeterminada [0,0,1]. Confirme el eje en la herramienta de eje de inserción para un manejo correcto de retenciones.",
     "qcStale": "El QC está obsoleto — el diseño cambió tras este informe. Vuelva a ejecutar el QC.",
+    "cementGap": {
+      "failed": "La superficie interna no sigue la preparación con el espacio previsto. Vuelva a construirla o reconozca el resultado.",
+      "notMeasured": "No se pudo comprobar el espacio. Vuelva a construir la superficie interna o reconozca el resultado."
+    },
     "milling": {
       "methodLabel": "Fabricación",
       "milled": "Fresada",

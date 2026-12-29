@@ -161,13 +161,14 @@ describe.skipIf(!RUN)('QC gate suite — REAL arch-case-01 tooth 11 [RUN_QC_REAL
       minWallThicknessMm: PROFILE.restorationParams.minWallThicknessMm, occlusalMinWallThicknessMm: PROFILE.occlusalMinWallThicknessMm,
       connectorAreaTargetMm2: PROFILE.connectorAreaMm2.anteriorMm2,
       contacts, contactClampWarning,
+      cementGap: { marginalGapMm: 0.02, cementGapMm: 0.05, spacerStartMm: 0.8, blendWidthMm: 0.3, overcutMm: 0 },
       kernelVersion: KERNEL_VERSION, profileVersion: PROFILE.version, journalHash: 'real-qc',
     });
     for (const g of report.gates) console.log(`[QC REAL #11] ${g.gate}: passed=${g.passed} value=${g.value} threshold=${g.threshold} ${g.unit ?? ''} | ${g.message}`);
     console.log(`[QC REAL #11] OVERALL report.passed=${report.passed}`);
 
     // Honest assertions: a report with every gate was produced; NO all-pass demand.
-    expect(report.gates.map((g) => g.gate)).toEqual(['watertight', 'manifold', 'selfIntersection', 'minWallThickness', 'marginFit', 'seating', 'connectorCrossSection', 'contact']);
+    expect(report.gates.map((g) => g.gate)).toEqual(['watertight', 'manifold', 'selfIntersection', 'minWallThickness', 'marginFit', 'cementGap', 'seating', 'connectorCrossSection', 'contact']);
     // The inner-boundary marginFit gate must still be ≤10µm (T4/T8 lock).
     expect(report.gates.find((g) => g.gate === 'marginFit')!.value! ?? Infinity).toBeLessThanOrEqual(0.010);
   });

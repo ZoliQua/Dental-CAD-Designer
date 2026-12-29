@@ -746,6 +746,40 @@ describe('POST /api/restorations/:id/export — crown fixture (pass loop + falsi
 
   // --- download integrity ---------------------------------------------------
 
+  describe('the intended cement gap (ADR-029)', () => {
+    it('changed in the context → 409 export-cement-gap-mismatch + persisted bundle, nothing released', async () => {
+      const harness = await standinHarness({ restorationId: 'resto-gap' });
+      for (const change of [{ cementGapMm: 0.4 }, { spacerStartMm: 0.3 }, { blendWidthMm: 0.2 }, { overcutMm: 0.3 }]) {
+        const body = cloneBody(harness.body);
+        body.qcContext = { ...body.qcContext, cementGap: { ...standinInput.cementGap, ...change } };
+        const res = await post(harness, body);
+        expect(res.statusCode).toBe(409);
+        const json = res.json() as { error: string; details: { diagnosticId: string; mismatches: { field: string }[] } };
+        expect(json.error).toBe('export-cement-gap-mismatch');
+        expect(json.details.mismatches.map((m) => m.field)).toEqual([`cementGap.${Object.keys(change)[0]}`]);
+        const row = await prisma.exportDiagnostic.findUniqueOrThrow({ where: { id: json.details.diagnosticId } });
+        expect(row.reason).toBe('cement-gap-mismatch');
+      }
+      expect(await prisma.export.findFirst({ where: { caseId: harness.caseId } })).toBeNull();
+    }, 300_000);
+
+    it('missing or malformed → 400, in the export and in validate-qc', async () => {
+      const harness = await standinHarness();
+      const { cementGap } = standinInput;
+      for (const bad of [undefined, {}, { ...cementGap, overcutMm: -0.01 }, { ...cementGap, spacerStartMm: 0 }, { ...cementGap, extra: 1 }]) {
+        const body = cloneBody(harness.body);
+        body.qcContext = { ...body.qcContext, cementGap: bad };
+        expect((await post(harness, JSON.parse(JSON.stringify(body)) as typeof body)).statusCode).toBe(400);
+        const validate = await app.inject({
+          method: 'POST',
+          url: '/api/restorations/resto/validate-qc',
+          payload: { ...toValidateQcBody(standinInput), cementGap: bad },
+        });
+        expect(validate.statusCode).toBe(400);
+      }
+    }, 300_000);
+  });
+
   describe('a milled crown (ADR-028)', () => {
     const { id, version, checksum } = KNOWN_MILLING_PROFILES[0]!;
     const manufacturing: Manufacturing = { method: 'milled', millingProfile: { id, version, checksum }, enlargementFactor: 1.25 };
@@ -759,6 +793,9 @@ describe('POST /api/restorations/:id/export — crown fixture (pass loop + falsi
         ...standinInput,
         marginExclusionMm: STANDARD_ZIRCONIA_PROFILE.marginExclusionMm,
         toolAccess: { radiusMm: 0.4, approach: 'tilting', marginReliefClipped: true },
+        // Not the 0 of the fixture's plain intaglio: the server must take the
+        // journaled value.
+        cementGap: { ...standinInput.cementGap, overcutMm: 0.04 },
         acknowledgedGates: [...(standinInput.acknowledgedGates ?? []), 'toolAccess'],
       };
       report = await runCrownQc(input);
@@ -779,6 +816,7 @@ describe('POST /api/restorations/:id/export — crown fixture (pass loop + falsi
         millingProfileVersion: version,
         enlargementFactor: 1.25,
         radiusMm: 0.4,
+        maxOvercutMm: 0.04,
         marginReliefClipped: true,
       };
       return standinHarness({
@@ -803,6 +841,17 @@ describe('POST /api/restorations/:id/export — crown fixture (pass loop + falsi
       const body = res.json() as ExportOkBody;
       expect(body.qcReport.gates.at(-1)).toMatchObject({ gate: 'toolAccess', acknowledged: true });
       expect(canonical(body.qcReport)).toBe(canonical(report));
+      expect(body.qcReport.gates.find((g) => g.gate === 'cementGap')).toMatchObject({ passed: true });
+      expect(body.qcReport.gates.find((g) => g.gate === 'cementGap')!.message).toContain('40.0 µm of overcut');
+    }, 300_000);
+
+    it('with another overcut than the journaled one → 409 export-cement-gap-mismatch', async () => {
+      const harness = await milledHarness();
+      const body = cloneBody(harness.body);
+      body.qcContext = { ...body.qcContext, cementGap: { ...input.cementGap, overcutMm: 0.3 } };
+      const res = await post(harness, body);
+      expect(res.statusCode).toBe(409);
+      expect((res.json() as { error: string }).error).toBe('export-cement-gap-mismatch');
     }, 300_000);
 
     it('with the tool left out or changed in the context → 409 export-tool-mismatch + persisted bundle', async () => {

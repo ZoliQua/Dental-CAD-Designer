@@ -183,6 +183,7 @@ async function crown(fit: boolean, tooth: FdiTooth = TOOTH): Promise<{ report: Q
     connectorAreaTargetMm2: PROFILE.connectorAreaMm2.anteriorMm2,
     contacts,
     contactClampWarning: morph.params['contactClampWarning'] as boolean,
+    cementGap: { marginalGapMm: rp.marginalGapMm, cementGapMm: rp.cementGapMm, spacerStartMm: rp.spacerStartMm, blendWidthMm: 0.3, overcutMm: 0 },
     marginExclusionMm: PROFILE.marginExclusionMm,
     kernelVersion: 'test',
     profileVersion: PROFILE.version,

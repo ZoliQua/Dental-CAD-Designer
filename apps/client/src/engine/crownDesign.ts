@@ -352,6 +352,9 @@ interface Session {
   dieBvhBuilt: boolean;
   anatomyInput: AnatomyPlacementInput | null;
   inner: DerivedMesh | null;
+  /** The gap `inner` was built for, and its overcut (ADR-029), for QC and the
+   * export; null without an `inner`. */
+  innerCementGap: CrownExportQcContext['cementGap'] | null;
   /** The milling tool `inner` was built for (ADR-028), for QC and the export;
    * null if the crown is not milled, or without an `inner`. */
   innerToolAccess: CrownExportQcContext['toolAccess'] | null;
@@ -547,6 +550,7 @@ class CrownDesignEngine {
       dieBvhBuilt: false,
       anatomyInput: null,
       inner: null,
+      innerCementGap: null,
       innerToolAccess: null,
       innerOvercut: null,
       placed: null,
@@ -759,6 +763,7 @@ class CrownDesignEngine {
       if (field === 'innerSurface') {
         if (session) {
           session.inner = null;
+          session.innerCementGap = null;
           session.innerToolAccess = null;
           session.innerOvercut = null;
         }
@@ -975,15 +980,18 @@ class CrownDesignEngine {
         );
         session.dieBvhBuilt = true;
       }
+      const gaps = {
+        marginalGapMm: session.params.marginalGapMm,
+        cementGapMm: session.params.cementGapMm,
+        spacerStartMm: session.params.spacerStartMm,
+        blendWidthMm: INNER_SURFACE_BLEND_WIDTH_MM,
+      };
       const result = await still(this.pool().run(
         'innerSurface',
         {
           contentHash: die.contentHash,
           pitchMm,
-          marginalGapMm: session.params.marginalGapMm,
-          cementGapMm: session.params.cementGapMm,
-          spacerStartMm: session.params.spacerStartMm,
-          blendWidthMm: INNER_SURFACE_BLEND_WIDTH_MM,
+          ...gaps,
           marginLoop: session.marginLoopFlat,
           insertionAxis: session.insertionAxis,
           prepDieCertificate: die.certificate,
@@ -994,6 +1002,7 @@ class CrownDesignEngine {
       const contentHash = await still(this.hashMesh(result.positions, result.indices));
       const relief = result.toolRelief;
       session.inner = { positions: result.positions, indices: result.indices, contentHash };
+      session.innerCementGap = { ...gaps, overcutMm: relief?.maxOvercutMm ?? 0 };
       session.innerToolAccess =
         tool && relief
           ? { radiusMm: relief.radiusMm, approach: tool.approach, marginReliefClipped: relief.marginReliefClipped }
@@ -1006,10 +1015,7 @@ class CrownDesignEngine {
         CROWN_INNER_SURFACE_OP,
         {
           pitchMm,
-          marginalGapMm: session.params.marginalGapMm,
-          cementGapMm: session.params.cementGapMm,
-          spacerStartMm: session.params.spacerStartMm,
-          blendWidthMm: INNER_SURFACE_BLEND_WIDTH_MM,
+          ...gaps,
           errorBoundMm: result.errorBoundMm,
           ...(manufacturing?.method === 'milled' && relief
             ? {
@@ -2107,7 +2113,7 @@ class CrownDesignEngine {
     // and leave the click a silent no-op.
     try {
       this.assertRunnable('qc');
-      if (!session.shell || !session.inner || !session.morphOuter || !session.die) {
+      if (!session.shell || !session.inner || !session.innerCementGap || !session.morphOuter || !session.die) {
         throw new CrownStageOrderError('qc', 'shellIncomplete');
       }
       const document = caseStore.getDocument();
@@ -2146,6 +2152,7 @@ class CrownDesignEngine {
         // residual so the gate is honest; the export re-validation gets the same
         // value. `null` (no heal) ⇒ undefined ⇒ 0 ⇒ pre-heal-identical.
         healErrorBoundMm: session.shellHealErrorBoundMm ?? undefined,
+        cementGap: session.innerCementGap,
         ...(session.innerToolAccess ? { toolAccess: session.innerToolAccess } : {}),
         kernelVersion: KERNEL_VERSION,
         profileVersion,
@@ -2173,7 +2180,7 @@ class CrownDesignEngine {
     // Same defense as runQc (P7-T1): no pre-try synchronous escape.
     try {
       const restoration = this.restoration();
-      if (restoration.qc === null || !session.shell || !session.inner || !session.morphOuter || !session.die) {
+      if (restoration.qc === null || !session.shell || !session.inner || !session.innerCementGap || !session.morphOuter || !session.die) {
         throw new CrownStageOrderError('qc', 'shellIncomplete');
       }
       const alreadyAck = restoration.qc.gates.filter((g) => g.acknowledged).map((g) => g.gate);
@@ -2209,6 +2216,7 @@ class CrownDesignEngine {
         // Same journaled heal @errorBound as runQc — re-supplied on the ack
         // re-run so the acknowledged report's contact residual is unchanged.
         healErrorBoundMm: session.shellHealErrorBoundMm ?? undefined,
+        cementGap: session.innerCementGap,
         ...(session.innerToolAccess ? { toolAccess: session.innerToolAccess } : {}),
         kernelVersion: KERNEL_VERSION,
         profileVersion,
@@ -2279,6 +2287,7 @@ class CrownDesignEngine {
       !session ||
       session.restorationId !== restorationId ||
       !session.inner ||
+      !session.innerCementGap ||
       !session.morphOuter ||
       !session.shell ||
       !session.die
@@ -2310,6 +2319,7 @@ class CrownDesignEngine {
       ...(session.shellHealErrorBoundMm !== null
         ? { healErrorBoundMm: session.shellHealErrorBoundMm }
         : {}),
+      cementGap: { ...session.innerCementGap },
       ...(session.innerToolAccess ? { toolAccess: session.innerToolAccess } : {}),
     };
   }
@@ -2487,6 +2497,7 @@ useCaseStore.subscribe((state, previous) => {
 
 /** Re-export so the panel can subscribe without importing the state module
  * twice (mirrors other panels' import style). */
+export { CEMENT_GAP_GATE_NAME } from '@dqcad/kernel-workers';
 export { useCrownStore };
 
 /** Bind the case-document store hook here so `useCaseStore` stays reachable

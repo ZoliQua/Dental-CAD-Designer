@@ -182,16 +182,18 @@ export function preparedCrownDie(): IndexedMesh {
   return PREPARED_DIE;
 }
 
+/** What `intaglio` builds, and what the cementGap gate holds it to. */
+const CEMENT_GAP = { marginalGapMm: 0.02, cementGapMm: 0.05, spacerStartMm: 0.8, blendWidthMm: 0.3 };
+
 let INNER: IndexedMesh | null = null;
 async function intaglio(): Promise<IndexedMesh> {
   if (!INNER) {
     INNER = (
       await buildInnerSurface(die(), {
-        pitchMm: 0.08,
-        marginalGapMm: 0.02,
-        cementGapMm: 0.05,
-        spacerStartMm: 0.8,
-        blendWidthMm: 0.3,
+        // At 0.08 mm the grid alone takes the sharp occlusal edge 30 µm too tight,
+        // and the cementGap gate finds it.
+        pitchMm: 0.05,
+        ...CEMENT_GAP,
         marginLoop: MARGIN.resampledPoints,
         insertionAxis: AXIS,
       })
@@ -294,6 +296,7 @@ export async function buildCrownQcInput(
     connectorAreaTargetMm2: PROFILE.connectorAreaMm2.anteriorMm2,
     contacts,
     contactClampWarning,
+    cementGap: { ...CEMENT_GAP, overcutMm: 0 },
     kernelVersion: KERNEL_VERSION,
     profileVersion: PROFILE.version,
     journalHash: 'journal-hash-fixed',
@@ -326,6 +329,7 @@ export function toValidateQcBody(
     contactClampWarning: input.contactClampWarning,
     ...(input.healErrorBoundMm !== undefined ? { healErrorBoundMm: input.healErrorBoundMm } : {}),
     ...(input.marginExclusionMm !== undefined ? { marginExclusionMm: input.marginExclusionMm } : {}),
+    cementGap: { ...input.cementGap },
     ...(input.toolAccess ? { toolAccess: { ...input.toolAccess } } : {}),
     kernelVersion: input.kernelVersion,
     profileVersion: input.profileVersion,

@@ -32,7 +32,7 @@ import { chooseNotMilled, skipOnboardingTour } from './support';
 // intaglio → capture both neighbours from the scan (one canvas pick each) →
 // the fitted LIBRARY
 // template (the default, `crown-cervical-fit` journaled) → morph → shell → QC
-// with all eight gates passing and NO acknowledgement → save → export → the
+// with all nine gates passing and NO acknowledgement → save → export → the
 // server re-validates the exact bytes and re-extracts the die from the saved
 // scan, margin and axis → released → the released STL re-imports watertight.
 //
@@ -280,11 +280,11 @@ test.describe.serial('Phase 10 — a crown on an open scan: every gate passes, t
     expect(shellOp.params['cervicalRingTrim']).toBe(true);
   });
 
-  test('QC: all eight gates pass on case geometry, with no acknowledgement', async () => {
+  test('QC: all nine gates pass on case geometry, with no acknowledgement', async () => {
     await page.getByTestId('crown-qc-run').click();
     await expect(page.getByTestId('crown-qc-table')).toBeVisible({ timeout: 120_000 });
     await expect(page.getByTestId('crown-error')).toHaveCount(0);
-    await expect(page.locator('[data-testid^="crown-qc-gate-"]')).toHaveCount(8);
+    await expect(page.locator('[data-testid^="crown-qc-gate-"]')).toHaveCount(9);
     await expect(page.locator('[data-testid^="crown-qc-gate-"][data-passed="false"]')).toHaveCount(0);
     await expect(page.locator('[data-testid^="crown-qc-ack-"]')).toHaveCount(0);
     await expect(page.getByTestId('crown-qc-passed')).toBeVisible();

@@ -14,7 +14,8 @@
 //
 //  1. STANDIN ACCEPTANCE (always runs — the clean-input COUPLED path, MUST
 //     pass): the shell is built from the MORPHED anatomy (die→inner→place→morph→
-//     HEAL→shell→sculpt→qc, the genuine coupled lineage); every QC gate passes;
+//     HEAL→shell→sculpt→qc, the genuine coupled lineage); every QC gate passes
+//     but cementGap, which finds the coarse 80 µm pitch of the pinned intaglio;
 //     margin-fit ≤10 µm — measured 0.000 µm, the intaglio stitched to its EXACT
 //     margin (the heal touches only the outer); seating ≈0; min wall ≥ profile
 //     min; a deliberately-thin variant → the thickness gate BLOCKS; the
@@ -291,13 +292,16 @@ const PINNED_STAGE_HASHES: Readonly<Record<string, string>> = {
   // Advanced 0.46.0 → 0.47.0 (Phase 15 Task 10, ADR-029): DELIBERATE — the standin crown's
   // intaglio moved, and hashQcReport embeds the gate values and kernelVersion; every gate keeps
   // its verdict. Old hash: b9ac3e15865290f26485a51cada713408536897c34a39babe9787eb169797bc5. See docs/CHANGELOG-kernel.md's [0.47.0] entry.
-  'crown-standin-qc': '0487662e8da3db9a34ee1a16ac42eb3caaa098acf39e86d302ce7bd27b7ae6e3',
+  // Moved within 0.47.0 (Phase 15 Task 11, ADR-029): DELIBERATE — the report has the new gate
+  // cementGap; every geometry stage pin above is BYTE-IDENTICAL. Old hash:
+  // 0487662e8da3db9a34ee1a16ac42eb3caaa098acf39e86d302ce7bd27b7ae6e3.
+  'crown-standin-qc': '0e45768cb9c085c7428f41fabdd4deb145f2d80cd8374fa4386a71591a6dfdc3',
 };
 
-const GATE_ORDER = ['watertight', 'manifold', 'selfIntersection', 'minWallThickness', 'marginFit', 'seating', 'connectorCrossSection', 'contact'];
+const GATE_ORDER = ['watertight', 'manifold', 'selfIntersection', 'minWallThickness', 'marginFit', 'cementGap', 'seating', 'connectorCrossSection', 'contact'];
 
 // ===========================================================================
-// 1. STANDIN ACCEPTANCE — the clean-input path (MUST pass)
+// 1. STANDIN ACCEPTANCE — the clean-input path (MUST pass, but for cementGap: below)
 // ===========================================================================
 describe('crown acceptance — STANDIN (full 6-stage assembled chain)', () => {
   let crown: AssembledCrown;
@@ -332,9 +336,20 @@ describe('crown acceptance — STANDIN (full 6-stage assembled chain)', () => {
     expect(crown.qcReport.profileVersion).toBe(PROFILE.version);
   });
 
-  it('EVERY QC gate passes and the report is passed=true', () => {
-    for (const g of crown.qcReport.gates) expect(g.passed, `${g.gate}: ${g.message}`).toBe(true);
-    expect(crown.qcReport.passed).toBe(true);
+  // This chain's geometry is pinned at a voxel pitch of 80 µm, four times the
+  // default. There the grid cuts the die's sharp occlusal edge: the intaglio lies
+  // 30 µm too near to it, which its own error bound (54 µm) allows and the cementGap
+  // gate (25 µm) does not. At 60 µm and below the same die passes. The pins stay, and
+  // the verdict is asserted as measured.
+  it('every QC gate passes but cementGap, which finds the coarse pitch', () => {
+    for (const g of crown.qcReport.gates) {
+      if (g.gate !== 'cementGap') expect(g.passed, `${g.gate}: ${g.message}`).toBe(true);
+    }
+    const gap = crown.qcReport.gates.find((g) => g.gate === 'cementGap')!;
+    expect(gap.passed, gap.message).toBe(false);
+    expect(gap.value!).toBeLessThan(-0.025);
+    expect(gap.value!).toBeGreaterThanOrEqual(-(crown.inner.params['errorBoundMm'] as number));
+    expect(crown.qcReport.passed).toBe(false);
     expect(crown.measured.crownWatertight).toBe(true);
   });
 

@@ -86,6 +86,10 @@
 //     context is the one the saved case names, from
 //     this server's registry (export-milling.ts)   → 409 (five codes;
 //     export-tool-mismatch + PERSISTED ExportDiagnostic bundle)
+//  8.6 crown only (ADR-029): the intended gap and the
+//     overcut in the context are those of the saved
+//     case and its journal (export-cement-gap.ts)  → 409 export-cement-gap-mismatch
+//     (+ PERSISTED ExportDiagnostic bundle)
 //  9. delivered STL header vs journaled
 //     headerText (N1)                             → 400 export-header-mismatch
 // 10. parse + intake + cleanliness                → 400 (two codes)
@@ -173,7 +177,7 @@
 // tamper-on-disk is a 500, corrupt bytes are never served.
 import { PrismaClient } from '@prisma/client';
 import type { FastifyInstance } from 'fastify';
-import { INTAGLIO_BINDING_TOLERANCE_MM, KERNEL_VERSION, measureIntaglioBinding, ToolAccessInputError } from '@dqcad/kernel';
+import { CementGapInputError, INTAGLIO_BINDING_TOLERANCE_MM, KERNEL_VERSION, measureIntaglioBinding, ToolAccessInputError } from '@dqcad/kernel';
 import type {
   CaseDocument,
   GeometryProvenance,
@@ -210,6 +214,7 @@ import {
 import { readFinalMesh } from './final-mesh-storage.js';
 import { assertTraceableProvenance } from './export-provenance.js';
 import { verifyCrownExportDie } from './export-die.js';
+import { verifyCrownExportCementGap, type RidingCementGap } from './export-cement-gap.js';
 import { verifyCrownExportTool, type RidingToolAccess } from './export-milling.js';
 import { renderTraceabilityHtml, type TraceabilityLocale } from '@dqcad/traceability';
 import { validateTraceabilityDocument } from '@dqcad/traceability/validate';
@@ -267,6 +272,9 @@ export interface CrownExportQcContext {
    * design-time), SUMMED by the contact gate exactly as the client did so the
    * client-attested contact verdict agrees. Omitted ⇒ 0. */
   healErrorBoundMm?: number;
+  /** ADR-029 — the intended gap and the overcut; never trusted, see
+   * export-cement-gap.ts. */
+  cementGap: RidingCementGap;
   /** ADR-028 — the milling tool; never trusted, see export-milling.ts. */
   toolAccess?: RidingToolAccess;
 }
@@ -484,6 +492,8 @@ async function runExportQc(
     contactClampWarning: k.contactClampWarning,
     healErrorBoundMm: k.healErrorBoundMm,
     marginExclusionMm: k.marginExclusionMm,
+    // Equal to the saved case (verifyCrownExportCementGap).
+    cementGap: k.cementGap,
     // Equal to what the server derived itself (verifyCrownExportTool).
     toolAccess: k.toolAccess,
     ...meta,
@@ -540,6 +550,7 @@ const CROWN_INPUT_MISMATCH_REASON: Partial<Record<ExportRejectionCode, string>> 
   'export-die-mismatch': 'die-mismatch',
   'export-intaglio-mismatch': 'intaglio-mismatch',
   'export-tool-mismatch': 'tool-mismatch',
+  'export-cement-gap-mismatch': 'cement-gap-mismatch',
 };
 
 /** Persists the diagnostic bundle of a crown-input mismatch and returns the
@@ -728,11 +739,13 @@ export function registerExportRoutes(app: FastifyInstance, deps: ExportRouteDeps
         const profile = resolveExportMaterialProfile(exportRequest.materialProfile);
         verifyProfileThresholds(exportRequest, qcContext, profile, restoration);
 
-        // 8.5 (crown — ADR-028): the toolAccess gate below is only as good as the
-        // tool it is given.
+        // 8.5, 8.6 (crown — ADR-028, ADR-029): the toolAccess and cementGap gates
+        // below are only as good as the tool, gap and overcut they are given.
         if (exportRequest.restorationType === 'crown') {
           try {
-            verifyCrownExportTool(document, restoration, profile, (qcContext as CrownExportQcContext).toolAccess);
+            const { toolAccess, cementGap } = qcContext as CrownExportQcContext;
+            verifyCrownExportTool(document, restoration, profile, toolAccess);
+            verifyCrownExportCementGap(document, restoration, cementGap);
           } catch (error) {
             throw await withCrownInputDiagnostic(prisma, exportRequest, error);
           }
@@ -866,6 +879,7 @@ export function registerExportRoutes(app: FastifyInstance, deps: ExportRouteDeps
             error instanceof BridgeQcInputError ||
             error instanceof MarginFitInputError ||
             error instanceof MinWallThicknessInputError ||
+            error instanceof CementGapInputError ||
             error instanceof ToolAccessInputError ||
             error instanceof NonCavityRestorationTypeError ||
             error instanceof MeshIndexOutOfBoundsError

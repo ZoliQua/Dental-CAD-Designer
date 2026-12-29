@@ -116,6 +116,10 @@ verdict changed in any golden.**
   certifies 0.51 mm. At the default 20 µm it is 0.21 mm.
 - **`errorBoundMm`** keeps its meaning and value. The skirt lies between the
   margin and the cut, not on the offset surface.
+- **New measurement `measureCementGapDeviation`** (Task 11): how far a finished
+  intaglio lies from the draft-closed gap surface, computed without the
+  construction. It feeds the new crown gate `cementGap`. No geometry changes; the
+  report of every crown gains a gate, so hashes that contain one move.
 - **The crown-height floor counts only reachable points** (Task 10b, ADR-027
   Decision 2, amended). The new intaglio has vertices a hair inside the
   template's outline. There the floor `(h + t) / H₁` has no limit: it was a

@@ -50,6 +50,9 @@ export interface RunQcPayload {
    * `contact.ts`'s `outerShiftBoundMm`). Omitted/0 when the outer was not
    * healed ⇒ byte-identical to the pre-heal report. */
   healErrorBoundMm?: number;
+  /** The gap the intaglio was built for, and its overcut for the milling tool:
+   * the cementGap gate (ADR-029). */
+  cementGap: RunCrownQcInput['cementGap'];
   /** The milling tool the intaglio was built for — adds the toolAccess gate
    * (ADR-028). Omitted ⇒ the report is byte-identical to before. */
   toolAccess?: RunCrownQcInput['toolAccess'];
@@ -79,7 +82,7 @@ function rebuildLoop(flat: Float64Array): Vec3[] {
 /**
  * `runCrownQc` worker job — see this file's module doc. Progress spans the two
  * WASM measurements + one tick per gate; cancellation checked before and after,
- * and during the tool measurement (the longest part of a milled crown's report).
+ * and during the gap and tool measurements (the longest parts of the report).
  *
  * @throws {JobCancelledError} if cancelled.
  */
@@ -100,6 +103,7 @@ export const runQcJob = async (payload: RunQcPayload, ctx: JobContext): Promise<
       contacts: payload.contacts,
       contactClampWarning: payload.contactClampWarning,
       healErrorBoundMm: payload.healErrorBoundMm,
+      cementGap: payload.cementGap,
       toolAccess: payload.toolAccess,
       marginExclusionMm: payload.marginExclusionMm,
       marginFitThresholdMm: payload.marginFitThresholdMm,

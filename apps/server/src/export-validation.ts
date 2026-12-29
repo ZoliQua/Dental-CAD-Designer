@@ -90,6 +90,7 @@ export type ExportRejectionCode =
   | 'export-milling-profile-checksum-mismatch'
   | 'export-enlargement-factor-out-of-range'
   | 'export-tool-mismatch'
+  | 'export-cement-gap-mismatch'
   | 'export-gates-failing'
   | 'export-not-found'
   | 'export-storage-integrity'

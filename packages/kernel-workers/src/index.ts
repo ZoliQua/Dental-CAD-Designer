@@ -163,4 +163,5 @@ export { effectiveToolRadiusMm, type MillingToolParams, type ToolApproach } from
 // What the milling panel needs to say before a build that the pitch is too
 // coarse: the relief's bound at a pitch, and the limit the QC gate holds it to.
 export { blendZoneLipschitz, toolReliefErrorBoundMm } from '@dqcad/kernel';
+export { CEMENT_GAP_GATE_NAME } from '@dqcad/cad-pipeline';
 export { TOOL_ACCESS_GATE_NAME, TOOL_ACCESS_GATE_THRESHOLD_MM, toolAccessGateCauses } from '@dqcad/cad-pipeline';

@@ -12,7 +12,7 @@
 import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { Restoration } from '@dqcad/shared-types';
-import { crownDesignEngine } from '../engine/crownDesign';
+import { CEMENT_GAP_GATE_NAME, crownDesignEngine } from '../engine/crownDesign';
 import { isQcStale } from '../engine/crownWorkflow';
 import { errorHintKey } from '../engine/errorHint';
 import { insertionAxisIsPlaceholder } from '../engine/restorations';
@@ -665,6 +665,11 @@ function QcStage({ busy, restoration }: { busy: boolean; restoration: Restoratio
                     {g.passed ? t('crown.qcGatePass') : g.acknowledged ? t('crown.qcAcknowledged') : t('crown.qcGateFail')}
                     {g.value !== null && g.unit ? ` (${g.value.toFixed(3)} ${g.unit})` : ''}
                     <GateProvenanceNote gate={g} testId={`crown-qc-provenance-${g.gate}`} />
+                    {g.gate === CEMENT_GAP_GATE_NAME && !g.passed && !g.acknowledged && (
+                      <p className="crown-stage__note" data-testid="crown-qc-cementgap-hint">
+                        {t(g.value === null ? 'crown.cementGap.notMeasured' : 'crown.cementGap.failed')}
+                      </p>
+                    )}
                   </td>
                   <td>
                     {!g.passed && !g.acknowledged && (
