@@ -956,6 +956,7 @@
       "fitOverBound": "die zervikale Anpassung blieb außerhalb der Grenze ({{detail}}).",
       "intaglioNotCovered": "die angepasste Bibliotheksvorlage deckt die Innenfläche der Krone nicht ab: Sie ist zu schmal oder zu niedrig für diese Präparation (nicht abgedeckte Punkte; Höhe des höchsten Punktes über dem Rand: {{detail}})."
     },
+    "ownMove": "Ihre eigene Verschiebung der Anatomie kann die Ursache sein. Sie gilt weiterhin für die eingebaute Vorlage.",
     "libraryAvailable": "Zahnbibliothek: FDI {{fdi}}, Version {{version}} ({{kind}}) ist verfügbar.",
     "libraryUnavailable": "Zahnbibliothek: nicht verfügbar — {{reason}}",
     "useLibrary": "Vorlage aus der Zahnbibliothek verwenden, an den Rand angepasst"

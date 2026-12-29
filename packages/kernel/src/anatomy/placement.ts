@@ -552,9 +552,10 @@ const FOOTPRINT_PROBE_RAYS = 32;
  *
  * The probe: points by descending (h + t)/H₁, ties by vertex index; the first
  * whose `FOOTPRINT_PROBE_RAYS` rays, at the vertices of the regular polygon
- * circumscribed about the disc, all hit the template sets the floor. It
- * assumes that the footprint has no hole, slot or notch that passes between
- * neighbouring rays (about 0.2·t apart). No reachable point gives 0.
+ * circumscribed about the disc, all hit the template sets the floor. Only the
+ * disc's centre and those vertices are probed. That assumes a footprint with no
+ * hole inside the disc, and no slot or notch narrower than the ray spacing
+ * (about 0.2·t). No reachable point gives 0.
  *
  * @errorBound EXACT heights (Float64 ray–triangle intersection on the placed
  * mesh). The probe is conservative by the polygon: a point up to

@@ -956,6 +956,7 @@
       "fitOverBound": "the cervical fit stayed outside the bound ({{detail}}).",
       "intaglioNotCovered": "the fitted library template does not cover the crown's inner surface: it is too narrow or too low for this preparation (uncovered points; the highest one's height above the margin: {{detail}})."
     },
+    "ownMove": "Your own move of the anatomy may be the cause. It still applies to the built-in template.",
     "libraryAvailable": "Tooth library: FDI {{fdi}}, version {{version}} ({{kind}}) is available.",
     "libraryUnavailable": "Tooth library: not available — {{reason}}",
     "useLibrary": "Use the tooth-library template, fitted to the margin"

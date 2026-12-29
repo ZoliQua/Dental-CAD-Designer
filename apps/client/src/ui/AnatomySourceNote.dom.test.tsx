@@ -58,5 +58,17 @@ describe('AnatomySourceNote', () => {
   it('a template that does not cover the crown\'s inner surface is named, with the count and the height', () => {
     render(<AnatomySourceNote source={{ origin: 'builtin', reason: 'intaglioNotCovered', detail: '1766; 3.21 mm' }} />);
     expect(screen.getByTestId('crown-anatomy-placeholder').textContent).toMatch(/does not cover the crown's inner surface.*1766; 3\.21 mm/);
+    expect(screen.queryByTestId('crown-anatomy-own-move')).toBeNull();
+  });
+
+  it('after a move by the user, the same refusal says that the move may be the cause and still applies', () => {
+    const source = { origin: 'builtin', reason: 'intaglioNotCovered', detail: '1766; 3.21 mm' } as const;
+    render(<AnatomySourceNote source={source} manual />);
+    expect(screen.getByTestId('crown-anatomy-own-move').textContent).toMatch(/Your own move of the anatomy may be the cause.*still applies to the built-in template/);
+  });
+
+  it('a move by the user is not named for a reason it cannot cause', () => {
+    render(<AnatomySourceNote source={{ origin: 'builtin', reason: 'offline', detail: null }} manual />);
+    expect(screen.queryByTestId('crown-anatomy-own-move')).toBeNull();
   });
 });

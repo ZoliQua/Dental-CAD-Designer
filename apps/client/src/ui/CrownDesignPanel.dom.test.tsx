@@ -217,6 +217,30 @@ describe('CrownDesignPanel — browser-lane critical path (real WorkerPool, synt
     expect(historyNames().filter((n) => n === 'crown-morph').length).toBe(1);
   }, 180_000);
 
+  it('a template refused after the user moved the anatomy: the panel names the move as a possible cause', async () => {
+    const user = userEvent.setup();
+    const id = setupCrownCase();
+    render(<CrownDesignPanel />);
+    await user.selectOptions(screen.getByTestId('crown-restoration-select'), id);
+    await user.click(screen.getByTestId('crown-start-button'));
+    await user.click(screen.getByTestId('crown-prepdie-run'));
+    await waitFor(() => expect(screen.getByTestId('crown-prepdie-readout')).toBeTruthy(), { timeout: 30_000 });
+    fireEvent.change(screen.getByTestId('crown-inner-pitch'), { target: { value: '120' } });
+    await user.click(screen.getByTestId('crown-inner-run'));
+    await waitFor(() => expect(screen.getByTestId('crown-inner-readout')).toBeTruthy(), { timeout: 40_000 });
+    await user.click(screen.getByTestId('crown-anatomy-autoplace'));
+    await waitFor(() => expect(screen.getByTestId('crown-anatomy-readout')).toBeTruthy(), { timeout: 30_000 });
+    // What the engine publishes for this refusal (engine/crownDesign.test.ts).
+    const refused = (manual: boolean) => {
+      const anatomy = useCrownStore.getState().anatomy!;
+      act(() => useCrownStore.setState({ anatomy: { ...anatomy, manual, anatomySource: { origin: 'builtin', reason: 'intaglioNotCovered', detail: '3; 1.00 mm' } } }));
+    };
+    refused(false);
+    expect(screen.queryByTestId('crown-anatomy-own-move')).toBeNull();
+    refused(true);
+    expect(screen.getByTestId('crown-anatomy-own-move').textContent).toContain('still applies to the built-in template');
+  }, 180_000);
+
   it('a QC refusal for a hand-changed fit surface is explained in the user\'s language', async () => {
     const user = userEvent.setup();
     const id = setupCrownCase();

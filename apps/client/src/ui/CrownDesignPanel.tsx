@@ -429,7 +429,7 @@ function AnatomyStage({ busy }: { busy: boolean }) {
               {t('crown.occlusalShortfall', { shortfall: anatomy.heightDatum.occlusalReductionShortfallMm.toFixed(2) })}
             </p>
           )}
-          {anatomy.anatomySource && <AnatomySourceNote source={anatomy.anatomySource} />}
+          {anatomy.anatomySource && <AnatomySourceNote source={anatomy.anatomySource} manual={anatomy.manual} />}
           {anatomy.neighbourProvenance !== null && anatomy.neighbourProvenance !== 'case' && (
             <StandInDisclosure
               messageKey={capture.archScanAvailable ? 'provenance.crownNeighbours' : 'provenance.noNeighbourGeometry'}

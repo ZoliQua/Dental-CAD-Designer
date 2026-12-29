@@ -45,8 +45,11 @@ export interface IntaglioCoverage {
  * insertion axis — see this file's module doc.
  *
  * @errorBound EXACT per vertex (Float64 ray–triangle intersection). Only the
- * vertices are tested: an intaglio face could pierce the outer surface
- * between them, by less than the intaglio's own pitch. The
+ * vertices are tested: an intaglio face between covered vertices could still
+ * hold an uncovered point. That point lies within e/√3 of a covered vertex, e
+ * being the face's longest edge (Euclidean distance, at most one pitch on a
+ * marching-cubes face). Its height above the outer surface, measured along the
+ * axis, has no such bound: it can be larger where that surface is steep. The
  * self-intersection gate checks the finished shell for that.
  * @throws {RangeError} on an empty or non-finite intaglio, or a zero axis.
  */

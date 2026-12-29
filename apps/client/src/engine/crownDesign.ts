@@ -1459,6 +1459,8 @@ class CrownDesignEngine {
           minWallThicknessMm: session.params.minWallThicknessMm,
           maxResidualMm: CERVICAL_FIT_MAX_RESIDUAL_MM,
           ringSplitToleranceMm: CERVICAL_RING_SPLIT_TOLERANCE_MM,
+          // Without it (a reopened case) nothing is checked. That is safe: the shell needs
+          // the inner surface run again, and that run invalidates this anatomy.
           ...(session.inner ? { intaglioPositions: session.inner.positions } : {}),
         }));
         if (!fitted.ok) {

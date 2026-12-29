@@ -956,6 +956,7 @@
       "fitOverBound": "a cervikális illesztés a korláton kívül maradt ({{detail}}).",
       "intaglioNotCovered": "az illesztett könyvtári sablon nem fedi le a korona belső felszínét: túl keskeny vagy túl alacsony ehhez a preparációhoz (fedetlen pontok; a legmagasabb pont magassága a margó felett: {{detail}})."
     },
+    "ownMove": "Ezt az anatómia saját mozgatása is okozhatta. A mozgatás a beépített sablonra is érvényes marad.",
     "libraryAvailable": "Fogkönyvtár: FDI {{fdi}}, {{version}} verzió ({{kind}}) elérhető.",
     "libraryUnavailable": "Fogkönyvtár: nem érhető el — {{reason}}",
     "useLibrary": "A fogkönyvtári sablon használata, a margóhoz illesztve"

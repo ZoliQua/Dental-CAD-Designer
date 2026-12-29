@@ -9,7 +9,10 @@
 import { useTranslation } from 'react-i18next';
 import type { AnatomySourceSummary } from '../state/crownStore';
 
-export function AnatomySourceNote({ source }: { source: AnatomySourceSummary }) {
+/** `manual`: the anatomy was placed with the user's own move (or an engine scale
+ * override). That move is applied before the coverage check, so it can be why
+ * the library template was refused, and it stays on the built-in template. */
+export function AnatomySourceNote({ source, manual = false }: { source: AnatomySourceSummary; manual?: boolean }) {
   const { t } = useTranslation();
   if (source.origin === 'library') {
     const placeholder = source.assetKind === 'generator' || source.assetKind === 'unspecified';
@@ -51,6 +54,12 @@ export function AnatomySourceNote({ source }: { source: AnatomySourceSummary }) 
           reason: t(`anatomySource.reason.${source.reason}`, { detail: source.detail ?? '' }),
         })}
       </span>
+      {manual && source.reason === 'intaglioNotCovered' && (
+        <>
+          {' '}
+          <span data-testid="crown-anatomy-own-move">{t('anatomySource.ownMove')}</span>
+        </>
+      )}
     </div>
   );
 }

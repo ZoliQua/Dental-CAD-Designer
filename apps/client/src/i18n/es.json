@@ -956,6 +956,7 @@
       "fitOverBound": "el ajuste cervical quedó fuera del límite ({{detail}}).",
       "intaglioNotCovered": "la plantilla de la biblioteca ajustada no cubre la superficie interna de la corona: es demasiado estrecha o demasiado baja para esta preparación (puntos sin cubrir; altura del más alto sobre el margen: {{detail}})."
     },
+    "ownMove": "Su propio desplazamiento de la anatomía puede ser la causa. Sigue aplicándose a la plantilla integrada.",
     "libraryAvailable": "Biblioteca de dientes: FDI {{fdi}}, versión {{version}} ({{kind}}) disponible.",
     "libraryUnavailable": "Biblioteca de dientes: no disponible — {{reason}}",
     "useLibrary": "Usar la plantilla de la biblioteca de dientes, ajustada al margen"

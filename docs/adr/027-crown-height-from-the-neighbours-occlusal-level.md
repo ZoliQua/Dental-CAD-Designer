@@ -108,8 +108,10 @@ does not truncate them. That is a property of this capture, not a guarantee.
     less than t of wall beside it at every height, and only a wider crown
     gives it t. The radius is t itself, not a new number.
   - The kernel probes the disc with 32 rays on its circumscribed polygon,
-    points taken by descending quotient. The probe assumes a footprint
-    without holes or slots that pass between two rays (0.1 mm at t = 0.5).
+    points taken by descending quotient. Only the disc's centre and the
+    polygon's vertices are probed. That assumes a footprint with no hole inside
+    the disc, and no slot or notch narrower than the ray spacing (0.1 mm at
+    t = 0.5).
     If no point is reachable the floor is 0 and the level decides.
 - **Refusal** (amended 2026-12-29, Phase 15). The floor promises nothing for
   the points it drops. So after the cervical fit of a *library* template, a
@@ -123,7 +125,10 @@ does not truncate them. That is a property of this capture, not a guarantee.
     sampling margin, so the two surfaces do not meet there. The least cover
     over a margin vertex is 1.2 mm on the lanes that are accepted.
   - The check runs whatever set the height. A template that an antagonist or
-    the user's own scale handles leave too low is refused too.
+    the user's own move (or an engine scale override; the panel offers
+    translation only) leaves too low or too far aside is refused too. The panel
+    then says that the move may be the cause and still applies to the built-in
+    template.
   - The built-in template is not checked. It has no fit and no further
     fallback, and its gates judge it.
 - **No height limit.** "No taller than the uniform scale" would refuse real

@@ -576,9 +576,10 @@ describe('Phase 11 Task 4 — the crown on an open scan, fitted library INCISOR 
 });
 
 describe('Phase 15 Task 10b — a library template that does not cover the intaglio is refused (ADR-027 Decision 2)', () => {
-  // The incisor lane above, with the template made narrower by the user's own
-  // scale handles. At 0.7 of its width the fitted incisor leaves part of the
-  // round die outside: no height covers that.
+  // The incisor lane above, with the template made narrower by an engine scale
+  // override (the user's own move goes the same way; the panel offers translation
+  // only). At 0.7 of its width the fitted incisor leaves part of the round die
+  // outside: no height covers that.
   it('the incisor at 0.7 of its width falls back to the built-in template with the typed reason; at full width it is kept', async () => {
     const ids = await setupCase(TOOTH);
     const n = arch.params.neighbours!;
