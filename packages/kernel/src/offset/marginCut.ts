@@ -114,7 +114,10 @@
 // the die on either side, and no intermediate ring can change that.
 //
 // Ring points nearer the die than their clearance are pushed out to it, along the
-// direction from the nearest die point; the others stay on the plain skirt.
+// direction from the nearest die point; the others stay on the plain skirt. In a
+// valley of the die that direction jumps from one side to the other, so two close
+// points can be pushed past each other. A point that would run back that way
+// shares the vertex of the one before it; otherwise the skirt would cross itself.
 //  * Upper ring: 2g/3, what the plain skirt has there on a flat die. Not g: that
 //    is the level of the patch itself, and in a narrow groove a ring pushed to
 //    the patch's level passes through it (seen on one real tooth).
@@ -192,11 +195,14 @@ export class MarginCutError extends Error {
    *   the highest cut value; where the ring leaves out part of the margin, its
    *   last vertex before that. */
   readonly pointMm: Vec3;
+  /** The message without the reason and the place. */
+  readonly detail: string;
   constructor(reason: MarginCutErrorReason, pointMm: Vec3, detail: string) {
     super(`marginCut: ${detail} (${reason}) at [${pointMm.map((c) => c.toFixed(3)).join(', ')}] mm`);
     this.name = 'MarginCutError';
     this.reason = reason;
     this.pointMm = pointMm;
+    this.detail = detail;
   }
 }
 
@@ -963,6 +969,34 @@ function pushedOff(p: Vec3, above: Vec3, clearanceMm: number, signedDistance: Ma
 }
 
 /**
+ * For each point of a closed ring, the index of the point that stands for it: its
+ * own, or that of an earlier one if the push made it run back from there against
+ * the way of the points before the push. See "Intermediate rings" in this
+ * module's doc.
+ */
+function withoutWayBack(before: readonly Vec3[], pushed: readonly Vec3[]): number[] {
+  const count = before.length;
+  // Start behind the longest step, which a push does not turn round.
+  let start = 0;
+  let longest = -1;
+  before.forEach((p, k) => {
+    const q = before[(k + count - 1) % count]!;
+    const stepMm = detHypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
+    if (stepMm > longest) [longest, start] = [stepMm, k];
+  });
+  const standsFor = new Array<number>(count);
+  let kept = start;
+  for (let i = 0; i < count; i++) {
+    const k = (start + i) % count;
+    const [a, b, c, d] = [before[kept]!, before[k]!, pushed[kept]!, pushed[k]!];
+    const onward = (b[0] - a[0]) * (d[0] - c[0]) + (b[1] - a[1]) * (d[1] - c[1]) + (b[2] - a[2]) * (d[2] - c[2]);
+    if (onward > 0) kept = k;
+    standsFor[k] = kept;
+  }
+  return standsFor;
+}
+
+/**
  * Joins the patch's one boundary ring to the margin. See this module's doc for
  * the pairing, the winding, and when intermediate rings are added.
  *
@@ -1008,15 +1042,16 @@ export function skirtAlongMargin(patch: IndexedMesh, outline: MarginOutline, opt
     else skirt.push(a, b, c);
   };
 
-  // One vertex of each intermediate ring on every edge from the ring to the margin.
+  // One vertex of each intermediate ring on every edge from the ring to the margin,
+  // but for those that share one.
   const intermediateRings = plainSkirtEntersDie(steps, ringPoints, margin, options) ? 2 : 0;
-  const between = (intermediateRings === 2 ? INTERMEDIATE_RINGS : []).map(({ height, clearance }) =>
-    steps.map(({ upper, lower }) => {
-      const above = ringPoints[upper]!;
-      const p = pushedOff(lerp(margin[lower]!, above, height), above, clearance * marginalGapMm, signedDistance);
-      return positions.push(p[0], p[1], p[2]) / 3 - 1;
-    }),
-  );
+  const between = (intermediateRings === 2 ? INTERMEDIATE_RINGS : []).map(({ height, clearance }) => {
+    const straight = steps.map(({ upper, lower }) => lerp(margin[lower]!, ringPoints[upper]!, height));
+    const pushed = steps.map(({ upper }, k) => pushedOff(straight[k]!, ringPoints[upper]!, clearance * marginalGapMm, signedDistance));
+    const standsFor = withoutWayBack(straight, pushed);
+    const vertices = pushed.map((p, k) => (standsFor[k] === k ? positions.push(p[0], p[1], p[2]) / 3 - 1 : -1));
+    return standsFor.map((k) => vertices[k]!);
+  });
 
   const firstMargin = positions.length / 3;
   for (const p of margin) positions.push(p[0], p[1], p[2]);

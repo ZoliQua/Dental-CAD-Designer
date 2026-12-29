@@ -28,6 +28,7 @@ import {
   skirtAlongMargin,
   type MarginFoot,
   type MarginOutline,
+  type MarginCutErrorReason,
 } from './marginCut.ts';
 
 /** A turn of the event loop between tests, so a loaded machine's Vitest worker
@@ -899,6 +900,24 @@ describe('skirtAlongMargin', () => {
     expect(skirtOnCircle(evenAngles, bead(height, 0.01)).intermediateRings).toBe(2);
   });
 
+  // Seen on a real tooth at a 0.02 mm pitch: the nearest die point jumps across
+  // the valley between two vertices of the cut, and each is pushed over the other.
+  it.each([0.1, 0.3, 1, 3])('keeps the skirt in order where the cut has vertices %d µm apart in a valley of the die', (apartUm) => {
+    const half = apartUm / 2000 / RING_RADIUS_MM;
+    const spread = 0.015 / RING_RADIUS_MM;
+    const [left, right] = [bead(0.5, 0.018, Math.PI / 2 + spread), bead(0.5, 0.018, Math.PI / 2 - spread)];
+    const valley: SignedDistance = (p) => {
+      const [a, b] = [left(p), right(p)];
+      return a.distanceMm <= b.distanceMm ? a : b;
+    };
+    const angles = evenAngles.flatMap((a, i) => (i === RING_STEPS / 4 ? [a - half, a + half] : [a]));
+    const { mesh, intermediateRings } = skirtOnCircle(angles, valley);
+    expect(intermediateRings).toBe(2);
+    expectCleanDisc(mesh);
+    expectBoundaryIsMargin(mesh, circle);
+    expect(findSelfIntersections(mesh).intersectingPairCount).toBe(0);
+  });
+
   it('reports the penetration that intermediate rings do not remove', () => {
     // Between the two curves, so the skirt stays plain and goes through it.
     const { intermediateRings, lowestSampleMm } = skirtOnCircle(evenAngles, bead(1 / 2, 0.01));
@@ -1083,4 +1102,15 @@ describe('cut and skirt on a wavy die', () => {
     expect(intermediateRings).toBe(rings);
     expect(lowestSkirtDistanceMm(mesh, skirtTriangleCount, signedDistance)).toBeGreaterThan(lowestMm);
   }, 60_000);
+});
+
+describe('MarginCutError', () => {
+  const reasons: Record<MarginCutErrorReason, true> = { ringRunsBackwards: true, notOneRing: true, emptyPatch: true, notAtTheCut: true };
+
+  // Only the text survives the way from the worker; the client reads the reason
+  // from it (apps/client/src/engine/errorHint.ts).
+  it.each(Object.keys(reasons) as MarginCutErrorReason[])('names its reason and its place in the message: %s', (reason) => {
+    const error = new MarginCutError(reason, [1, 2.5, -3], 'what went wrong');
+    expect(`${error.name}: ${error.message}`).toBe(`MarginCutError: marginCut: what went wrong (${reason}) at [1.000, 2.500, -3.000] mm`);
+  });
 });
