@@ -45,12 +45,24 @@
 //
 // No sample changes that lies within `protectMm` of the margin line, or whose cut
 // value (marginCut.ts) is at most the cut length plus two pitches. The second
-// part keeps the cut edge, and so the skirt, where they are: a cell that the cut
-// edge crosses has its corners within sqrt(3) pitches of it. The tube around the
-// margin line is widened to the same length for this reason.
+// part keeps the cut edge, and so the skirt, where they are: a cell that the
+// exact cut crosses has its corners within sqrt(3) pitches of it. At a corner of
+// the margin the cut edge is off the exact cut (marginCut.ts), and a corner of
+// its cell can lie a little beyond the two pitches: 2.17 at most on 297 upright
+// and leaning polygonal walls with flat and wavy margins. There a relief can move
+// the cut edge within its cell. The skirt is then built from the moved edge, so
+// the surface stays closed. The tube around the margin line is widened to the
+// same length.
 //
 // A relief is `clipped` where the protected zone keeps it from opening a sample
-// above the margin's height. Below it there is nothing to open: the crown ends.
+// above the margin's height. Below it a protected sample has nothing to open: the
+// crown ends. It is also `clipped` where `closeClippedReliefs` takes an opened
+// sample back, at any height: a sample below the margin's height that is not
+// protected lies more than the cut length plus two pitches INSIDE the outline,
+// where the crown has a wall.
+// Not flagged: a protected sample that a relief would lower without changing its
+// sign. It holds the wall back too, but by less than a pitch along the grid edge,
+// because the wall still crosses the same edge.
 //
 // ### The nearest centre
 //
@@ -76,11 +88,13 @@
 // separately reported bound. S includes the skirt, so near the margin the ball is
 // checked against the surface that is really built there. Two things are left out
 // there: the wall in the protected zone is not relieved (`marginReliefClipped`
-// says if the tool needed it), and what the ball leaves on the skirt itself is not
+// says if the tool needed it, except for less than a pitch), and what the ball leaves on the skirt itself is not
 // looked for. `measureToolAccess` measures both on the finished surface.
 //
 // TOO LITTLE: material the ball cannot remove stays. Bounded by `errorBoundMm`
-// wherever no relief was clipped, whatever the shape of P:
+// wherever no relief was clipped, whatever the shape of P. In a cell with a
+// protected corner up to a pitch along the grid edge comes on top, unflagged (see
+// "The protected zone"). The bound's terms:
 //  * p/2: the dead band.
 //  * p/4 + 3p²/2r: S between its vertices. Vertex q_i has a ball at distance
 //    r + s_i in direction d_i (s_i = 0 if relieved, else at most the dead band).
@@ -174,7 +188,9 @@ export interface ToolReliefResult {
   /** Surface points that were relieved, each counted once: vertices the tool
    * could not reach, and points added between them at a watershed. */
   readonly residualCount: number;
-  /** True if a relief would have opened the protected zone above the margin. */
+  /** True if a relief would have opened the protected zone above the margin, or
+   * was taken back in part. Not set where the zone holds the wall back by less
+   * than a pitch without a sample changing sides (module doc). */
   readonly marginReliefClipped: boolean;
   /** Upper bound on the material the ball still leaves on the relieved
    * surface, mm, where no relief was clipped. `maxOvercutMm` is measured, not
@@ -876,7 +892,8 @@ function* writeReliefsSteps(
  *    corner, and protected no-data samples (outside the footprint, near the
  *    margin) stay no-data, so the surface would have a hole there;
  *  - cut off from the cavity by the protected zone: a bubble inside the crown.
- * An unclipped relief has neither. Returns whether anything was taken back. */
+ * An unclipped relief has neither. Returns whether anything was taken back, at
+ * any height: below the margin too, the crown has a wall there (module doc). */
 function closeClippedReliefs(
   before: ScalarGrid,
   after: ScalarGrid,

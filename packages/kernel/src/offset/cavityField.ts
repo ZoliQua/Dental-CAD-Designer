@@ -21,7 +21,7 @@
 //  * Early stop. Once the running minimum of a column is below -T, everything
 //    below it is that deep too. The column then repeats the minimum it had.
 //
-// ## The early stop changes no output
+// ## The early stop changes no output (with a tool: as far as tested)
 //
 // Two samples at a distance d differ by at most d + D, with D = |cement gap -
 // marginal gap|: the signed distance changes by at most d, and the gap lies
@@ -38,6 +38,13 @@
 //    that is at or below -2 p (1 + L), so T must be at least that. It reads values
 //    elsewhere only as a lower bound on the depth, and a repeated value is less
 //    deep than the real one. Its volume counts samples deeper than p/2 as full.
+//    One step is not proven. toolRelief.ts skips a whole block when the value at
+//    its middle is deep enough, by the Lipschitz constant 1 + L. Where the nearest
+//    die point jumps, only d + D holds, so a skipped block can hold a sample
+//    that is less deep than assumed. A repeated value is less deep, so the
+//    stopped field skips the same blocks or fewer. If the two results ever differ,
+//    the stopped field's is the one that looked at more samples. The tests
+//    compare both, byte for byte, on wavy dies with a tool: no difference.
 //
 // This needs the signed distance to be one, i.e. a die that is a valid solid. On a
 // die with crossing or inverted parts the sign can jump, and the stop can hide it.

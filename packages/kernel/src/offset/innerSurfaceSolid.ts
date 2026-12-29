@@ -70,8 +70,10 @@
 // With `milling`, toolRelief.ts opens the draft-closed field where the tool's
 // ball cannot reach. It checks the ball against the finished uncompensated
 // surface, skirt included, so that one is built first. The samples around the cut
-// never change, so the cut edge and the skirt are those of the uncompensated
-// surface, bit for bit. For a `tilting` tool the reliefs are local
+// do not change, so the cut edge and the skirt are those of the uncompensated
+// surface, bit for bit on every die tested. This is not guaranteed at a corner of
+// the margin, where a relief can move the cut edge within its cell (toolRelief.ts,
+// "The protected zone"). For a `tilting` tool the reliefs are local
 // grooves and the patch is no longer draft-closed; the crown still seats, since
 // the compensated cavity contains the draft-closed one.
 //
@@ -438,15 +440,6 @@ interface JoinedSurface {
   readonly skirtTriangleCount: number;
 }
 
-/**
- * The CAVITY's skirt (cavity/innerSurface.ts); the crown uses marginCut.ts.
- * Stitches the intaglio patch's margin-side boundary loop onto the margin
- * polyline, returning the combined (patch + skirt) mesh. Both loops encircle
- * the insertion axis; stitched by a deterministic azimuth zipper.
- *
- * `marginLoopWorld` are the EXACT confirmed margin points (world frame) — the
- * skirt bottom rim, so the finished boundary == the margin polyline.
- */
 /** How the skirt zipper pairs the patch boundary ring against the target
  * (margin/outline) ring.
  *
@@ -466,6 +459,15 @@ interface JoinedSurface {
  *    here rather than forked. */
 export type SkirtPairing = 'index' | 'arcLength';
 
+/**
+ * The CAVITY's skirt (cavity/innerSurface.ts); the crown uses marginCut.ts.
+ * Stitches the intaglio patch's margin-side boundary loop onto the margin
+ * polyline, returning the combined (patch + skirt) mesh. Both loops encircle
+ * the insertion axis; stitched by a deterministic azimuth zipper.
+ *
+ * `marginLoopWorld` are the EXACT confirmed margin points (world frame) — the
+ * skirt bottom rim, so the finished boundary == the margin polyline.
+ */
 export function skirtToMargin(
   patchWorld: IndexedMesh,
   marginLoopWorld: readonly Vec3[],

@@ -85,7 +85,9 @@ verdict changed in any golden.**
     off the die. Its points keep their order along the margin where the die has a
     valley; on tooth 11 at 0.02 mm it crossed itself there (4 pairs, now 0).
   - The tool relief (ADR-028) reads the real wall down to the cut. It protects
-    the cut and the skirt as well as `marginExclusionMm`.
+    the cut and the skirt as well as `marginExclusionMm`. Near the margin of a
+    sharp upright edge the relief is slightly larger than before: 0.247 instead of
+    0.232 mm for r = 0.6 mm, because the ball also comes from below the margin.
 - **Measured, skirt to die** (intended gap 20–50 µm; negative = inside the die),
   minimum / median / maximum in µm at a 0.05 mm pitch:
 
