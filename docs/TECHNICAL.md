@@ -308,6 +308,7 @@ never passes on a sentinel value.
 | `minWallThickness` | inner↔outer closest-surface distance, sampled on both surfaces (a lower bound on the true wall) | sampled minimum **minus the sample spacing** ≥ the profile minimum, axial and occlusal |
 | `marginFit` | the intaglio's margin boundary loop vs the dense margin spline | maximum ≤ 10 µm |
 | `cementGap` (crowns) | how far the intaglio lies from the preparation plus the intended gap, draft-closed along the axis. Sampled, at most 0.1 mm apart; nothing within 0.2 mm of the margin | every sample within ±25 µm; on the wide side plus the overcut for the milling tool |
+| `toolAccess` (milled crowns) | the material the chosen ball-end tool would leave on the intaglio, plus the check's own error bound; for `axisParallel` also whether the shank is blocked. Nothing within 0.2 mm of the margin | ≤ 25 µm, shank free |
 | `seating` | the exact boolean intersection volume of the crown and the die (manifold-3d) | ≤ 1·10⁻⁶ mm³ |
 | `contact` | proximal and occlusal contact residuals after the morph, verified on the case's scan | within 50 µm of the profile target |
 | `connectorCrossSection` | proven lower bound of each connector's minimum area | ≥ 9 / 7 mm² |
@@ -351,6 +352,8 @@ causation-tested ([ADR-010](adr/010-bounded-localized-qc-acknowledgment.md)).
 
 **Not yet done:**
 
+- **Milled crowns are not proven on a machine.** Test crowns have to be milled and
+  tried in first ([phase 15](demos/phase-15.md)).
 - Certification on real prepared-tooth scans: a retraction-cord crown, a
   cavity, a multi-abutment bridge.
 - A real edentulous-ridge bridge scan.

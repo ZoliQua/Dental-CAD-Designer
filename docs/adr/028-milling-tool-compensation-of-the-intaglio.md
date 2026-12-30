@@ -1,6 +1,9 @@
 # ADR-028 — Milling tool compensation of the crown intaglio
 
-**Status:** Design approved 2026-12-27; not implemented. Plan:
+**Status:** Accepted (2026-12-30; implemented by Phase 15 — measured outcomes
+at the end and in docs/demos/phase-15.md). **Not proven on a machine**:
+acceptance 10 is open. ADR-029 replaces the rule that `notMilled` geometry stays
+byte-identical, for new computations. Plan:
 [phase-15](../plans/phase-15-milling-tool-compensation.md)
 **Date:** 2026-12
 **Relates:** ADR-017 (server re-validation), ADR-022 (provenance), ADR-023
@@ -242,6 +245,18 @@ colormap tool. All strings are added in EN, HU, DE and ES.
    the real-scan lane. If it does not, the measured time is documented.
 10. **Before labs use it:** the author mills test crowns on a real machine and
     checks seating. Software tests cannot prove this.
+
+### Measured outcomes (kernel 0.47.0, 0.02 mm pitch, 1.0 mm ball at 1.25)
+
+- **Sharp synthetic die, 1.5 mm margin drop:** the largest overcut is 0.137 mm for
+  both approaches. `toolAccess` passes with 11.3 µm (`tilting`) and 11.1 µm
+  (`axisParallel`). `marginFit`, `seating` and `minWallThickness` pass.
+- **Real tooth 11, unprepared:** the overcut is 0.063 mm. `toolAccess` **fails**
+  with 53.4 µm for both approaches, and the relief is clipped at the margin.
+- **Acceptance 9, met:** on tooth 11 the stage takes 192 s without a tool and 250
+  and 249 s with one, in Node.
+- **Acceptance 7** held for kernel 0.46.0. ADR-029 then changed every new intaglio.
+- **Acceptance 10 is open.** It needs the author's machine.
 
 ## Needed from the author
 

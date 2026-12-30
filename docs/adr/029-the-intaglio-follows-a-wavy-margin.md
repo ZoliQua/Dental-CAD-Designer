@@ -1,7 +1,8 @@
 # ADR-029 — The intaglio follows a wavy margin
 
-**Status:** Approved by the user 2026-12-28; implementation in
-[phase 15](../plans/phase-15-milling-tool-compensation.md), Tasks 9–11.
+**Status:** Accepted (approved by the user 2026-12-28; implemented by
+[phase 15](../plans/phase-15-milling-tool-compensation.md), Tasks 9–11, kernel
+0.47.0 — measured outcomes below and in docs/demos/phase-15.md)
 **Relates:** ADR-023 (closed prep die), ADR-027, ADR-028 (milling tool
 compensation).
 
@@ -107,6 +108,15 @@ ADR-028, so `toolAccess` fails on wavy margins.
    on an intaglio built 0.35 mm too wide.
 4. `toolAccess` passes on the sharp 1.5 mm drop die for both approaches.
 5. The stage takes at most today's time at 0.02 mm pitch on tooth 11.
+
+## Measured outcomes
+
+- All five criteria are met on the synthetic dies and tooth 11
+  ([phase-15.md](../demos/phase-15.md)).
+- On the sharp die with a 1.5 mm drop, at 0.02 mm, `cementGap` reads −4.0 to
+  +5.1 µm without a tool, and `toolAccess` passes for both approaches.
+- `cementGap` on tooth 11 at 0.02 mm reads −2.2 to +3.9 µm without a tool.
+- Not proven on a machine, and on no real prepared tooth.
 
 ## Known limits
 

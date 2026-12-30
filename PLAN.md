@@ -305,6 +305,22 @@ Open items: [docs/demos/phase-14.md](docs/demos/phase-14.md).
 
 **Acceptance:** the crown stands in the arch (at the neighbours' level, or at the intaglio floor with the shortfall reported); a too-tall preparation is named; a truncated datum falls back with its reason; the proximal contact lies in its band; the real crown's gates report honestly; pins move only under 0.44.0 and 0.45.0, each proven. Detailed plan: [`docs/plans/phase-14-crown-height-from-the-neighbours.md`](docs/plans/phase-14-crown-height-from-the-neighbours.md).
 
+### Phase 15 — Milling tool compensation; the intaglio on a wavy margin (post-MVP, [ADR-028](docs/adr/028-milling-tool-compensation-of-the-intaglio.md), [ADR-029](docs/adr/029-the-intaglio-follows-a-wavy-margin.md))
+
+- The intaglio of a milled crown is widened only where the chosen ball-end tool cannot reach; tool and enlargement factor are chosen per crown, journaled, and checked again on the server
+- The intaglio of every new crown and bridge follows a wavy margin instead of being cut at one height
+- Two new soft crown gates: `toolAccess` (the material the tool would leave) and `cementGap` (the distance from the intended gap); QC refuses an intaglio that is not the crown's own
+
+**Status:** complete in software (2026-12-30). **Not proven on a machine**: the author mills test crowns before labs use it.
+- **Tasks 1–7 (kernel 0.46.0).** On a sharp synthetic die with a 1.5 mm margin drop, the 1.0 mm tool at factor 1.25 needs 0.137 mm of extra gap at most, and `toolAccess` passes with 11 µm for both approaches.
+- **Tasks 9–11 (kernel 0.47.0).** The old skirt lay up to 0.45 mm from the tooth, or 0.24 mm inside it. On teeth 11, 12 and 21 it now lies 0 to 65 µm from it. The geometry goldens of crowns and bridges moved, by the user's decision.
+- **Real tooth 11 (unprepared).** `toolAccess` fails with 53 µm and a clipped relief; wall and seating fail as before, because there is no room for a crown. No real prepared tooth was available.
+- **Time at 20 µm.** The sharp die takes about 85 s in Node and in the browser. Tooth 11 takes 249 s in Node and 257 s in the browser, but 771 s there if the neighbours were captured first; the cause is open.
+
+Open items: [docs/demos/phase-15.md](docs/demos/phase-15.md).
+
+**Acceptance:** ADR-028 and ADR-029, sections "Acceptance". Open: ADR-028 number 10, test crowns on a real machine. Detailed plan: [`docs/plans/phase-15-milling-tool-compensation.md`](docs/plans/phase-15-milling-tool-compensation.md).
+
 ---
 
 ## 5. Repository Layout
