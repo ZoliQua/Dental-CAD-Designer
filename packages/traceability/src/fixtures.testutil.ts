@@ -79,7 +79,7 @@ export function releaseInputFixture(): ReleaseTraceabilityInput {
       bytesSha256: fakeHash('bb'),
       byteLength: 684,
       meshContentHash: fakeHash('aa'),
-      headerText: 'DQ-Dental-CAD; units=mm; crown 16',
+      headerText: 'DenCAD; units=mm; crown 16',
     },
     journal: {
       caseJournalHash: fakeHash('dd'),

@@ -1,4 +1,4 @@
-// Prisma schema for the DQ Dental CAD server.
+// Prisma schema for the DenCAD server.
 // Kept portable to PostgreSQL: no SQLite-only features (no @db.* SQLite-specific
 // attributes, no raw SQL, id defaults are generated client-side via Prisma's
 // `uuid()` function rather than a SQLite-only expression).

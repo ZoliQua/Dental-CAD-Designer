@@ -62,11 +62,20 @@ describe('exportPlyBinary: determinism', () => {
   });
 
   it('matches the pinned SHA-256 for the analytic cube (plain and colored)', () => {
-    expect(sha256(exportPlyBinary(unitCube2()))).toBe(
+    // Moved by the rename to DenCAD: header comment only. The old comment gives
+    // the old pins back.
+    const comments = ['DQ-Dental-CAD binary PLY; units=mm'];
+    expect(sha256(exportPlyBinary(unitCube2(), { comments }))).toBe(
       'f65fffaf919780f0fe63e80b1ba649e2b0e952a4eac910252a2ccaa33700aadf',
     );
-    expect(sha256(exportPlyBinary(unitCube2(), { colors: cubeColors() }))).toBe(
+    expect(sha256(exportPlyBinary(unitCube2(), { colors: cubeColors(), comments }))).toBe(
       '3b1a1a69e139c6acdd91b308765f67217af7f039a63fd48770581e9637db5617',
+    );
+    expect(sha256(exportPlyBinary(unitCube2()))).toBe(
+      '14b8f416e3f35b4abf896ae32ac78b2a16df605f633f25f79411fd1b5976667c',
+    );
+    expect(sha256(exportPlyBinary(unitCube2(), { colors: cubeColors() }))).toBe(
+      'db4a6b1e87b4834547978b52d1abbc52654b7513c6f363e1ee038f09751df001',
     );
   });
 

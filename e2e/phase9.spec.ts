@@ -85,7 +85,7 @@ async function realOptionValue(page: Page, testId: string, index = 1): Promise<s
 
 async function newCase(page: Page, name: string): Promise<void> {
   await page.goto('/');
-  await expect(page.getByTestId('app-title')).toHaveText('DQ Dental CAD');
+  await expect(page.getByTestId('app-title')).toHaveText('DenCAD');
   await page.getByTestId('open-case-picker-button').click();
   await expect(page.getByTestId('case-picker')).toBeVisible();
   await page.getByTestId('case-picker-new-case-name').fill(name);

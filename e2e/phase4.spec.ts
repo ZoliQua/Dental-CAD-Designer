@@ -298,7 +298,7 @@ test.describe.serial('Phase 4 crown-design workflow (buildable synthetic fixture
 
   test('creates a case and imports the synthetic shoulder-margin die', async () => {
     await page.goto('/');
-    await expect(page.getByTestId('app-title')).toHaveText('DQ Dental CAD');
+    await expect(page.getByTestId('app-title')).toHaveText('DenCAD');
 
     await page.getByTestId('open-case-picker-button').click();
     await expect(page.getByTestId('case-picker')).toBeVisible();
@@ -503,7 +503,7 @@ test.describe.serial('Phase 4 crown-design workflow (buildable synthetic fixture
 
   test('reloads and restores the crown (stages + QcReport, no re-run needed)', async () => {
     await page.reload();
-    await expect(page.getByTestId('app-title')).toHaveText('DQ Dental CAD');
+    await expect(page.getByTestId('app-title')).toHaveText('DenCAD');
     await expect(page.getByTestId('active-case-name')).toHaveText('No case open');
 
     await page.getByTestId('open-case-picker-button').click();

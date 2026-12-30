@@ -291,7 +291,7 @@ test.describe.serial('Phase 5 inlay workflow (canonical MOD-cavity fixture, real
 
   test('creates a case and imports the canonical MOD-cavity tooth', async () => {
     await page.goto('/');
-    await expect(page.getByTestId('app-title')).toHaveText('DQ Dental CAD');
+    await expect(page.getByTestId('app-title')).toHaveText('DenCAD');
 
     await page.getByTestId('open-case-picker-button').click();
     await expect(page.getByTestId('case-picker')).toBeVisible();
@@ -411,7 +411,7 @@ test.describe.serial('Phase 5 inlay workflow (canonical MOD-cavity fixture, real
 
   test('reloads and restores the inlay (stages + QcReport, no re-run needed)', async () => {
     await page.reload();
-    await expect(page.getByTestId('app-title')).toHaveText('DQ Dental CAD');
+    await expect(page.getByTestId('app-title')).toHaveText('DenCAD');
     await expect(page.getByTestId('active-case-name')).toHaveText('No case open');
 
     await page.getByTestId('open-case-picker-button').click();
@@ -493,7 +493,7 @@ test.describe.serial('Phase 5 onlay workflow (cusp coverage + the honest ACKNOWL
 
   test('creates a case, imports the canonical MOD-onlay tooth, creates an ONLAY restoration', async () => {
     await page.goto('/');
-    await expect(page.getByTestId('app-title')).toHaveText('DQ Dental CAD');
+    await expect(page.getByTestId('app-title')).toHaveText('DenCAD');
 
     await page.getByTestId('open-case-picker-button').click();
     await page.getByTestId('case-picker-new-case-name').fill(caseName);

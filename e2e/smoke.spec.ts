@@ -14,7 +14,7 @@ test('app shell renders, both smoke tests pass, and /api/health proxies through'
   await page.goto('/');
 
   // 1. App shell renders — header title visible.
-  await expect(page.getByTestId('app-title')).toHaveText('DQ Dental CAD');
+  await expect(page.getByTestId('app-title')).toHaveText('DenCAD');
 
   // 2. Worker smoke test: round-trips a real mesh buffer through a browser
   // Web Worker (apps/client/src/engine/workers.ts -> @dqcad/kernel-workers).

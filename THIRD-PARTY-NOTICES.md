@@ -1,6 +1,6 @@
 # Third-party notices
 
-DQ Dental CAD is licensed under the Apache License 2.0 (see [LICENSE](LICENSE)
+DenCAD is licensed under the Apache License 2.0 (see [LICENSE](LICENSE)
 and [NOTICE](NOTICE)). It depends at runtime on the open-source packages
 below. Each is distributed under its own license, whose full text ships in
 the package (`node_modules/<package>/LICENSE`). When you redistribute a build

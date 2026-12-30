@@ -184,7 +184,7 @@ test.describe.serial('Phase 8 polish & hardening UX (real UI, isolated bootstrap
 
   test('onboarding tour: first-run auto-open, dismiss + persist, no re-show after reload', async () => {
     await page.goto('/');
-    await expect(page.getByTestId('app-title')).toHaveText('DQ Dental CAD');
+    await expect(page.getByTestId('app-title')).toHaveText('DenCAD');
 
     // First run: the tour auto-opens (the persisted seen flag is false).
     const tour = page.getByTestId('onboarding-tour');
@@ -200,7 +200,7 @@ test.describe.serial('Phase 8 polish & hardening UX (real UI, isolated bootstrap
 
     // A real reload must NOT re-show the tour (first-run persistence).
     await page.goto('/');
-    await expect(page.getByTestId('app-title')).toHaveText('DQ Dental CAD');
+    await expect(page.getByTestId('app-title')).toHaveText('DenCAD');
     await expect(page.getByTestId('onboarding-tour')).toHaveCount(0);
   });
 
@@ -340,7 +340,7 @@ test.describe.serial('Phase 8 polish & hardening UX (real UI, isolated bootstrap
 
     // Reload — the previous session left un-synced work + no clean shutdown.
     await page.goto('/');
-    await expect(page.getByTestId('app-title')).toHaveText('DQ Dental CAD');
+    await expect(page.getByTestId('app-title')).toHaveText('DenCAD');
 
     // The recovery prompt is offered (no silent auto-restore, no silent discard).
     const prompt = page.getByTestId('recovery-prompt');

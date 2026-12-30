@@ -99,8 +99,13 @@ describe('exportStlBinary: analytic byte golden (closed-form cube)', () => {
     // Pin over the analytic cube export. This hash changes ONLY with a
     // deliberate, documented change to the export byte format (header text,
     // ordering rule, narrowing, or record layout) — never silently.
+    // Moved by the rename to DenCAD: header text only. The old text gives the
+    // old pin back.
+    expect(
+      sha256(exportStlBinary(unitCube2(), { headerText: 'DQ-Dental-CAD binary STL; units=mm' })),
+    ).toBe('6fdb0a7e778937d506d76e4f061de66f4f3ce84ce69d3a876c02044ee7767433');
     expect(sha256(exportStlBinary(unitCube2()))).toBe(
-      '6fdb0a7e778937d506d76e4f061de66f4f3ce84ce69d3a876c02044ee7767433',
+      '14a50b3e4b0babcd11184986a1fd0a8c70a3c736bba537812a548f5eb1238097',
     );
   });
 

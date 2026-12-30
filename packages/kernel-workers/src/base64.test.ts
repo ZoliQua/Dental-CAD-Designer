@@ -17,7 +17,7 @@ describe('bytesToBase64', () => {
       Uint8Array.from([1, 2]),
       Uint8Array.from([1, 2, 3]),
       Uint8Array.from([1, 2, 3, 4]),
-      new TextEncoder().encode('DQ-Dental-CAD binary STL; units=mm'),
+      new TextEncoder().encode('DenCAD binary STL; units=mm'),
     ]) {
       expect(bytesToBase64(bytes)).toBe(Buffer.from(bytes).toString('base64'));
     }

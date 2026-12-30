@@ -31,7 +31,7 @@
 //
 // ## Units
 //
-// STL carries no unit field. DQ-Dental-CAD exports are ALWAYS millimetres
+// STL carries no unit field. DenCAD exports are ALWAYS millimetres
 // (the package-wide unit); the default header text carries the documented
 // `units=mm` marker so downstream tools/humans see the convention.
 //
@@ -79,7 +79,7 @@ import { assertExportableSolid, f32NarrowedSignedVolumeMm3, type ExportSolidChec
 
 /** Deterministic default 80-byte-header text for manufacturing exports —
  * carries the documented mm-units marker (STL itself is unitless). */
-export const EXPORT_STL_HEADER_TEXT = 'DQ-Dental-CAD binary STL; units=mm';
+export const EXPORT_STL_HEADER_TEXT = 'DenCAD binary STL; units=mm';
 
 export interface ExportStlBinaryOptions {
   /** Replaces `EXPORT_STL_HEADER_TEXT` in the 80-byte header. Sanitized to

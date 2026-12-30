@@ -1,4 +1,4 @@
-# 🦷 DQ Dental CAD
+# 🦷 DenCAD - Dental CAD Designer
 
 **Standalone dental CAD web application for viewing intraoral scans (STL/PLY) and designing crowns, inlays/onlays and bridges.**
 
@@ -161,13 +161,13 @@ UI languages: English, Hungarian, German, Spanish. Dark/light theme via CSS cust
 
 ## License and attribution
 
-DQ Dental CAD is open source under the [Apache License 2.0](LICENSE). Copyright 2026 Zoltán Dul.
+DenCAD is open source under the [Apache License 2.0](LICENSE). Copyright 2026 Zoltán Dul.
 
 You may use, modify and redistribute it, including in closed-source and commercial products, and you may sell restorations designed with it. In return:
 
 - keep the [LICENSE](LICENSE) and [NOTICE](NOTICE) files with any copy or derived work;
 - mark the files you changed;
-- credit the project as **"DQ Dental CAD by Zoltán Dul"** with a link to this repository. Do not use the author's name to endorse your product without permission.
+- credit the project as **"DenCAD by Zoltán Dul"** with a link to this repository. Do not use the author's name to endorse your product without permission.
 
 To cite the software in a publication, use [CITATION.cff](CITATION.cff) (GitHub shows it under "Cite this repository").
 

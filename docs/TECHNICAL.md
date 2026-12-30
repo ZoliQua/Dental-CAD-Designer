@@ -1,6 +1,6 @@
-# DQ Dental CAD — technical documentation
+# DenCAD — technical documentation
 
-This document describes how DQ Dental CAD builds and validates restorations:
+This document describes how DenCAD builds and validates restorations:
 the geometry kernel, the design pipelines (crown, inlay/onlay, bridge), the
 offsets and their error bounds, the QC gates that block export, and the
 independent server re-validation. It is written for engineers and dental

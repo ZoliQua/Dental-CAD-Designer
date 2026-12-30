@@ -59,7 +59,7 @@ describe('CasePicker — client-only mode', () => {
     render(<CasePicker />);
 
     expect(screen.getByTestId('case-picker-offline').textContent).toMatch(
-      /local DQ Dental CAD server/,
+      /local DenCAD server/,
     );
     expect(screen.queryByTestId('case-picker-new-case-name')).toBeNull();
     // listCases() was never called — it would have flipped casesLoading on.

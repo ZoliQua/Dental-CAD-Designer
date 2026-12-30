@@ -96,9 +96,9 @@ const STL_BYTE_PINS = {
   // Changed 0.46.0 → 0.47.0 (Phase 15 Task 10, ADR-029): DELIBERATE — the P4 crown's intaglio
   // is cut along the margin instead of at one plane. Old: 35a41651fc9b91043f5b203ed24ba16c3214b2a0baae320771f3d33d0787c8f7. See
   // docs/CHANGELOG-kernel.md's [0.47.0] entry.
-  crown: '0a866bc72762d3bb70afd8dab3016f4c88fe8604a28f79660d2544bf17010e77',
-  inlay: 'f905e727595dff610c0bcb7360eb5b62308be3f44f47702d4510f0aef1d72094',
-  bridge: '390e52af1df3a30e803cd2855d88b224845e493f7d5762ff501eb95d90068df2',
+  crown: '7c2a7a3e97b1173692305623f05a788e449c72e9bcb7b7cc23cc901ef5503016',
+  inlay: '6f04dd0ae2941394c3a26759a8d880750bee0befab3479f18585e490a7cec0bc',
+  bridge: '771a56c179370d97453d1e829a48bebf21b0892442e1482d272e9efb2f4a532c',
 } as const;
 const PLY_BYTE_PINS = {
   // Changed 0.40.0 → 0.41.0 (Phase 13 Task 1, ADR-026): DELIBERATE — the P4 crown's contacts
@@ -110,10 +110,43 @@ const PLY_BYTE_PINS = {
   // Changed 0.46.0 → 0.47.0 (Phase 15 Task 10, ADR-029): DELIBERATE — the P4 crown's intaglio
   // is cut along the margin instead of at one plane. Old: 1e1c8a02890dc48032f4112663d6db5e8da508996ba05a1f863dadebd8d1d942. See
   // docs/CHANGELOG-kernel.md's [0.47.0] entry.
+  crown: 'e3e70cfaf56857a2512f27ce7f5f10ff6bc11e8e33b1445d596e44da085acbc4',
+  inlay: '5a8e04ec4810aa6cb593bbfccc13e2897777f28dd81fa8843fa861cbcd2455cb',
+  bridge: 'e756033f51114140c4690bf6427d4e37f8a96f93bd4d34b325666ba3e483a2cd',
+} as const;
+
+// The rename to DenCAD (2026-12-30) changed the header text of the exported
+// files and nothing else. These are the pins from before it. Every test below
+// also exports with the old text and must get the old pin back, so the triangle
+// and vertex bytes are proven unmoved on every run. No KERNEL_VERSION bump:
+// docs/CHANGELOG-kernel.md, "Unversioned — the exported files carry the new name".
+const FORMER_STL_HEADER_TEXT = 'DQ-Dental-CAD binary STL; units=mm';
+const FORMER_PLY_COMMENT = 'DQ-Dental-CAD binary PLY; units=mm';
+const FORMER_STL_BYTE_PINS = {
+  crown: '0a866bc72762d3bb70afd8dab3016f4c88fe8604a28f79660d2544bf17010e77',
+  inlay: 'f905e727595dff610c0bcb7360eb5b62308be3f44f47702d4510f0aef1d72094',
+  bridge: '390e52af1df3a30e803cd2855d88b224845e493f7d5762ff501eb95d90068df2',
+} as const;
+const FORMER_PLY_BYTE_PINS = {
   crown: 'e4a63e89f87a3bfe7c69f604247aa8de2b7c2bda93e23bb085d66e4bff64e99b',
   inlay: '0d35d9f2bc16e2b6768c094c3612c43fa98f3d056e8c800cb590a3912ee24c53',
   bridge: 'ac302820c46591a29576644688c5cbf91311f24a120bd88faa725af02420904f',
 } as const;
+
+function expectStlPins(mesh: IndexedMesh, fixture: keyof typeof STL_BYTE_PINS): void {
+  const bytes = exportStlBinary(mesh);
+  expect(Buffer.from(bytes).equals(Buffer.from(exportStlBinary(mesh)))).toBe(true);
+  const former = exportStlBinary(mesh, { headerText: FORMER_STL_HEADER_TEXT });
+  expect(sha256(former)).toBe(FORMER_STL_BYTE_PINS[fixture]);
+  expect(Buffer.from(bytes.subarray(80)).equals(Buffer.from(former.subarray(80)))).toBe(true);
+  expect(sha256(bytes)).toBe(STL_BYTE_PINS[fixture]);
+}
+
+function expectPlyPins(mesh: IndexedMesh, fixture: keyof typeof PLY_BYTE_PINS): void {
+  const former = exportPlyBinary(mesh, { comments: [FORMER_PLY_COMMENT] });
+  expect(sha256(former)).toBe(FORMER_PLY_BYTE_PINS[fixture]);
+  expect(sha256(exportPlyBinary(mesh))).toBe(PLY_BYTE_PINS[fixture]);
+}
 
 describe('export-serialization: version guard', () => {
   it(`byte pins are valid only for KERNEL_VERSION ${EXPECTED_KERNEL_VERSION} + manifold-3d ${EXPECTED_MANIFOLD_VERSION}`, () => {
@@ -239,14 +272,11 @@ describe('export-serialization: P4 crown fixture', () => {
   }, 300_000);
 
   it('exports deterministic, byte-pinned STL bytes', () => {
-    const a = exportStlBinary(crownSolid);
-    const b = exportStlBinary(crownSolid);
-    expect(Buffer.from(a).equals(Buffer.from(b))).toBe(true);
-    expect(sha256(a)).toBe(STL_BYTE_PINS.crown);
+    expectStlPins(crownSolid, 'crown');
   });
 
   it('exports deterministic, byte-pinned PLY bytes', () => {
-    expect(sha256(exportPlyBinary(crownSolid))).toBe(PLY_BYTE_PINS.crown);
+    expectPlyPins(crownSolid, 'crown');
   });
 
   it('re-imports to the narrowed canonical source (the Task 2 equivalence) with measured narrowing in bound', () => {
@@ -272,13 +302,11 @@ describe('export-serialization: P5 inlay fixture', () => {
   }, 300_000);
 
   it('exports deterministic, byte-pinned STL bytes', () => {
-    const a = exportStlBinary(inlay.shellMesh);
-    expect(Buffer.from(a).equals(Buffer.from(exportStlBinary(inlay.shellMesh)))).toBe(true);
-    expect(sha256(a)).toBe(STL_BYTE_PINS.inlay);
+    expectStlPins(inlay.shellMesh, 'inlay');
   });
 
   it('exports deterministic, byte-pinned PLY bytes', () => {
-    expect(sha256(exportPlyBinary(inlay.shellMesh))).toBe(PLY_BYTE_PINS.inlay);
+    expectPlyPins(inlay.shellMesh, 'inlay');
   });
 
   it('re-imports to the narrowed canonical source (the Task 2 equivalence) with measured narrowing in bound', () => {
@@ -303,13 +331,11 @@ describe('export-serialization: P6 bridge fixture', () => {
   }, 600_000);
 
   it('exports deterministic, byte-pinned STL bytes', () => {
-    const a = exportStlBinary(bridge.assembly.assembledSolid);
-    expect(Buffer.from(a).equals(Buffer.from(exportStlBinary(bridge.assembly.assembledSolid)))).toBe(true);
-    expect(sha256(a)).toBe(STL_BYTE_PINS.bridge);
+    expectStlPins(bridge.assembly.assembledSolid, 'bridge');
   });
 
   it('exports deterministic, byte-pinned PLY bytes', () => {
-    expect(sha256(exportPlyBinary(bridge.assembly.assembledSolid))).toBe(PLY_BYTE_PINS.bridge);
+    expectPlyPins(bridge.assembly.assembledSolid, 'bridge');
   });
 
   it('re-imports to the narrowed canonical source (the Task 2 equivalence) with measured narrowing in bound', () => {

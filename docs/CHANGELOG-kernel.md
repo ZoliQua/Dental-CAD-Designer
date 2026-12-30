@@ -59,6 +59,29 @@ flag — investigate, don't regenerate").
    see that script's module doc), review the diff, then commit the refreshed
    file together with the `KERNEL_VERSION` bump and this changelog entry.
 
+## Unversioned — the exported files carry the new name (2026-12-30)
+
+**No version bump: no number the kernel computes changed. The app is now called
+DenCAD, and that name is in the header of the exported files. Eleven pins of
+exported bytes and traceability documents moved.**
+
+- **The change.** The STL header `DQ-Dental-CAD …` is now `DenCAD …`, and so is the
+  PLY comment. The rest of both texts is unchanged. The bytes after them are too.
+- **The pins.** Six in `export-serialization.test.ts`, three in the `io` export
+  tests, one in the traceability package and one in the server. Each of those tests
+  still exports or builds with the old text as well and must get the old hash back.
+- **Why no bump.** The version names the kernel's numerical output. This is the
+  documented change of the export format that those pins allow for. A bump
+  would also make the server refuse the QC reports of cases saved on 0.48.0 for no
+  reason.
+- **What it means for a replay.** The STL header text is journaled, so an old STL
+  export replays to its old bytes. The PLY comment is not journaled: a PLY
+  exported before the rename has the same geometry but another file hash if it is
+  written again.
+- **Old files.** Archives, saved cases and traceability documents from before the
+  rename still open and validate (`rename-compat.test.ts`). An STL without a journaled
+  header text is accepted with the old default header too.
+
 ## [0.48.0] — Phase 15 final review: the wall gate measures the delivered crown
 
 **No geometry changes. Every geometry pin is BYTE-IDENTICAL. One report moved in value:

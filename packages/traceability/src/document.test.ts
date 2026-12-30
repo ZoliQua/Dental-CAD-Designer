@@ -16,6 +16,7 @@ import {
   serializeTraceabilityDocument,
 } from './document.ts';
 import { fakeHash, previewInputFixture, releaseInputFixture } from './fixtures.testutil.ts';
+import { validateTraceabilityDocument } from './validate.ts';
 
 function sha256Hex(text: string): string {
   return createHash('sha256').update(text, 'utf8').digest('hex');
@@ -47,7 +48,7 @@ describe('buildReleaseTraceabilityDocument', () => {
       bytesSha256: fakeHash('bb'),
       byteLength: 684,
       meshContentHash: fakeHash('aa'),
-      headerText: 'DQ-Dental-CAD; units=mm; crown 16',
+      headerText: 'DenCAD; units=mm; crown 16',
     });
     expect(doc.journal).toEqual({
       caseJournalHash: fakeHash('dd'),
@@ -207,11 +208,21 @@ describe('serializeTraceabilityDocument — the deterministic core', () => {
     // (mandatory finalMesh persistence + the step-10.5 byte-provenance
     // assertion). This is a documented schema evolution, not numerical drift.
     // Previous (v1): 7140f6d70a92821fcb0490e65d3ce5cdfc0ad1e511f08fe4d91a16d94d800d24.
-    const json = serializeTraceabilityDocument(
-      buildReleaseTraceabilityDocument(releaseInputFixture()),
-    );
-    expect(sha256Hex(json)).toBe(
+    //
+    // MOVED by the rename to DenCAD: the fixture's STL header text only. The
+    // document with the old text still serializes to the old bytes.
+    const input = releaseInputFixture();
+    const former = buildReleaseTraceabilityDocument({
+      ...input,
+      exportFile: { ...input.exportFile, headerText: 'DQ-Dental-CAD; units=mm; crown 16' },
+    });
+    expect(validateTraceabilityDocument(former)).toEqual({ valid: true });
+    expect(sha256Hex(serializeTraceabilityDocument(former))).toBe(
       'a200d10ecaee7c6e95dc39baa16abaed704497d6876a980c90bfeca21e0b9fcc',
+    );
+    const json = serializeTraceabilityDocument(buildReleaseTraceabilityDocument(input));
+    expect(sha256Hex(json)).toBe(
+      '22160489f52c0aee59b2859e6e94fafada52f77931969b523093ba28900afda1',
     );
   });
 });

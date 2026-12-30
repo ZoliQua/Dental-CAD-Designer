@@ -229,7 +229,7 @@ test.describe.serial('Phase 3 acceptance flow', () => {
 
   test('creates a case and imports the real upperjaw scan', async () => {
     await page.goto('/');
-    await expect(page.getByTestId('app-title')).toHaveText('DQ Dental CAD');
+    await expect(page.getByTestId('app-title')).toHaveText('DenCAD');
 
     await page.getByTestId('open-case-picker-button').click();
     await expect(page.getByTestId('case-picker')).toBeVisible();
@@ -514,7 +514,7 @@ test.describe.serial('Phase 3 acceptance flow', () => {
 
   test('reloads and restores the restoration, margin, and axis', async () => {
     await page.reload();
-    await expect(page.getByTestId('app-title')).toHaveText('DQ Dental CAD');
+    await expect(page.getByTestId('app-title')).toHaveText('DenCAD');
     await expect(page.getByTestId('active-case-name')).toHaveText('No case open');
 
     await page.getByTestId('open-case-picker-button').click();

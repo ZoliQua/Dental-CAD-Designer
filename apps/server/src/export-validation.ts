@@ -261,6 +261,11 @@ export function reimportExportedBytes(bytes: Uint8Array, format: 'stl' | 'ply'):
  * zero-padded; the 4-byte triangle count follows at offset 80). */
 const STL_HEADER_BYTES = 80;
 
+/** `EXPORT_STL_HEADER_TEXT` as it was before the app was renamed to DenCAD.
+ * An STL journaled without a `headerText` carries the writer's default of the
+ * day it was exported. */
+const FORMER_DEFAULT_STL_HEADER_TEXT = 'DQ-Dental-CAD binary STL; units=mm';
+
 /**
  * Verifies the DELIVERED STL header region against the writer's rendering of
  * the journaled `headerText` (review N1: with every hash consistently
@@ -274,15 +279,24 @@ const STL_HEADER_BYTES = 80;
  * — a tampered comment changes `bytesSha256` bookkeeping like any other
  * byte, and the re-imported GEOMETRY is what QC certifies).
  *
+ * A journaled text must match exactly. Without one, the writer's default is
+ * expected: today's, or the one from before the rename.
+ *
+ * @returns the header text the bytes carry.
  * @throws {ExportRejectionError} `export-header-mismatch` (400).
  */
-export function verifyStlHeaderBytes(bytes: Uint8Array, headerText: string | undefined): void {
-  const expected = writeStlBinary(
-    { positions: new Float64Array(0), normals: null, triangleCount: 0 },
-    { headerText: headerText ?? EXPORT_STL_HEADER_TEXT },
-  ).subarray(0, STL_HEADER_BYTES);
+export function verifyStlHeaderBytes(bytes: Uint8Array, headerText: string | undefined): string {
+  const accepted =
+    headerText === undefined ? [EXPORT_STL_HEADER_TEXT, FORMER_DEFAULT_STL_HEADER_TEXT] : [headerText];
   const actual = bytes.subarray(0, STL_HEADER_BYTES);
-  if (actual.length !== STL_HEADER_BYTES || !Buffer.from(actual).equals(Buffer.from(expected))) {
+  const delivered = accepted.find((text) => {
+    const expected = writeStlBinary(
+      { positions: new Float64Array(0), normals: null, triangleCount: 0 },
+      { headerText: text },
+    ).subarray(0, STL_HEADER_BYTES);
+    return Buffer.from(actual).equals(Buffer.from(expected));
+  });
+  if (delivered === undefined) {
     throw new ExportRejectionError(
       'export-header-mismatch',
       400,
@@ -294,6 +308,7 @@ export function verifyStlHeaderBytes(bytes: Uint8Array, headerText: string | und
       },
     );
   }
+  return delivered;
 }
 
 /** An ack journal op for `restorationId`+`gate`: `*-qc-ack` name suffix +

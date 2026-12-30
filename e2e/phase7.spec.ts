@@ -273,7 +273,7 @@ test.describe.serial('Phase 7 export & manufacturing-handoff workflow (buildable
 
   test('creates a case, imports the die, designs a crown to a finalMesh (failing QC)', async () => {
     await page.goto('/');
-    await expect(page.getByTestId('app-title')).toHaveText('DQ Dental CAD');
+    await expect(page.getByTestId('app-title')).toHaveText('DenCAD');
 
     await page.getByTestId('open-case-picker-button').click();
     await expect(page.getByTestId('case-picker')).toBeVisible();

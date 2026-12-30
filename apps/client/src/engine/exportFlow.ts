@@ -121,12 +121,12 @@ interface HeldExport {
  * only (restoration type + FDI teeth; the mm marker is part of the fixed
  * prefix). Recorded verbatim on the export op so a replay reproduces the
  * exact bytes. Bounded well under the 80-byte STL header field even for a
- * full-arch bridge (fixed prefix 25 chars + type ≤ 6 + 16 teeth × 3 = 79)
+ * full-arch bridge (fixed prefix 18 chars + type ≤ 6 + 16 teeth × 3 = 72)
  * and never starts with 'solid' (both enforced again by the io layer's
  * `assertExportableStlHeaderText`).
  */
 export function exportStlHeaderText(restoration: Restoration): string {
-  return `DQ-Dental-CAD; units=mm; ${restoration.type} ${restoration.teeth.join(' ')}`;
+  return `DenCAD; units=mm; ${restoration.type} ${restoration.teeth.join(' ')}`;
 }
 
 function nowIso(): string {

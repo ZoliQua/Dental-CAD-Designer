@@ -1,4 +1,4 @@
-# CLAUDE.md — DQ-Dental-CAD
+# CLAUDE.md — DenCAD
 
 Standalone dental CAD application: STL/PLY import/viewing and design of crowns, inlays/onlays, and bridges. React + TypeScript frontend, Node.js (Fastify) backend, Three.js rendering, Float64 TS + `manifold-3d` WASM geometry kernel.
 

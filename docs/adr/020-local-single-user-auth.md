@@ -1,4 +1,4 @@
-# ADR-020 — Local single-user auth for the DQ-Dental-CAD server
+# ADR-020 — Local single-user auth for the DenCAD server
 
 **Status:** Accepted (Phase 8 Task 6)
 **Date:** 2026-07
@@ -7,7 +7,7 @@ auth gate *wraps* that logic, it never alters it.
 
 ## Context
 
-DQ-Dental-CAD is a **local, single-user desktop-class** application: a Fastify API
+DenCAD is a **local, single-user desktop-class** application: a Fastify API
 (`:4100`) plus a Vite SPA (`:5173`, `/api` proxied to the server). Through Phase 7
 every route was **unauthenticated** — anyone able to reach `http://localhost:4100`
 could create/overwrite cases, upload meshes, release exports, or import archives

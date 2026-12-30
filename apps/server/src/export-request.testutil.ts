@@ -55,7 +55,7 @@ function nextOpId(prefix: string): string {
 /** Mirrors the client's `exportStlHeaderText` (exportFlow.ts): a pure
  * function of journaled params only — never a timestamp. */
 export function exportHeaderText(type: RestorationType, teeth: readonly FdiTooth[]): string {
-  return `DQ-Dental-CAD; units=mm; ${type} ${teeth.join(' ')}`;
+  return `DenCAD; units=mm; ${type} ${teeth.join(' ')}`;
 }
 
 /** Strips the byte-derived solid + the request-derived metadata from a
@@ -104,6 +104,10 @@ export interface ExportHarnessOptions {
    * from before a profile bump. */
   savedSettings?: CaseDocument['settings'];
   restorationId?: string;
+  /** STL only: the journaled header text, if it is not today's
+   * `exportHeaderText` (a file exported before the app was renamed). `null`
+   * journals none, so the bytes carry the writer's default header. */
+  headerText?: string | null;
   /** Tamper knob: transforms the serialized bytes BEFORE any hashing/op
    * construction, so every derived field stays consistent with the
    * mutation (the strong falsifiability setup). */
@@ -240,7 +244,10 @@ export async function buildExportHarness(options: ExportHarnessOptions): Promise
 
   // 1. Serialize with the T2 export writers (what the worker job runs),
   //    then apply the byte tamper knob BEFORE any bookkeeping.
-  const headerText = format === 'stl' ? exportHeaderText(restorationType, teeth) : undefined;
+  const headerText =
+    format === 'stl' && options.headerText !== null
+      ? (options.headerText ?? exportHeaderText(restorationType, teeth))
+      : undefined;
   const cleanBytes =
     format === 'stl' ? exportStlBinary(finalMesh, { headerText }) : exportPlyBinary(finalMesh);
   const bytes = options.mutateBytes ? options.mutateBytes(cleanBytes) : cleanBytes;

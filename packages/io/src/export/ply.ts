@@ -21,8 +21,8 @@ import { ExportMeshInvalidError, type ExportableMesh } from './types.ts';
 import { assertExportableSolid } from './validate.ts';
 
 /** Deterministic default header comment — carries the mm-units marker
- * (PLY, like STL, has no unit field; DQ-Dental-CAD exports are always mm). */
-export const EXPORT_PLY_COMMENT = 'DQ-Dental-CAD binary PLY; units=mm';
+ * (PLY, like STL, has no unit field; DenCAD exports are always mm). */
+export const EXPORT_PLY_COMMENT = 'DenCAD binary PLY; units=mm';
 
 export interface ExportPlyBinaryOptions {
   /** Optional per-vertex RGB colors, `vertexCount * 3` Float64 values in

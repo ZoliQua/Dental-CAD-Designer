@@ -180,7 +180,7 @@ export function serializeDiagnosticBundle(bundle: DiagnosticBundle): string {
  * the colons are replaced so it is filesystem-safe on every OS. */
 export function diagnosticBundleFilename(at: string): string {
   const safe = at.replace(/[:.]/g, '-');
-  return `dqcad-diagnostic-${safe}.json`;
+  return `dencad-diagnostic-${safe}.json`;
 }
 
 /** DOM seams the local download needs — injectable so the no-egress test can

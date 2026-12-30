@@ -4,7 +4,7 @@ Phase 8 Task 5. Status: accepted.
 
 ## Context
 
-DQ-Dental-CAD processes patient scans (PHI) on a single-user local machine. When
+DenCAD processes patient scans (PHI) on a single-user local machine. When
 the app hits an unhandled error, a maintainer needs enough context to diagnose
 it (versions, the error + stack, the sequence of events, which case was open).
 The industry-default way to get that is a remote error-reporting SDK (Sentry,

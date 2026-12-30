@@ -22,6 +22,7 @@ import { PrismaClient } from '@prisma/client';
 import { KERNEL_VERSION } from '@dqcad/kernel';
 import { runCrownQc, type RunCrownQcInput } from '@dqcad/cad-pipeline';
 import { STANDARD_ZIRCONIA_PROFILE } from '@dqcad/clinical-profiles';
+import { exportStlBinary } from '@dqcad/io';
 import type { QcReport, QcTraceabilityDocument } from '@dqcad/shared-types';
 import {
   buildReleaseTraceabilityDocument,
@@ -561,48 +562,50 @@ describe('QC traceability document — server generation, storage, routes', () =
     const storedDocument = JSON.parse(
       (await storedRow(stlRelease.exportId)).traceabilityJson!,
     ) as QcTraceabilityDocument;
-    const pinned = buildReleaseTraceabilityDocument({
-      identity: {
-        caseId: 'golden-case',
-        restorationId: 'golden-crown',
-        restorationType: 'crown',
-        teeth: [16],
-      },
-      serverReport: {
-        gates: storedDocument.qc.gates,
-        passed: storedDocument.qc.passed,
-        kernelVersion: storedDocument.qc.kernelVersion,
-        profileVersion: storedDocument.qc.profileVersion,
-        journalHash: storedDocument.qc.finalMeshContentHash,
-      },
-      acknowledgments: [],
-      materialProfile: {
-        id: STANDARD_ZIRCONIA_PROFILE.id,
-        version: STANDARD_ZIRCONIA_PROFILE.version,
-        checksum: STANDARD_ZIRCONIA_PROFILE.checksum,
-      },
-      manifoldVersion: installedManifoldVersion(),
-      exportFile: {
-        format: 'stl',
-        bytesSha256: row.bytesSha256,
-        byteLength: row.byteLength,
-        meshContentHash: row.meshContentHash,
-        headerText: 'DQ-Dental-CAD; units=mm; crown 16',
-      },
-      journal: {
-        caseJournalHash: 'f'.repeat(64),
-        journalOperationCount: 1,
-        exportOperationId: 'golden-export-op',
-      },
-      reimportMeshHash: row.reimportMeshHash,
-      // Fixed EMPTY attested set — like the synthetic identity/journal constants
-      // above, this isolates the determinism pin from the client-attested-gates
-      // disclosure (whose falsifiable coverage lives in the content tests + the
-      // acceptance suite). Empty ⇒ no `gates-client-attested` limitation, so the
-      // pinned bytes are unaffected by the H1 disclosure.
-      clientAttestedGates: [],
-      f32Narrowing: storedDocument.errorBounds!.f32Narrowing!,
-    });
+    const documentWith = (headerText: string, bytesSha256: string) =>
+      buildReleaseTraceabilityDocument({
+        identity: {
+          caseId: 'golden-case',
+          restorationId: 'golden-crown',
+          restorationType: 'crown',
+          teeth: [16],
+        },
+        serverReport: {
+          gates: storedDocument.qc.gates,
+          passed: storedDocument.qc.passed,
+          kernelVersion: storedDocument.qc.kernelVersion,
+          profileVersion: storedDocument.qc.profileVersion,
+          journalHash: storedDocument.qc.finalMeshContentHash,
+        },
+        acknowledgments: [],
+        materialProfile: {
+          id: STANDARD_ZIRCONIA_PROFILE.id,
+          version: STANDARD_ZIRCONIA_PROFILE.version,
+          checksum: STANDARD_ZIRCONIA_PROFILE.checksum,
+        },
+        manifoldVersion: installedManifoldVersion(),
+        exportFile: {
+          format: 'stl',
+          bytesSha256,
+          byteLength: row.byteLength,
+          meshContentHash: row.meshContentHash,
+          headerText,
+        },
+        journal: {
+          caseJournalHash: 'f'.repeat(64),
+          journalOperationCount: 1,
+          exportOperationId: 'golden-export-op',
+        },
+        reimportMeshHash: row.reimportMeshHash,
+        // Fixed EMPTY attested set — like the synthetic identity/journal constants
+        // above, this isolates the determinism pin from the client-attested-gates
+        // disclosure (whose falsifiable coverage lives in the content tests + the
+        // acceptance suite). Empty ⇒ no `gates-client-attested` limitation, so the
+        // pinned bytes are unaffected by the H1 disclosure.
+        clientAttestedGates: [],
+        f32Narrowing: storedDocument.errorBounds!.f32Narrowing!,
+      });
+    const pinned = documentWith('DenCAD; units=mm; crown 16', row.bytesSha256);
     assertValidTraceabilityDocument(pinned);
     const json = serializeTraceabilityDocument(pinned);
     // Moves only with a deliberate kernel/manifold/schema bump.
@@ -762,8 +765,18 @@ describe('QC traceability document — server generation, storage, routes', () =
     // VERSION-ONLY (proof: the document with its two "0.48.0" strings replaced by
     // "0.47.0" hashes to the previous pin). Previous (0.47.0):
     // 6ae8f6f3d867d2e161871af9b04b4c5b57745dd19a2ee333ebd976150983a5ca.
-    expect(sha256Hex(json)).toBe(
+    //
+    // MOVED by the rename to DenCAD: HEADER ONLY. The STL header text and, with
+    // it, the hash of the exported bytes. Proven here: the same crown exported
+    // with the old header gives the previous document.
+    const formerHeader = 'DQ-Dental-CAD; units=mm; crown 16';
+    const formerBytes = exportStlBinary(standinInput.crownSolid, { headerText: formerHeader });
+    const former = documentWith(formerHeader, createHash('sha256').update(formerBytes).digest('hex'));
+    expect(sha256Hex(serializeTraceabilityDocument(former))).toBe(
       '20ea7590503a0ec8215c6f0c6351043d630dcf75239b59fec33ab0f510d273da',
+    );
+    expect(sha256Hex(json)).toBe(
+      'b46e1b27aad31307bfd7cef1f6393aad58ca993682f6be9ff88447034420791a',
     );
   });
 });

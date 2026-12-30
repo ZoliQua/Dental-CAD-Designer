@@ -765,7 +765,7 @@ export function recordCrownMorphJournal(): RecordedJournal {
  * for a crown on tooth 11 — re-derived locally (this file's "duplicate the
  * trivial constant across the script/app boundary" convention) rather than
  * importing across the `scripts/` <-> `apps/client/` boundary. */
-const EXPORT_JOURNAL_HEADER_TEXT = 'DQ-Dental-CAD; units=mm; crown 11';
+const EXPORT_JOURNAL_HEADER_TEXT = 'DenCAD; units=mm; crown 11';
 
 /** Records + replay-proves the `restoration-export` operation (STL + PLY)
  * on the sphere-r5 fixture — see this section's module doc. */

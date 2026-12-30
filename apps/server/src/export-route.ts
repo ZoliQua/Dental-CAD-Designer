@@ -205,7 +205,7 @@ import {
   type RunInlayQcInput,
 } from '@dqcad/cad-pipeline';
 import { hashCaseJournal } from '@dqcad/kernel-workers/journal-hash';
-import { EXPORT_STL_HEADER_TEXT, exportPlyBinary, exportStlBinary } from '@dqcad/io';
+import { exportPlyBinary, exportStlBinary } from '@dqcad/io';
 import type { IndexedMesh } from '@dqcad/kernel';
 import {
   decodeExportBytes,
@@ -765,9 +765,8 @@ export function registerExportRoutes(app: FastifyInstance, deps: ExportRouteDeps
         // 9. Delivered STL header must be the journaled headerText's exact
         // writer rendering (review N1) — a header tamper is refused even
         // with fully consistent hash bookkeeping.
-        if (exportRequest.format === 'stl') {
-          verifyStlHeaderBytes(bytes, exportRequest.headerText);
-        }
+        const deliveredHeaderText =
+          exportRequest.format === 'stl' ? verifyStlHeaderBytes(bytes, exportRequest.headerText) : null;
 
         // 10. Parse + intake the EXACT bytes — the re-imported solid is the
         // only restoration geometry the QC below ever sees.
@@ -1005,14 +1004,9 @@ export function registerExportRoutes(app: FastifyInstance, deps: ExportRouteDeps
           bytesSha256: exportRequest.bytesSha256,
           byteLength: exportRequest.byteLength,
           meshContentHash: exportRequest.meshContentHash,
-          // STL: verified byte-for-byte against the delivered header (step
-          // 9); when the request carried none, the delivered header IS the
-          // writer's deterministic default (step 9 verified exactly that),
-          // so the record states it explicitly.
-          headerText:
-            exportRequest.format === 'stl'
-              ? (exportRequest.headerText ?? EXPORT_STL_HEADER_TEXT)
-              : null,
+          // STL: the text step 9 found in the delivered header, byte for byte
+          // (the writer's default when the request carried none).
+          headerText: deliveredHeaderText,
           reimportMeshHash,
           exportOperationId: exportRequest.exportOperationId,
           caseJournalHash: exportRequest.caseJournalHash,

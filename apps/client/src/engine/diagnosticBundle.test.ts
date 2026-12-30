@@ -94,7 +94,7 @@ describe('diagnosticBundle — local helpers', () => {
 
   it('diagnosticBundleFilename is filesystem-safe (no colons/dots in the timestamp)', () => {
     const name = diagnosticBundleFilename('2026-07-22T12:00:00.000Z');
-    expect(name).toBe('dqcad-diagnostic-2026-07-22T12-00-00-000Z.json');
+    expect(name).toBe('dencad-diagnostic-2026-07-22T12-00-00-000Z.json');
     expect(name).not.toMatch(/[:]/);
   });
 

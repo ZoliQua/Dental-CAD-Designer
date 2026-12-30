@@ -6,7 +6,7 @@ Phase 8 Task 3 (recorded at the Task 7 phase gate). Status: accepted.
 
 Phase 8's mandate includes a "performance pass" (worker-pool tuning, BVH caching,
 render LODs). In most software a perf pass is free to trade a little accuracy for
-speed. In DQ-Dental-CAD it is not: the product is medical-adjacent, and CLAUDE.md's
+speed. In DenCAD it is not: the product is medical-adjacent, and CLAUDE.md's
 overriding rule is *accuracy over speed — a slower correct algorithm always beats a
 faster approximate one*, with two hard invariants that any cache could violate:
 

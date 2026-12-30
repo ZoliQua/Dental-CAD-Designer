@@ -1,4 +1,4 @@
-# 🦷 DQ-Dental-CAD — Implementation Plan
+# 🦷 DenCAD — Implementation Plan
 
 **Standalone dental CAD application: STL/PLY viewing and design of crowns, inlays/onlays, and bridges.**
 
@@ -326,7 +326,7 @@ Open items: [docs/demos/phase-15.md](docs/demos/phase-15.md).
 ## 5. Repository Layout
 
 ```
-dq-dental-cad/
+Dental-CAD-Designer/
 ├── apps/
 │   ├── client/                 # React app
 │   │   └── src/

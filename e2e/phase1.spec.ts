@@ -160,7 +160,7 @@ test.describe.serial('Phase 1 acceptance flow', () => {
 
   test('creates a case', async () => {
     await page.goto('/');
-    await expect(page.getByTestId('app-title')).toHaveText('DQ Dental CAD');
+    await expect(page.getByTestId('app-title')).toHaveText('DenCAD');
 
     await page.getByTestId('open-case-picker-button').click();
     await expect(page.getByTestId('case-picker')).toBeVisible();
@@ -316,7 +316,7 @@ test.describe.serial('Phase 1 acceptance flow', () => {
 
   test('reloads the page and restores the case (scene tree count + names)', async () => {
     await page.reload();
-    await expect(page.getByTestId('app-title')).toHaveText('DQ Dental CAD');
+    await expect(page.getByTestId('app-title')).toHaveText('DenCAD');
     await expect(page.getByTestId('active-case-name')).toHaveText('No case open');
     await expect(page.getByTestId('scene-tree-row')).toHaveCount(0);
 

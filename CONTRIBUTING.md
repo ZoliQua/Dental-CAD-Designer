@@ -1,4 +1,4 @@
-# Contributing to DQ Dental CAD
+# Contributing to DenCAD
 
 Thank you for your interest. Issues, bug reports with a reproducing mesh, and
 pull requests are welcome.

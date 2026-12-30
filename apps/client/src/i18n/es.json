@@ -1,6 +1,6 @@
 {
   "app": {
-    "title": "DQ Dental CAD"
+    "title": "DenCAD"
   },
   "header": {
     "themeToggleToLight": "Cambiar a tema claro",
@@ -903,8 +903,8 @@
   },
   "serverStatus": {
     "offlineTitle": "Modo solo cliente — sin servidor conectado.",
-    "offlineBody": "La importación, la visualización, el análisis y el diseño de restauraciones se ejecutan íntegramente en el navegador. Los casos, el guardado, los archivos y la exportación de fabricación validada por el servidor requieren el servidor local de DQ Dental CAD (npm run dev).",
-    "casePickerOffline": "Los casos se almacenan en el servidor local de DQ Dental CAD, que no es accesible desde este despliegue. Ejecute la aplicación localmente (npm run dev) para crear, abrir y guardar casos.",
+    "offlineBody": "La importación, la visualización, el análisis y el diseño de restauraciones se ejecutan íntegramente en el navegador. Los casos, el guardado, los archivos y la exportación de fabricación validada por el servidor requieren el servidor local de DenCAD (npm run dev).",
+    "casePickerOffline": "Los casos se almacenan en el servidor local de DenCAD, que no es accesible desde este despliegue. Ejecute la aplicación localmente (npm run dev) para crear, abrir y guardar casos.",
     "exportOffline": "Requiere el servidor local: cada archivo de fabricación es revalidado por el servidor antes de su liberación.",
     "archiveOffline": "Requiere el servidor local: los archivos de caso se generan e importan en el servidor."
   },

@@ -1,6 +1,6 @@
 cff-version: 1.2.0
 message: "If you use this software, please cite it as below."
-title: "DQ Dental CAD (Dental-CAD-Designer)"
+title: "DenCAD (Dental-CAD-Designer)"
 abstract: >-
   Standalone dental CAD web application for viewing intraoral scans
   (STL/PLY) and designing crowns, inlays/onlays and bridges, built on a

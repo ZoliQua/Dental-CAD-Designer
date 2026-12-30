@@ -1,7 +1,7 @@
 # Tooth asset format
 
 This document is the format spec for `@dqcad/tooth-library` — read this
-before importing a third-party anatomical tooth library into DQ-Dental-CAD.
+before importing a third-party anatomical tooth library into DenCAD.
 
 ## What is a tooth asset
 

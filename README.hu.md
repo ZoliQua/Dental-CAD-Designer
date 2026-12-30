@@ -1,4 +1,4 @@
-# 🦷 DQ Dental CAD
+# 🦷 DenCAD - Dental CAD Designer
 
 **Önállóan futó fogászati CAD webalkalmazás intraorális szkennek (STL/PLY) megjelenítésére, valamint koronák, inlay/onlay betétek és hidak tervezésére.**
 
@@ -161,13 +161,13 @@ UI-nyelvek: angol, magyar, német, spanyol. Sötét/világos téma CSS custom pr
 
 ## Licenc és hivatkozás
 
-A DQ Dental CAD nyílt forráskódú, az [Apache License 2.0](LICENSE) alatt. Copyright 2026 Dul Zoltán.
+A DenCAD nyílt forráskódú, az [Apache License 2.0](LICENSE) alatt. Copyright 2026 Dul Zoltán.
 
 Szabadon használható, módosítható és továbbadható, zárt forrású és kereskedelmi termékben is, és a vele tervezett restaurátumok is értékesíthetők. Cserébe:
 
 - a [LICENSE](LICENSE) és a [NOTICE](NOTICE) fájlt meg kell tartani minden másolatban és származékos műben;
 - a módosított fájlokat jelölni kell;
-- a projektet **„DQ Dental CAD by Zoltán Dul”** néven, a repóra mutató hivatkozással kell feltüntetni. A szerző neve engedély nélkül nem használható egy termék ajánlására.
+- a projektet **„DenCAD by Zoltán Dul”** néven, a repóra mutató hivatkozással kell feltüntetni. A szerző neve engedély nélkül nem használható egy termék ajánlására.
 
 Publikációban a [CITATION.cff](CITATION.cff) alapján lehet hivatkozni (a GitHubon: „Cite this repository”).
 

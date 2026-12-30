@@ -224,7 +224,7 @@ test.describe.serial('Phase 6 bridge workflow (3-unit posterior demonstration fi
 
   test('creates a case and imports the synthetic target-scan box', async () => {
     await page.goto('/');
-    await expect(page.getByTestId('app-title')).toHaveText('DQ Dental CAD');
+    await expect(page.getByTestId('app-title')).toHaveText('DenCAD');
 
     await page.getByTestId('open-case-picker-button').click();
     await expect(page.getByTestId('case-picker')).toBeVisible();
@@ -420,7 +420,7 @@ test.describe.serial('Phase 6 bridge workflow (3-unit posterior demonstration fi
 
   test('reloads and restores the bridge -- stages + the ACKNOWLEDGED QcReport, zero worker re-runs', async () => {
     await page.reload();
-    await expect(page.getByTestId('app-title')).toHaveText('DQ Dental CAD');
+    await expect(page.getByTestId('app-title')).toHaveText('DenCAD');
     await expect(page.getByTestId('active-case-name')).toHaveText('No case open');
 
     await page.getByTestId('open-case-picker-button').click();

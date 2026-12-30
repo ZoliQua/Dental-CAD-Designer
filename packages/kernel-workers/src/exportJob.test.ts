@@ -75,7 +75,7 @@ describe('exportRestorationMesh — determinism (the replay contract)', () => {
   });
 
   it('a journaled headerText is byte-honoured (different header ⇒ different bytes, same header ⇒ identical)', async () => {
-    const headerText = 'DQ-Dental-CAD; units=mm; crown 11';
+    const headerText = 'DenCAD; units=mm; crown 11';
     const a = await exportRestorationMesh({ ...cube(), format: 'stl', headerText }, ctx);
     const b = await exportRestorationMesh({ ...cube(), format: 'stl', headerText }, ctx);
     const other = await exportRestorationMesh({ ...cube(), format: 'stl' }, ctx);
