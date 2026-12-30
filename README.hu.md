@@ -1,78 +1,108 @@
 # 🦷 DenCAD - Dental CAD Designer
 
-**Önállóan futó fogászati CAD webalkalmazás intraorális szkennek (STL/PLY) megjelenítésére, valamint koronák, inlay/onlay betétek és hidak tervezésére.**
+**Böngészőben futó fogászati CAD. Szájszkennek (STL/PLY) megnyitására, valamint koronák, inlayek, onlayek és hidak tervezésére készült.**
 
 🇬🇧 *English description: [README.md](README.md)*
 
-**Licenc:** [Apache 2.0](LICENSE) · **Szerző:** Dul Zoltán · **Technikai dokumentáció (angol):** [docs/TECHNICAL.md](docs/TECHNICAL.md) · **Hivatkozás:** [CITATION.cff](CITATION.cff)
+**Licenc:** [Apache 2.0](LICENSE) · **Szerző:** Dul Zoltán · **Technikai dokumentáció (angol):** [docs/TECHNICAL.md](docs/TECHNICAL.md) · **Biztonság:** [SECURITY.md](SECURITY.md#magyar-összefoglaló) · **Hivatkozás:** [CITATION.cff](CITATION.cff)
 
-A DQ ökoszisztéma része; önállóan fut, és úgy készül, hogy később modulként integrálható legyen a React-Odontogram-Modul és a React-Dental-CBCT-Viewer mellé.
+> **A pontosság fontosabb a sebességnél.** Minden geometriai eredménynek klinikailag megbízhatónak kell lennie. Egy hosszú számítás folyamatjelzővel elfogadható. Egy észrevétlenül hibás margóvonal nem.
 
-> **Vezérelv: pontosság a sebesség előtt.** Minden geometriai eredménynek klinikailag megbízhatónak kell lennie. Egy hosszú számítás folyamatjelzővel elfogadható; egy csendben hibás preparációs határvonal nem.
+## Mire való, és ki ne használja még
 
-> **Állapot: MVP-szinten funkcionálisan kész és béta-kész.** A [`PLAN.md`](./PLAN.md) összes eredetileg tervezett fázisa (0–8) elkészült, az MVP utáni 9–15. fázissal együtt — a teljes út a szken importjától a restaurátum megtervezésén és a QC-n át a gyártási átadásig, plusz egy megszilárdító fázis. A repóban minden eredmény **fixture-alapon bizonyított**: az átvétel szintetikus, zárt alakú fixture-ökön van igazolva. A valós intraorális szkeneken való certifikáció és egy technikus-béta a nyitott, folyamatban lévő tételek. Ez nem minősített orvostechnikai eszköz (lásd [Jogi nyilatkozat](#jogi-nyilatkozat)).
+A DenCAD a szerző saját munkájához és fogtechnikai laboroknak készül. A szkentől végigvisz a teljes tervezésen: margóvonal, behelyezési tengely, belső felület, anatómia, kontaktok, minőségellenőrzés (QC), végül a gyártáshoz szükséges fájl.
 
-## Funkciók
+**Betegmunkára még nem alkalmas.**
 
-- **Import** — STL (bináris + ASCII) és PLY (bináris LE/BE + ASCII), mesh-előfeldolgozó pipeline-nal (csúcspont-összevonás, degenerált háromszögek eltávolítása, orientáció-javítás, statisztikák), kötelező mértékegység-megerősítéssel (az STL nem hordoz mértékegységet), és egy megkeményített parserrel, amely a hibás/rosszindulatú fájlokat elutasítja ahelyett, hogy lefagyna vagy összeomlana
-- **Teljes 3D nézegető** — forgatás/mozgatás/nagyítás, szabványos nézetek, árnyalási módok, drótváz, kijelölés, jelenetfa; a render-only decimált LOD-másolatok reszponzívan tartják a felületet anélkül, hogy valaha a Float64 mérvadó adathoz nyúlnának
-- **Elemzőeszközök** — pont-pont mérések (BVH-gyorsítással), felület-felület távolság-hőtérképek, keresztmetszetek kitöltött záró felületekkel és SVG-exporttal
-- **Mesh-javítás** — komponensek eltávolítása, non-manifold élek szétválasztása, kis lyukak tömése — mindig kifejezett felhasználói megerősítéssel, soha nem csendben
-- **Geometriai kernel** — halfedge topológia, diszkrét görbület (átlag-, Gauss-, főgörbületek), geodetikus utak, a mesh felületére illesztett köbös spline-ok, SDF-offszetek, marching cubes, és garantáltan manifold boole-műveletek
-- **Restaurátum-tervezés** — eset-előkészítés FDI-fogtérképpel; preparációs határvonal (κ2 gerinc automatikus felismerése + teljes kézi szerkesztő); behelyezési tengely élő alámenős-hőtérképpel; és a teljes tervezési pipeline **koronákra, inlay/onlay betétekre és hidakra** (belső/cementrés-felület, anatómia-elhelyezés, RBF-morfolás, héj-boole, szabadkézi szobrászat; hidaknál per-pillér illeszkedés, pontic ínyi felület és terület-kapuzott összekötők) — mind verziózott, checksummal ellenőrzött klinikai anyagprofilok alapján, amelyek esetenként egy élő **anyagválasztóval** (standard cirkónia, lítium-diszilikát / e.max) választhatók, és a vastagsági és összekötő-minimumaik közvetlenül a QC-kapukba kerülnek
-- **QC-kapuk** — vízzáróság, manifoldság, önátmetszések (valódi geometriai ellenőrzés: BVH-gyorsított háromszög–háromszög metszésvizsgálat a teljes mesh-en, nem topológiai proxy), minimális falvastagság, széli záródás eltérése, beültetési penetráció, összekötő-keresztmetszet, pontic ínytávolság, csúcslefedettség, varrat-diéderszög. A kapuk blokkolják az exportot; a szerkezeti kapuk (vízzáróság/manifoldság/önátmetszés) soha nem vehetők tudomásul, a lágy kapuk tudomásulvétele pedig naplózott — sosem csendes megkerülés
-- **Gyártási export és átadás** — determinisztikus vízzáró bináris STL (topológiából igazolt kifelé mutató normálisok, dokumentált Float32-szűkítési korlát) és opcionális PLY; egy **QC-nyomonkövethetőségi dokumentum** (sémaellenőrzött JSON + PDF-kész HTML négy nyelven), amely rögzíti minden kapu eredményét, a paramétereket, a profilverziót, a kernelverziót és a napló-hasht; valamint egyfájlos **eset-archívum** (szkenek + napló + beállítások) integritás-manifesttel, támogatáshoz és labor-közti átadáshoz
-- **Független szerveroldali újravalidálás** — a backend újraparse-olja **pontosan az exportált bájtokat**, a Node-kernellel újrafuttatja az összes QC-kaput a szerveroldalon feloldott (registry-hez rögzített) küszöbökkel, és csak tiszta átmenetre adja ki a fájlt; bármely kliens/szerver eltérés kemény hiba diagnosztikai csomaggal. Azokat a kapukat, amelyeket a szerver nem tud a bájtokból újraszámolni, *kliens-attesztáltként* jelöli — sosem teljes tekintélyű átmenetként
-- **Esetmentés és helyreállítás** — teljes tervezésilépés-napló (visszavonás/újra, bármely lépésnél újranyitható), tartalomcímzett, megváltoztathatatlan szkentárolás, és összeomlás-biztos helyi automatikus mentés állapot-azonos helyreállítással tisztátalan leállás után
-- **Produktivitás és robusztusság** — billentyűparancsok + parancspaletta egyetlen akció-regiszteren, első indítású bevezető túra, telemetria-mentes / PHI-mentes helyi hibajelentő csomag, és helyi egyfelhasználós hitelesítés minden módosító útvonalra
+- Még egyetlen vele tervezett koronát sem martak ki és próbáltak be. **Addig labor ne használja betegnél.** Lásd: [Marás előtt](#marás-előtt).
+- Valódi *preparált* fogon nincs igazolva. Az eredményei mesterséges tesztmodelleken bizonyítottak, és néhány preparálatlan fogon mértek.
+- Nem minősített orvostechnikai eszköz. Lásd: [Jogi nyilatkozat](#jogi-nyilatkozat).
 
-## Architektúra
+Ma arra használható, hogy kipróbáld a munkamenetet, szkeneket nézz meg, mérj és javíts, vagy a programot teszteld és fejleszd.
 
-```
-React UI héj (panelek, i18n, téma)
-        │  zustand snapshotok
-Engine (imperatív TS — SceneManager / ToolManager / CaseStore, Three.js, Float32 render-másolatok)
-        │  Comlink RPC, transferable bufferek
-Geometriai workerek (Web Worker pool)
-   ├─ kernel  — tiszta TypeScript, Float64: halfedge, görbület, geodetikus utak, spline-ok, BVH
-   ├─ manifold-3d (WASM) — boole-műveletek, javítás, garantáltan manifold kimenetek
-   └─ io      — STL/PLY beolvasás és kiírás
-        │  REST + WebSocket
-Node.js backend (Fastify + Prisma + SQLite) — esetek, fájlok, fogkönyvtár,
-független export-újravalidálás ugyanazzal a kernellel
-```
+## Mi működik ma
 
-### A repó felépítése
+- **Szkenek.** STL- és PLY-fájlok importálása, 3D megjelenítés, igazítás, mérés, két felület összehasonlítása, keresztmetszet és kisebb hibák javítása. A javítást mindig neked kell jóváhagynod.
+- **Koronák.** Mind a hét lépés, az előkészített csonktól a QC-ig. Mart koronánál kiválasztod a marót, és a program ott bővíti a belső felületet, ahová a maró nem fér be.
+- **Inlayek és onlayek.** Belső felület, okkluzális felület, kontaktok, csücsökfedés és QC.
+- **Hidak.** Az eset saját szkenjeiből: pillérek közös behelyezési tengellyel, hídtagok, összekötők és QC.
+- **Anyagok.** Cirkónia és lítium-diszilikát (e.max). A legkisebb vastagság és az összekötők keresztmetszete a választott anyagból jön.
+- **Export.** Bináris STL vagy PLY, mellé QC-dokumentum a nyilvántartáshoz. A helyi szerver még egyszer ellenőrzi pontosan azt a fájlt, amelyet megkapsz.
+- **Esetek.** Mentés, visszavonás és újra, helyreállítás összeomlás után, és archívumfájl az eset továbbadásához.
+- **Nyelvek.** Angol, magyar, német és spanyol. A fogszámozás FDI szerinti.
 
-| Útvonal | Tartalom |
-|---|---|
-| `apps/client/` | React UI + imperatív engine (Three.js csak itt él) |
-| `apps/server/` | Fastify + Prisma + SQLite; export-újravalidálás |
-| `packages/kernel/` | Float64 geometriai mag — tiszta TS, se DOM, se Three.js |
-| `packages/kernel-workers/` | Worker belépési pontok (Comlink), böngésző és Node |
-| `packages/io/` | STL/PLY parserek/kiírók — tiszta TS |
-| `packages/cad-pipeline/` | Restaurátum-tervezési lépések + QC-kapuk |
-| `packages/clinical-profiles/` | Verziózott anyagprofilok (JSON, sémaellenőrzött) |
-| `packages/tooth-library/` | Programmal generált fog-anatómia (verziózott assetek) |
-| `packages/traceability/` | QC nyomonkövetési dokumentum (JSON-séma + HTML) |
-| `packages/shared-types/` | CaseDocument, Operation, QcReport |
+A fejlesztés története a [`PLAN.md`](PLAN.md) fájlban van (0–15. fázis), a mért eredmények és a nyitott kérdések a [`docs/demos/`](docs/demos/) mappában, a geometriai kernel (most 0.48.0) változásai a [`docs/CHANGELOG-kernel.md`](docs/CHANGELOG-kernel.md) fájlban. Ezek angol nyelvűek.
 
-## Dokumentáció
+### Minőségellenőrzés
 
-- [**Technikai dokumentáció**](docs/TECHNICAL.md) (angol): a kernel, a korona-, inlay/onlay- és hídfolyamat, az offsetek és hibakorlátaik, a pontikok és konnektorok validálása, minden QC-kapu, a szerveroldali újravalidálás, és hogy mi bizonyított és mi nem.
-- [`PLAN.md`](./PLAN.md): fázisok, átvételi kritériumok, klinikai adatmodell.
-- [`docs/adr/`](docs/adr/): architekturális döntések.
-- [`docs/demos/`](docs/demos/): fázisonként a mért átvételi eredmények és a nyitott tételek.
-- [`docs/CHANGELOG-kernel.md`](docs/CHANGELOG-kernel.md): minden kernelverzió és az általa okozott numerikus változás.
+Minden tervnek át kell mennie egy sor ellenőrzésen, ezek a kapuk. Ha egy kapu elbukik, az export le van tiltva.
+
+| Kapu | Mit ellenőriz | Hol |
+|---|---|---|
+| `watertight`, `manifold`, `selfIntersection` | a test zárt, egyetlen szabályos test, és nem metszi önmagát | mindenhol |
+| `minWallThickness` | a fal elég vastag az anyaghoz. Koronánál a kész, megformázott koronán mér | mindenhol |
+| `marginFit` | a belső felület a margóvonalon végződik | mindenhol |
+| `seating` | a pótlás nem vág bele a preparációba | mindenhol |
+| `cementGap` | a belső felület tartja a tervezett cementrést | korona |
+| `toolAccess` | mennyi anyagot hagyna benn a maró | mart korona |
+| `contact` | a kontaktok a szomszédokkal és az antagonistával | korona, inlay, onlay |
+| `connectorCrossSection`, `ponticRelief` | az összekötő keresztmetszete; a hídtag távolsága az ínytől | híd |
+| `seamDihedral` | sima átmenet a fog felé | inlay, onlay |
+| `cuspCoverageThickness` | vastagság a fedett csücskök felett | onlay |
+
+- Az első hármat soha nem lehet átlépni. A többinél a hibát tudomásul veheted. Ezt a program rögzíti, és a QC-dokumentumba is beírja. A fájl ezután exportálható, **pedig a kapu elbukott**.
+- Ha egy kapu helyettesítő adaton mért, például mert a szomszéd fog nem volt kijelölve, mindig elbukik, amíg tudomásul nem veszed.
+- A szerver a `contact`, a `connectorCrossSection` és a `ponticRelief` értékét nem tudja újraszámolni az exportált fájlból. A böngészőben mért értékeket használja, és ezt a QC-dokumentum is jelzi.
+
+Hogy melyik kapu pontosan mit mér, és mi a határértéke: [technikai dokumentáció](docs/TECHNICAL.md#8-qc-gates) (angol).
+
+## Marás előtt
+
+**A mart korona gépen nem bizonyított.** Mielőtt marnál:
+
+- A szerzőnek még próbakoronákat kell marnia, és ellenőriznie kell a felfekvésüket. Addig labor ne használja.
+- Valódi *preparált* fog nem állt rendelkezésre. A valódi mérések egyetlen ív preparálatlan 11-es, 12-es és 21-es fogán készültek.
+- A CAM-szoftver és ez a program közül csak az egyik kompenzálhat a maróra. Ha mindkettő megteszi, a belső felület kétszer bővül.
+- A cirkónia 1,10–1,40-es nagyítási tartománya helykitöltő érték. Ellenőrizd a tömbjeid címkéjén.
+- **A `contact` kapu nem látja a szabadkézi formázást és a vékony falak automatikus vastagítását.** Az előttük mért értékeket tartja meg, és a szerver sem tudja újraszámolni őket. A kontaktok közelében végzett minden változtatás után szemmel is ellenőrizd a kontaktokat.
+- Néhány éles margósarkot, a margón túl kidomborodó preparációt és megdőlt hídpillért a program elutasít.
+- Durva voxelfelbontásnál a `cementGap` kapu elbukhat. Hagyd a felbontást 20 µm-en.
+- A preparálatlan fogak az 1,0 mm-es maróval nem teljesítik a `toolAccess` 25 µm-es határát.
+- A `cementGap` és a `toolAccess` a margó 0,2 mm-es körzetében semmit sem mér.
+- Az onlayeknél megmaradt egy régi hiba: a margó közelében a belső felület egyes részei a fogon belül vannak, legfeljebb 0,27 mm mélyen.
+- A hidaknál nincs `cementGap` kapu, nincs `toolAccess` kapu, és nincs kompenzáció a maróra.
+
+Részletek és számok: [docs/demos/phase-15.md](docs/demos/phase-15.md#known-limits) (angol).
+
+Ami még hátravan: próbakoronák, valódi szkenek preparált fogakról (korona, kavitás, többpilléres híd), próba 2–3 technikussal, és több felhasználót kezelő bejelentkezés, mielőtt bármilyen szerver kikerülhetne a hálózatra.
+
+## Egy korona lépésről lépésre
+
+Előbb indítsd el a programot ([Első lépések](#első-lépések)), és nyisd meg a `http://localhost:5173` címet. A vastag betűs szavak a képernyő feliratai.
+
+1. **Nyiss egy esetet.** Kattints az **Eset megnyitása…** gombra, írj be egy nevet, majd **Létrehozás**.
+2. **Importáld a szkeneket.** Húzd a fájlokat a panelre, vagy kattints a **Fájlok tallózása…** gombra. Az STL nem tárol mértékegységet. A program csak akkor kérdez rá (**Mértékegység megerősítése**), ha a méret gyanús, ezért a **Határoló doboz (mm)** értékét mindig nézd meg. Ezután a **Hozzáadás a jelenethez mint** listában válassz szerepet: **Felső állcsont**, **Alsó állcsont**, **Csonk / munkamodell**, **Antagonista** vagy **Íny**.
+3. **Válaszd ki az anyagot** az **Anyag** listában.
+4. **Hozd létre a pótlást.** A **Pótlások** résznél válaszd a **Korona** típust, a fogat és a **Célszkennelés** mezőben a szkent, majd **Pótlás létrehozása**.
+5. **Rajzold meg a margót.** A **Margóvonal** résznél kattints a **Margó szerkesztése** gombra. Használd az **Automatikus javaslat** vagy a **Kézi rajzolás** gombot, igazítsd kézzel a pontokat, majd **Margó megerősítése**. A javaslat csak kiindulás: nézd végig körben.
+6. **Állítsd be a tengelyt.** A **Behelyezési tengely** résznél **Indítás**, majd **Tengely automatikus javaslata**. Az alámenős részeket az **Alávágási hőtérkép megjelenítése** mutatja. Végül **Tengely megerősítése**.
+7. **Készítsd elő a csonkot.** A **Korona tervezés** résznél **Korona tervezés indítása**, majd az **1 · Előkészített csonk** lépésben **Csonk előkészítése**.
+8. **Építsd meg a belső felületet.** A **2 · Belső felület (cementrés)** lépésben válaszd a **Marás** vagy a **Nem marás** lehetőséget. Marásnál válaszd ki a **Maró** mezőben a szerszámot, írd be a **Nagyítási tényező** értékét a tömb címkéjéről, ha az anyag kéri, majd **Legyen ez a maró**. Ezután **Belső felület építése**. Valódi szkenen ez percekig tart.
+9. **Jelöld ki a szomszédokat.** A **Szomszédok az eset szkenjeiből** résznél mindkét oldalon kattints a **Kijelölés az ívszkenen** gombra, majd a szomszéd fog közepére. A szemközti állcsonthoz jelöld be **A szemközti ívszken használata antagonistaként** lehetőséget.
+10. **Formáld meg a koronát.** **Automatikus elhelyezés** (3. lépés), **Morfing futtatása** (4. lépés), **Héj építése** (5. lépés). A **6 · Szabadkézi formázás** nem kötelező.
+11. **Ellenőrizd.** A **7 · Minőségellenőrzés** lépésben **QC kapuk futtatása**, és olvass el minden elbukott kaput. Ha változtatsz a koronán, futtasd újra.
+12. **Exportálj.** Az **Export és gyártási átadás** résznél válaszd ki a **Fájlformátum** értékét, majd **Export és szerveroldali ellenőrzés**. Ezután **Kiadott fájl letöltése** és **Nyomonkövethetőségi dokumentum megtekintése (HTML)**.
+
+**Tipp:** a belső felületet (8. lépés) *a szomszédok kijelölése* (9. lépés) *előtt* építsd meg. Egy valódi fogon ez akár háromszor gyorsabb volt, ugyanazzal az eredménnyel. Esetenként egyetlen mérés készült, az ok nem ismert.
+
+Az inlay, az onlay és a híd ugyanígy indul, utána saját panelje van: **Inlay / onlay tervezés** és **Híd tervezése**. Hídnál minden pillér margóját és egy közös tengelyt kell megerősíteni. A hídpanel **Demó mód** gombja egy mintahidat mutat, nem a te esetedet, és azt soha nem lehet exportálni.
 
 ## Első lépések
 
-### Előfeltételek
+Ezek kellenek hozzá:
 
-- Node.js **>= 23.6** (lásd `engines.node` a `package.json`-ban)
-- [Git LFS](https://git-lfs.com/) — a `test-fixtures/**/*.stl` és `*.ply` fájlok LFS-ben tárolódnak; futtasd egyszer a `git lfs install`-t, majd klónozz normálisan (vagy `git lfs pull`, ha az LFS telepítése előtt klónoztál)
-
-### Telepítés
+- Node.js **23.6 vagy újabb**
+- [Git LFS](https://git-lfs.com/). A `test-fixtures/` szkenjei ezzel vannak tárolva. Klónozás előtt futtasd egyszer a `git lfs install` parancsot, vagy utána a `git lfs pull` parancsot.
 
 ```bash
 git clone https://github.com/ZoliQua/Dental-CAD-Designer.git
@@ -81,83 +111,88 @@ npm install
 npm run dev
 ```
 
-Az `npm install` lefuttatja az `apps/server` `postinstall` lépését (`prisma generate`). A szerver SQLite fejlesztői adatbázisa az első indításkor automatikusan létrejön: az `npm run dev` létrehozza az `apps/server/.env` fájlt az `.env.example`-ből, ha hiányzik, és lefuttatja a `prisma migrate deploy`-t az API indulása előtt — friss klónon nincs szükség kézi migrációra.
+Ezután nyisd meg a `http://localhost:5173` címet. Az első indítás magától létrehozza az `apps/server/.env` beállításfájlt és az adatbázist.
+
+Az esetek és a szkenek a saját gépeden maradnak, az `apps/server/prisma/dev.db` adatbázisban és az `apps/server/data/` mappában. Nincsenek titkosítva, és biztonsági mentés sem készül róluk. Mielőtt betegadattal dolgoznál, olvasd el a [SECURITY.md](SECURITY.md#magyar-összefoglaló) fájlt.
+
+## Telepítés webre, szerver nélkül
+
+A böngészős rész szerver nélkül is kitehető egy statikus tárhelyre. Vercelhez a repó tartalmazza az [`apps/client/vercel.json`](apps/client/vercel.json) fájlt; a projekt **Root Directory** beállítása legyen `apps/client`.
+
+Ha a `GET /api/health` kérésre nem válaszol szerver, a program ezt egy sávban jelzi, és szerver nélküli módban működik:
+
+- **Működik a böngészőben:** import, megjelenítés, mérés, javítás és a pótlások tervezése. A program nem tölti fel a szkeneket.
+- **Nem működik:** esetek megnyitása és mentése, esetarchívum és gyártási export. Fájlt a program csak a szerver ellenőrzése után ad ki. A fogkönyvtár is a szerveren van, ezért helyette egy egyszerű, beépített fogforma jelenik meg.
+- **Semmi nem mentődik.** Az oldal bezárásával a munka elvész.
+
+**Magát a szervert soha ne tedd ki az internetre.** Egy gépre és egy felhasználónak készült, a hozzáférési tokent minden programnak odaadja, amely eléri, és betegek szkenjeit tárolja ([ADR-020](docs/adr/020-local-single-user-auth.md), [SECURITY.md](SECURITY.md#magyar-összefoglaló)).
+
+## Fejlesztőknek
 
 ### Parancsok
 
 ```bash
-npm run dev               # kliens + szerver + workerek (Vite az 5173-on, API a 4100-on)
-npm run build             # produkciós build (minden workspace)
-npm test                  # teljes Vitest teszthalmaz (kernel, io, pipeline, szerver)
-npm run test:kernel       # csak kernel — a leggyorsabb kör geometriai munkához
-npm run test:golden       # golden-fájl regressziós tesztek (test-fixtures Git LFS-ből)
-npm run test:e2e          # Playwright tervezési-folyamat tesztek (chromium)
+npm run dev               # kliens és szerver (Vite: 5173, API: 4100)
+npm run build             # a kliens éles buildje
+npm test                  # az összes Vitest-projekt
+npm run test:kernel       # csak a kernel, a leggyorsabb kör geometriai munkához
+npm run test:golden       # golden fájlok és naplóvisszajátszás (Git LFS kell hozzá)
+npm run test:real-scan    # koronatervezés a valódi szkeneken (percek)
+npm run test:fuzz         # az STL/PLY-beolvasó fuzz tesztje
+npm run test:e2e          # Playwright, a valódi felületen át (Chromium)
 npm run lint && npm run typecheck
 ```
 
-A fixture-ök a `test-fixtures/` mappában élnek (Git LFS). Ha a golden tesztek „Git LFS pointer file" hibával buknak, futtasd a `git lfs pull`-t. Az `npm run test:e2e` saját `npm run dev` példányt indít, hacsak nem fut már egy a `http://localhost:5173` címen.
+Ha egy golden teszt „Git LFS pointer file” hibát jelez, futtasd a `git lfs pull` parancsot. Az e2e tesztek maguk indítják az `npm run dev` parancsot, hacsak az 5173-as porton nem válaszol már egy szerver. A `DQCAD_E2E_PORT` másik kliensportot ad meg.
 
-## Telepítés webre (csak kliens mód)
+### Architektúra
 
-A kliens önállóan, statikus oldalként is telepíthető — a repó tartalmazza az `apps/client/vercel.json` fájlt Vercelhez (a projekt **Root Directory** beállítása legyen `apps/client`; a telepítési lépés a repó gyökerében futtatja az `npm ci`-t, hogy a workspace-csomagok feloldódjanak).
+```
+React felület (panelek, nyelvek, téma)             apps/client/src/ui
+        │  zustand pillanatképek
+Engine (imperatív TypeScript, Three.js)            apps/client/src/engine
+        │  Comlink, átadható pufferek
+Web Workerek                                       packages/kernel-workers
+   ├─ kernel        Float64 geometria, tiszta TypeScript
+   ├─ manifold-3d   boole-műveletek (WASM), a kernelen keresztül
+   └─ io            STL/PLY olvasás és írás
+        │  REST
+Helyi szerver (Fastify, Prisma, SQLite)            apps/server
+   esetek, fájlok, fogkönyvtár, az exportok újraellenőrzése ugyanazzal a kernellel
+```
 
-Egy statikus telepítésnek **nincs backendje**. Induláskor a kliens lekérdezi a `GET /api/health` végpontot; ha nem válaszol szerver, egyértelműen jelzett **csak kliens módba** vált:
+| Útvonal | Tartalom |
+|---|---|
+| `apps/client/` | React felület és engine. A Three.js csak itt használható |
+| `apps/server/` | Helyi API, tárolás és az exportok újraellenőrzése |
+| `packages/kernel/` | Geometriai mag: nincs benne DOM és Three.js |
+| `packages/kernel-workers/` | Worker belépési pontok böngészőhöz és Node-hoz |
+| `packages/io/` | STL/PLY olvasók és írók |
+| `packages/cad-pipeline/` | A pótlások lépései és a QC-kapuk |
+| `packages/clinical-profiles/` | Anyagok és marók (JSON, verziózva, ellenőrzőösszeggel) |
+| `packages/tooth-library/` | Foganatómia, a projekt saját kódja állítja elő |
+| `packages/traceability/` | A QC-dokumentum (JSON-séma és HTML) |
+| `packages/shared-types/` | Esetdokumentum, műveletek, QC-jelentés |
+| `test/`, `e2e/`, `test-fixtures/` | Golden tesztek, böngészős tesztek, tesztadatok |
 
-- **Teljesen a böngészőben működik:** STL/PLY import és előfeldolgozás, a 3D nézegető, mérések, hőtérképek, metszetek, görbület, javítás és restaurátum-tervezés — a Float64 kernel és a manifold-3d WASM Web Workerekben fut.
-- **Letiltva, látható indoklással:** esetek (megnyitás/létrehozás/mentés), eset-archívumok és a gyártási export — gyártási fájl csak azután adható ki, hogy a szerver újraellenőrizte pontosan a kiadott bájtokat, így szerver nélkül nem adható ki.
+### Alapelvek
 
-A szerver szándékosan **nem** telepíthető így a nyilvános internetre: loopbackre kötött, helyi egyfelhasználós szolgáltatás, amelynek hitelesítési bootstrap végpontja bárkinek kiadja a tokent, aki eléri ([ADR-020](docs/adr/020-local-single-user-auth.md)), és betegszkeneket tárol. Távoli felhasználók kiszolgálásához előbb valódi többfelhasználós hitelesítés kell. A teljes alkalmazáshoz futtasd helyben: `npm run dev`.
+- **Float64 a kernelben.** Float32 csak a megjelenített másolatokban és az exportált STL-ben van, amelynek a kerekítési hibáját a program megméri.
+- **Determinisztikus.** Azonos bemenet, paraméterek és kernelverzió bitre azonos eredményt ad.
+- **Naplózott.** Minden geometriát módosító művelet bekerül a naplóba, a paramétereivel és a hash-eivel. A CI rögzített naplókat játszik vissza, és összeveti a hash-eket.
+- **A QC-kapuk letiltják az exportot,** és a szerver újra ellenőrzi pontosan az exportált bájtokat. Ha a kliens és a szerver eltér, az hiba, nem figyelmeztetés.
+- **A hibakorlátok dokumentáltak.** Az a kapu, amelynek nincs érvényes mérése, elbukik.
+- **Nincs csendes módosítás.** A mértékegység átváltását és a javítást neked kell jóváhagynod, és bekerül a naplóba.
 
-## Mérnöki alapelvek
+Bővebben, angolul: [technikai dokumentáció](docs/TECHNICAL.md), [architekturális döntések](docs/adr/), [`CLAUDE.md`](CLAUDE.md) (mérnöki szabályok).
 
-- **Float64 mindenhol a kernelben.** Float32 csak a render-másolatokban létezik. A preparált csonkok ~10 mm-es objektumok 50 µm-es részletekkel; a láncolt Float32-műveletek látható hibát halmoznak fel.
-- **Determinizmus.** Azonos bemenetek + paraméterek + kernelverzió ⇒ bitre azonos kimenetek. Nincs seed nélküli véletlenszerűség, nincs óraidő a számításokban.
-- **Naplózott műveletek.** Minden destruktív művelet rögzítésre kerül (név, paraméterek, bemeneti/kimeneti hash-ek); a napló visszajátszása azonos hash-eket ad — CI ellenőrzi.
-- **A QC-kapuk blokkolják az exportot.** Vízzáróság, manifoldság, önátmetszések, minimális falvastagság, összekötő-keresztmetszet, széli záródás eltérése, beültetési penetráció, pontic ínytávolság, csúcslefedettség, varrat-diéderszög. A lágy kapuk naplózott figyelmeztetéssel tudomásul vehetők; a szerkezeti kapuk soha nem — és semmit nem kerülünk meg csendben.
-- **Kettős validálás pontosan a bájtokon.** A szerver újraparse-olja az exportált fájlt, a Node-kernellel újrafuttatja az összes QC-kaput a registry-hez rögzített küszöbökkel, és csak tiszta átmenetre adja ki; az eltérés kemény hiba. Bármely, a bájtokból nem újraszámolható kaput *kliens-attesztáltként* jelöl — sosem teljes tekintélyű átmenetként.
-- **Dokumentált hibakorlátok.** Minden közelítő algoritmus (SDF-offszetek, marching cubes) dokumentálja a hibakorlátját, és megjeleníti a QC-riportban; a mérési hibák „fail closed" módon buknak (egy érvényes minta nélküli kapu bukik, sosem megy át egy segédértéken).
-- **Nincs csendes adatmódosítás vagy adatvesztés.** A mértékegység-átskálázás, mesh-javítás és normális-átfordítás kifejezett megerősítést és naplóbejegyzést igényel; az automatikus mentés/helyreállítás és az esetmentés védve van a keresztezett-eset felülírás és a tisztátalan leállás okozta vesztés ellen.
+## Biztonság
 
-Lásd a [`PLAN.md`](./PLAN.md)-t a fázisokhoz, átvételi kritériumokhoz és a klinikai adatmodellhez, valamint a [`CLAUDE.md`](./CLAUDE.md)-t a teljes mérnöki invariánsokhoz.
+A sebezhetőséget privát módon jelentsd, és soha ne csatolj betegtől származó szkent. Hogy ezt hogyan teheted meg, és mitől véd vagy nem véd a helyi szerver: [SECURITY.md](SECURITY.md#magyar-összefoglaló).
 
-## Ütemterv
+## Közreműködés
 
-Az összes tervezett fázis elkészült; az alkalmazás MVP-szinten funkcionálisan kész és béta-kész.
-
-| Fázis | Tartalom | Állapot |
-|---|---|---|
-| 0 | Alapozás: monorepo, nézegető héj, szerver, worker pool, manifold WASM, CI | ✅ kész |
-| 1 | Import és nézegető (M1 „Megbízható nézegető") | ✅ kész |
-| 2 | Geometriai kernel mag: hash-elés, halfedge, görbület, geodetikus utak, spline-ok, offszetek | ✅ kész |
-| 3 | Eset-előkészítés, preparációs határvonal, behelyezési tengely (M3 „Határvonal-mester") | ✅ kész |
-| 4 | Koronatervezés (M4 „Első korona") | ✅ kész |
-| 5 | Inlay / onlay | ✅ kész |
-| 6 | Híd (M6 „Többtagú") | ✅ kész |
-| 7 | Export és gyártási átadás (M7 „Átadás") | ✅ kész |
-| 8 | Csiszolás és megszilárdítás | ✅ kész |
-| 9 | Tervezés az eset valódi geometriáján (M9 „Case-true", [ADR-022](docs/adr/022-design-inputs-from-the-case-geometry-provenance.md)) | ✅ kész — nyitott tételek: [docs/demos/phase-9.md](docs/demos/phase-9.md) |
-| 10 | A korona a valódi szkenen (M10, [ADR-023](docs/adr/023-closed-prep-die-from-an-open-scan-and-cervical-fit.md)) | ✅ kész — nyitott tételek: [docs/demos/phase-10.md](docs/demos/phase-10.md) |
-| 11 | A könyvtári sablon valódi margókon (M11, [ADR-024](docs/adr/024-fold-free-emergence-outline-and-axis-tie-break.md)) | ✅ kész — nyitott tételek: [docs/demos/phase-11.md](docs/demos/phase-11.md) |
-| 12 | A könyvtári sablon illesztése valódi margóra (M12, [ADR-025](docs/adr/025-continuous-outline-height-and-adaptive-cervical-ring.md)) | ✅ kész — nyitott tételek: [docs/demos/phase-12.md](docs/demos/phase-12.md) |
-| 13 | Ellenőrzött kontaktok és illesztési tartalék a valódi koronán (M13, [ADR-026](docs/adr/026-verified-contact-targets-and-ring-split-tolerance.md)) | ✅ kész — nyitott tételek: [docs/demos/phase-13.md](docs/demos/phase-13.md) |
-| 14 | A korona magassága a szomszédokból, a kontakt a klinikai sávjában (M14, [ADR-027](docs/adr/027-crown-height-from-the-neighbours-occlusal-level.md)) | ✅ kész — nyitott tételek: [docs/demos/phase-14.md](docs/demos/phase-14.md) |
-| 15 | Marószerszám-kompenzáció; a belső felület hullámos margón (M15, [ADR-028](docs/adr/028-milling-tool-compensation-of-the-intaglio.md), [ADR-029](docs/adr/029-the-intaglio-follows-a-wavy-margin.md)) | ✅ szoftveresen kész, **gépen nem bizonyított** — nyitott tételek: [docs/demos/phase-15.md](docs/demos/phase-15.md) |
-
-**Az MVP óta:** élő többanyagos anyagválasztó (cirkónia / e.max), valódi geometriai önátmetszés QC-kapu (a korábbi manifold-topológiai proxy helyett — kernel 0.27.0), és csak kliens módú statikus webes telepítés. A 9. fázis 1. feladata ([ADR-022](docs/adr/022-design-inputs-from-the-case-geometry-provenance.md)) óta a QC-bemenetek jelölik a származásukat. A helyettesítő bemeneteket a felület jelzi, és az ezeken mért QC-kapu tudomásulvételig nem mehet át. A 3. feladat (kernel 0.28.0) óta a korona és az inlay szomszédjai oldalanként egy kattintással rögzíthetők az eset saját ívszkenjéből. Megerősítés után a szemközti ívszken a korona antagonistája lehet. A proximális kontakt kaput így a páciens geometriáján mérjük. Az onlay lefedési síkja továbbra is jelzett helyettesítő. A 4. feladat óta a felület megmutatja a fog fogkönyvtári anatómiáját: ellenőrzötten, a forrás megjelölésével. A beépített sablon helyett kiválasztható, de amíg nincs a margóhoz illesztve, kísérleti. Az 5. feladat (kernel 0.29.0) óta a fogatlan gerinc csúcsvonalát az íny-szkenből illesztjük. A 6. feladat (kernel 0.30.0) óta a híd az esetből épül: a preparált szkenből, a megerősített szélekből, a közös tengelyből és az íny-szkenből. A rögzített demonstrációs híd ettől kezdve explicit demó mód, amelynek QC-je mindig zártan elbukik, így soha nem exportálható. A 7. feladat (kernel 0.31.0) a valódi felületen végigfutó e2e-kkel zárja a fázist, és javítja a közel egysíkú lapokon jelentett hamis önmetszéseket. A 10–14. fázis (kernel 0.32–0.45) óta a korona a teljes, nyitott ívszkenen is végigtervezhető: a szkenből zárt, tanúsított csonk készül, a könyvtári sablon 50 µm-en belül illeszkedik a valódi margóra, minden kontakt célpontja a szomszéd valódi felületén ellenőrzött, antagonista nélkül pedig a korona magasságát a szomszédok okkluzális szintje adja. A részletek a [technikai dokumentációban](docs/TECHNICAL.md) és a fázisonkénti demókban vannak. A 15. fázis (kernel 0.46–0.47) óta a mart korona belső felülete csak ott bővül, ahová a választott gömbvégű maró nem fér be, és minden új korona és híd belső felülete követi a hullámos margót. Két új koronakapu méri, mennyi anyagot hagyna bent a maró (`toolAccess`), és mennyire tér el a belső felület a szándékolt cementréstől (`cementGap`).
-
-**A mart korona gépen nem bizonyított.** Marás előtt:
-
-- A szerzőnek még próbakoronákat kell marnia, és ellenőriznie kell a felfekvésüket. Addig labor ne használja.
-- Valódi *preparált* fog nem állt rendelkezésre. A valódi mérések egyetlen ív preparálatlan 11-es, 12-es és 21-es fogán készültek.
-- A CAM-szoftver és ez a program közül csak az egyik kompenzálhat a szerszámra.
-- A cirkónia 1,10–1,40-es nagyítási tartománya helykitöltő érték. Ellenőrizni kell a tömbök címkéjén.
-- Ismert korlátok: néhány éles margósarkot és megdőlt hídpillért a program elutasít; durva rácsnál a `cementGap` kapu elbukik; a preparálatlan fogak az 1,0 mm-es maróval nem érik el a `toolAccess` 25 µm-es határát; az onlayeknél megmaradt a szoknya régi hibája; a hidaknak nincs `cementGap` kapujuk. Részletek: [docs/demos/phase-15.md](docs/demos/phase-15.md#known-limits).
-
-**Nyitott, folyamatban lévő tételek:** certifikáció valós intraorális szkeneken (retrakciós-fonalas korona, kavitás, többpilléres híd), egy 2–3 fős technikus-béta, és többfelhasználós hitelesítés (bármilyen hosztolt backend előfeltétele).
-
-## Nyelvi támogatás
-
-UI-nyelvek: angol, magyar, német, spanyol. Sötét/világos téma CSS custom property-kkel. A fogszámozás az FDI-sémát követi (11–48).
+Hibajelentést és pull requestet szívesen fogadunk, lásd [CONTRIBUTING.md](CONTRIBUTING.md). A hozzájárulások az Apache License 2.0 alatt kerülnek be.
 
 ## Licenc és hivatkozás
 
@@ -173,9 +208,7 @@ Publikációban a [CITATION.cff](CITATION.cff) alapján lehet hivatkozni (a GitH
 
 A külső függőségek és licenceik a [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) fájlban vannak. A `test-fixtures/real-scans/` anonimizált klinikai szkenjei csak ennek a repónak a tesztadatai, rájuk az Apache-licenc nem terjed ki (lásd [NOTICE](NOTICE)).
 
-## Közreműködés
-
-Hibajelentést és pull requestet szívesen fogadunk, lásd [CONTRIBUTING.md](CONTRIBUTING.md). A hozzájárulások az Apache License 2.0 alatt kerülnek be.
+A DenCAD a DQ ökoszisztéma része, a React-Odontogram-Modul és a React-Dental-CBCT-Viewer mellett. Önállóan fut.
 
 ## Jogi nyilatkozat
 

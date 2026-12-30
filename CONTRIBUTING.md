@@ -13,6 +13,11 @@ Never submit patient-identifying data. Scans must be anonymized (see
 `test-fixtures/real-scans/README.md` for how the existing fixtures were
 anonymized), and the git-ignored `scans/` directory is never committed.
 
+## Security problems
+
+Do not open a public issue with the details of a security problem. Follow
+[SECURITY.md](SECURITY.md).
+
 ## Before you open a pull request
 
 Read [`CLAUDE.md`](CLAUDE.md) (the engineering invariants) and

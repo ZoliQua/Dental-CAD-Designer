@@ -6,7 +6,7 @@ offsets and their error bounds, the QC gates that block export, and the
 independent server re-validation. It is written for engineers and dental
 technicians who want to evaluate, extend or integrate the software.
 
-The documentation describes **kernel 0.45.0**. Where this document and the
+The documentation describes **kernel 0.48.0**. Where this document and the
 code disagree, the code wins: every module carries its own TSDoc, including
 an `@errorBound` on every approximating algorithm. The architectural
 decisions live in [`docs/adr/`](adr/), the phase plans in
@@ -15,7 +15,7 @@ decisions live in [`docs/adr/`](adr/), the phase plans in
 
 > **Not a medical device.** This software is not certified under EU MDR
 > 2017/745, by the FDA or by any other authority. Its results are
-> fixture-proven (see [Validation status](#9-validation-status-what-is-and-is-not-proven)).
+> proven on synthetic fixtures and measured on a small set of real scans (see [Validation status](#9-validation-status-what-is-and-is-not-proven)).
 > Any clinical or manufacturing use is the responsibility of the user, who
 > must validate the output for that use.
 
@@ -59,7 +59,8 @@ exports with this same kernel (section 10).
 
 The client also runs on its own as a static site ("client-only mode"):
 import, viewing, analysis and design work in the browser, but no
-manufacturing file is ever released without the server.
+manufacturing file is ever released without the server. The security model of
+both is in [SECURITY.md](../SECURITY.md).
 
 ## 2. Invariants: precision, determinism, journaling
 
@@ -82,7 +83,8 @@ manufacturing file is ever released without the server.
   addressed by its SHA-256 hash. A stored buffer is never mutated.
 - **No silent data mutation.** A unit rescale (STL carries no units), a
   mesh repair or a normal flip needs explicit confirmation and a journal
-  entry.
+  entry. The import asks about the unit only if the size looks wrong (largest
+  extent under 8 mm or over 400 mm). Otherwise it takes the numbers as mm.
 - **Golden files.** The output hashes of the pipelines are pinned. They
   change only with a deliberate kernel version bump and an entry in
   [`docs/CHANGELOG-kernel.md`](CHANGELOG-kernel.md) that explains the
@@ -166,6 +168,12 @@ journaled operation:
    margin polyline, which is the open boundary of the intaglio (the marginal
    seal).
 
+**Milled crowns** get one more step after the first uncompensated surface
+([ADR-028](adr/028-milling-tool-compensation-of-the-intaglio.md)): the surface is
+widened where the chosen ball-end tool, scaled by the enlargement factor, cannot
+reach. This leaves a larger cement gap in those places, and the panel shows the
+largest extra gap. Bridges, inlays and onlays are not compensated.
+
 **Error bound.** In a zone where the gap is constant, a produced vertex lies
 within `pitch / 2` of the true offset surface (10 µm at the default pitch).
 Inside the blend the field is `(1 + L)`-Lipschitz, with
@@ -214,6 +222,8 @@ The stages run in a fixed order, and each stage's output is journaled:
    preserved. Each contact target is verified on the neighbour's real scan
    surface, never on a capture's synthetic closure
    ([ADR-026](adr/026-verified-contact-targets-and-ring-split-tolerance.md)).
+   The contacts are not measured again after this stage (see `contact` in
+   section 8).
 6. **Shell.** The outer anatomy and the intaglio are joined at the margin
    band into one watertight solid, with an optional bounded, re-checked
    auto-thicken.
@@ -310,7 +320,7 @@ never passes on a sentinel value.
 | `cementGap` (crowns) | how far the intaglio lies from the preparation plus the intended gap, draft-closed along the axis. Sampled, at most 0.1 mm apart; nothing within 0.2 mm of the margin | every sample within ±25 µm; on the wide side plus the overcut for the milling tool |
 | `toolAccess` (milled crowns) | the material the chosen ball-end tool would leave on the intaglio, plus the check's own error bound; for `axisParallel` also whether the shank is blocked. Nothing within 0.2 mm of the margin | ≤ 25 µm, shank free |
 | `seating` | the exact boolean intersection volume of the crown and the die (manifold-3d) | ≤ 1·10⁻⁶ mm³ |
-| `contact` | proximal and occlusal contact residuals after the morph, verified on the case's scan | within 50 µm of the profile target |
+| `contact` | proximal and occlusal contact residuals after the morph, verified on the case's scan. **Not measured again** after sculpting or the auto-thicken | within 50 µm of the profile target |
 | `connectorCrossSection` | proven lower bound of each connector's minimum area | ≥ 9 / 7 mm² |
 | `ponticRelief` | worst deviation from the configured relief | ≤ 20 µm |
 | `cuspCoverageThickness` | onlay covered-cusp thickness | ≥ the profile's cusp-coverage minimum |
@@ -349,6 +359,8 @@ causation-tested ([ADR-010](adr/010-bounded-localized-qc-acknowledgment.md)).
   real surface.
 - The wall and seating gates fail on that tooth, because it is
   **unprepared**. The failure is reported, not hidden.
+- Tooth 11 also fails `toolAccess` with the 1.0 mm tool: 53.4 µm against the
+  25 µm limit ([phase 15](demos/phase-15.md#known-limits)).
 
 **Not yet done:**
 
@@ -376,13 +388,17 @@ The open items per phase are listed in `docs/demos/phase-*.md`.
 result is never trusted:
 
 - The server re-parses the **exact exported bytes**.
-- It re-extracts the prep die from the scan.
-- It re-runs every QC gate with the Node kernel, against thresholds from
+- For a crown, it re-extracts the prep die from the stored scan and compares
+  the intaglio with the one the saved case records. For inlays, onlays and
+  bridges, the reference geometry comes from the client.
+- It runs the QC gates with the Node kernel, against thresholds from
   the server's own profile registry, never from the request.
 - It releases the file only on a clean pass. A client/server mismatch is a
   hard failure, and a diagnostic bundle is produced.
-- A gate the server cannot recompute from the delivered bytes is disclosed
-  as *client-attested*, never presented as a full-authority pass.
+- `contact`, `connectorCrossSection` and `ponticRelief` cannot be recomputed
+  from the delivered bytes. The server uses the client's measurements, and
+  the document discloses these gates as *client-attested*, never as a
+  full-authority pass.
 
 **Traceability document.**
 
@@ -402,6 +418,7 @@ result is never trusted:
 npm install
 npm test                  # every Vitest project: kernel, io, pipeline, server, client
 npm run test:golden       # golden-hash regression (Git LFS fixtures: git lfs pull)
+npm run test:real-scan    # the crown pipeline on the real scans
 npm run test:e2e          # Playwright design flows through the real UI
 npm run lint && npm run typecheck
 ```
@@ -413,7 +430,7 @@ npm run lint && npm run typecheck
   without a kernel version bump and changelog entry is a failure.
 - **Journal replay** reproduces identical hashes (CI).
 - **Parser fuzzing**: `npm run test:fuzz`.
-- **Real-scan lanes** are opt-in, with `RUN_CROWN_REAL_DIE=1`.
+- **Real-scan lanes** are opt-in: `npm run test:real-scan`.
 
 ## 12. Extending and integrating
 
