@@ -24,6 +24,7 @@
     "label": "Material"
   },
   "statusBar": {
+    "licenses": "Licencias",
     "engineReady": "Motor: listo",
     "engineInitializing": "Motor: inicializando…",
     "workerSmokeTestPending": "Worker: prueba pendiente",

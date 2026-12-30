@@ -283,6 +283,11 @@ body {
   color: var(--color-text-muted);
 }
 
+.status-bar__licenses {
+  margin-left: auto;
+  color: inherit;
+}
+
 .status-bar__worker {
   display: flex;
   align-items: center;

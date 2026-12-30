@@ -1,6 +1,6 @@
 // apps/server/src/host-guard.ts
 //
-// Refuses every request whose `Host` is not a loopback name (ADR-020, amendment
+// Refuses every routed request whose `Host` is not a loopback name (ADR-020, amendment
 // 2026-12-30). Without it, a website could point its own name at 127.0.0.1 (DNS
 // rebinding). The browser would then treat this server as part of that website,
 // CORS would not apply, and the page could read the token and every scan.
@@ -18,13 +18,16 @@ export function isLoopbackHostHeader(host: string | undefined): boolean {
   return match !== null && Number(match[1] ?? 0) <= 65535;
 }
 
-/** Must be registered before every other hook and route, so that nothing else
+/** A URL that cannot be decoded gets Fastify's own 400 before any hook, and no
+ * route sees it either. Must be registered before every other hook and route, so that nothing else
  * sees a refused request. The answer does not repeat the header. */
 export function registerHostGuard(app: FastifyInstance): void {
   app.addHook('onRequest', async (request, reply) => {
     // Two `Host` headers: Node keeps the first and hides the second.
     const count = request.raw.rawHeaders.filter((h, i) => i % 2 === 0 && h.toLowerCase() === 'host').length;
-    if (count <= 1 && isLoopbackHostHeader(request.headers.host)) return;
+    // `GET http://other.example/…` names a second host in the request line.
+    const plainTarget = request.raw.url?.startsWith('/') === true;
+    if (plainTarget && count <= 1 && isLoopbackHostHeader(request.headers.host)) return;
     return reply.code(403).send({
       error: 'host-not-allowed',
       message: 'this server answers only on localhost, 127.0.0.1 or [::1]',

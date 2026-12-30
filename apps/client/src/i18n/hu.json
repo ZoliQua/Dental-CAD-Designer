@@ -24,6 +24,7 @@
     "label": "Anyag"
   },
   "statusBar": {
+    "licenses": "Licencek",
     "engineReady": "Motor: kész",
     "engineInitializing": "Motor: inicializálás…",
     "workerSmokeTestPending": "Worker: teszt függőben",

@@ -66,7 +66,7 @@ export default defineConfig({
           name: 'tooling',
           root: '.',
           environment: 'node',
-          include: ['eslint.boundaries.test.ts'],
+          include: ['eslint.boundaries.test.ts', 'test/licenses/**/*.test.ts'],
           passWithNoTests: true,
           testTimeout: 30_000,
         },

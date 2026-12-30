@@ -207,10 +207,13 @@ because the request comes from the user's own browser.
 **Decision.**
 
 1. `registerHostGuard` (`apps/server/src/host-guard.ts`) is the first `onRequest`
-   hook. It refuses every request, reads, health check and preflight included, with
+   hook. It refuses every request to a route or an unknown path, reads, health check
+   and preflight included, with
    `403 host-not-allowed` unless `Host` is exactly `localhost`, `127.0.0.1` or
    `[::1]`, with or without a port. A missing, repeated or malformed `Host` is
-   refused too. It does not depend on the token gate, so `NODE_ENV=test` does not
+   refused too, and so is a full URL as the request target. Only a URL that cannot
+   be decoded never reaches the hook: Fastify answers it with its own 400, before
+   any hook or route. The check does not depend on the token gate, so `NODE_ENV=test` does not
    switch it off.
 2. The list is fixed, because the bind address is fixed (`localhost` in
    `index.ts`). There is no option. Whoever makes the address configurable must
@@ -221,6 +224,9 @@ because the request comes from the user's own browser.
 4. The Vite dev server sends no CORS headers of its own (`cors: false`). By default
    it let a page from any other `localhost` port read its files, which include
    the token file and the stored scans (`/@fs/…`).
+5. The Vite dev server serves only the client, `packages/` and `node_modules/`
+   (`server.fs.allow`). The token file, the database, `apps/server/data/` and
+   `scans/` get a 403 for everyone.
 
 **Not changed.** Any program on this computer can still send `Host: localhost` and
 get the token and the data. The limits listed above for local callers stay.

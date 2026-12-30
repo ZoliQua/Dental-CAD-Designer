@@ -4,7 +4,8 @@ DenCAD is licensed under the Apache License 2.0 (see [LICENSE](LICENSE)
 and [NOTICE](NOTICE)). It depends at runtime on the open-source packages
 below. Each is distributed under its own license, whose full text ships in
 the package (`node_modules/<package>/LICENSE`). When you redistribute a build
-of this software, keep those license texts with it.
+of this software, keep those license texts with it. The client build writes them
+to `licenses.txt`, for every package that is really in it.
 
 | Package | License | Used by | Source |
 |---|---|---|---|

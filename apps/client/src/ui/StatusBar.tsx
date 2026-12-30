@@ -101,6 +101,9 @@ export function StatusBar() {
           </span>
         ) : null}
       </span>
+      <a className="status-bar__licenses" href="/licenses.txt" target="_blank" rel="noreferrer">
+        {t('statusBar.licenses')}
+      </a>
     </footer>
   );
 }

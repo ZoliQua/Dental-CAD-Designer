@@ -129,6 +129,8 @@ describe('the Host guard on the built server', () => {
     ['HTTP/1.0 without a Host', 'GET /api/auth/bootstrap HTTP/1.0\r\n\r\n', /^HTTP\/1\.1 403/],
     ['HTTP/1.1 without a Host', 'GET /api/auth/bootstrap HTTP/1.1\r\nConnection: close\r\n\r\n', /^HTTP\/1\.1 400/],
     ['an empty Host', 'GET /api/auth/bootstrap HTTP/1.1\r\nHost:\r\nConnection: close\r\n\r\n', /^HTTP\/1\.1 403/],
+    ['a full URL as the target', 'GET http://evil.example/api/auth/bootstrap HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n', /^HTTP\/1\.1 403/],
+    ['a URL that cannot be decoded', 'GET /api/%zz HTTP/1.1\r\nHost: evil.example\r\nConnection: close\r\n\r\n', /^HTTP\/1\.1 400/],
     ['a foreign Host, then a good one', 'GET /api/auth/bootstrap HTTP/1.1\r\nHost: evil.example\r\nHost: localhost\r\nConnection: close\r\n\r\n', /^HTTP\/1\.1 40[03]/],
     ['a good Host, then a foreign one', 'GET /api/auth/bootstrap HTTP/1.1\r\nHost: localhost\r\nHost: evil.example\r\nConnection: close\r\n\r\n', /^HTTP\/1\.1 40[03]/],
   ])('refuses %s on a real socket', async (_name, request, status) => {

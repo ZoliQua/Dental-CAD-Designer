@@ -43,7 +43,7 @@ test('a foreign Host gets nothing from the API through the dev server', async ({
 });
 
 test('a page from another origin can neither read the dev server nor change a case', async ({ baseURL }) => {
-  const file = `/@fs${fileURLToPath(new URL('../package.json', import.meta.url))}?raw`;
+  const file = `/@fs${fileURLToPath(new URL('../packages/kernel/package.json', import.meta.url))}?raw`;
   for (const origin of ['http://evil.example', 'http://localhost:3000']) {
     for (const path of ['/api/auth/bootstrap', '/api/cases', file]) {
       const answer = await ask(baseURL!, path, { origin });
@@ -59,4 +59,25 @@ test('a page from another origin can neither read the dev server nor change a ca
     expect(preflight.headers['access-control-allow-origin']).not.toBe(origin);
     expect((await ask(baseURL!, '/api/cases', { origin }, 'POST')).status).toBe(401);
   }
+});
+
+test('the dev server does not serve the token or the cases, not even to its own page', async ({ baseURL }) => {
+  const root = fileURLToPath(new URL('..', import.meta.url));
+  // The status is enough: never put the content of these files in a report.
+  const statusOf = async (path: string) => (await ask(baseURL!, `/@fs${root}${path}`, {})).status;
+  for (const query of ['', '?raw', '?url', '?import&raw', '?import&url', '?inline']) {
+    for (const path of ['apps/server/data/auth-token', 'apps/server/prisma/dev.db', 'apps/server/.env', 'package.json']) {
+      expect(await statusOf(`${path}${query}`), `${path}${query}`).toBe(403);
+    }
+  }
+  expect(await statusOf('packages/kernel/package.json?raw')).toBe(200);
+});
+
+test('the licences are one click away', async ({ page }) => {
+  await page.goto('/');
+  const link = page.locator('.status-bar__licenses');
+  await expect(link).toBeVisible();
+  const text = await (await page.request.get((await link.getAttribute('href'))!)).text();
+  expect(text).toContain('Apache License');
+  expect(text).toContain('manifold-3d');
 });
