@@ -4,6 +4,8 @@
 
 🇭🇺 *Magyar nyelvű leírás: [README.hu.md](README.hu.md)*
 
+**Try it in the browser:** <https://dental-cad.vercel.app> (design only: saving cases and the manufacturing export need the [local installation](#getting-started))
+
 **License:** [Apache 2.0](LICENSE) · **Author:** Zoltán Dul · **Technical documentation:** [docs/TECHNICAL.md](docs/TECHNICAL.md) · **Security:** [SECURITY.md](SECURITY.md) · **Cite:** [CITATION.cff](CITATION.cff)
 
 > **Accuracy comes before speed.** Every geometric result must be clinically trustworthy. A long computation with a progress bar is acceptable. A silently wrong margin line is not.

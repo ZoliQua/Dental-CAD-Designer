@@ -4,6 +4,8 @@
 
 🇬🇧 *English description: [README.md](README.md)*
 
+**Próbáld ki böngészőben:** <https://dental-cad.vercel.app> (csak tervezés: az esetek mentéséhez és a gyártási exporthoz [helyi telepítés](#első-lépések) kell)
+
 **Licenc:** [Apache 2.0](LICENSE) · **Szerző:** Dul Zoltán · **Technikai dokumentáció (angol):** [docs/TECHNICAL.md](docs/TECHNICAL.md) · **Biztonság:** [SECURITY.md](SECURITY.md#magyar-összefoglaló) · **Hivatkozás:** [CITATION.cff](CITATION.cff)
 
 > **A pontosság fontosabb a sebességnél.** Minden geometriai eredménynek klinikailag megbízhatónak kell lennie. Egy hosszú számítás folyamatjelzővel elfogadható. Egy észrevétlenül hibás margóvonal nem.
