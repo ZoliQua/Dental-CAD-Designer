@@ -187,6 +187,13 @@ function useGate(stage: CrownStageName) {
   return useCrownStore((state) => state.gates.find((g) => g.stage === stage) ?? null);
 }
 
+/** How far the running stage is; nothing before it reports it. */
+function StageProgress({ stage }: { stage: CrownStageName }) {
+  const percent = useCrownStore((state) => Math.round(state.progress * 100));
+  if (percent <= 0) return null;
+  return <span className="crown-stage__busy" data-testid={`crown-${stage}-progress`}> {percent}%</span>;
+}
+
 function StageShell({
   stage,
   title,
@@ -216,6 +223,7 @@ function StageShell({
         {title}
         {done && <span className="crown-stage__done" data-testid={`crown-${stage}-done`}> ✓</span>}
         {busy && <span className="crown-stage__busy" data-testid={`crown-${stage}-busy`}> {t('crown.statusRunning')}</span>}
+        {busy && <StageProgress stage={stage} />}
       </h3>
       {lead}
       {blocked && gate?.reason ? (

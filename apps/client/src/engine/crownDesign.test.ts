@@ -8,7 +8,7 @@
 // browser lane). Mirrors state/axisStore.test.ts's node-lane + the browser
 // lane split.
 import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { WorkerPool } from '@dqcad/kernel-workers';
+import { JobCancelledError, WorkerPool, type JobPayloadMap, type RunJobOptions } from '@dqcad/kernel-workers';
 import { EMAX_LITHIUM_DISILICATE_PROFILE, KNOWN_MILLING_PROFILES, STANDARD_ZIRCONIA_PROFILE } from '@dqcad/clinical-profiles';
 import type { Manufacturing } from '@dqcad/shared-types';
 import type { MeshStats } from './repair';
@@ -248,7 +248,8 @@ class FakePool {
           { gate: 'minWallThickness', passed: false, acknowledged: acknowledged.includes('minWallThickness'), value: 0.4, threshold: 0.5, unit: 'mm', message: 'thin' },
         ];
         const passed = gates.every((g) => g.passed || g.acknowledged);
-        return { report: { gates, passed, kernelVersion: '0.0.0', profileVersion: 'test', journalHash: 'jh' } };
+        const { kernelVersion, profileVersion, journalHash } = payload as JobPayloadMap['runQc'];
+        return { report: { gates, passed, kernelVersion, profileVersion, journalHash } };
       }
       default:
         throw new Error(`FakePool: unexpected job ${job}`);
@@ -289,6 +290,12 @@ function anatomyInput() {
 
 function currentRestoration() {
   return caseStore.getDocument().restorations.find((r) => r.id === restorationId)!;
+}
+
+/** Puts `report` in place of the crown's report, by default an equal copy: one
+ * that this session's QC did not write, so an acknowledgment runs QC again. */
+function replaceReport(report = structuredClone(currentRestoration().qc!), changes: object = {}): void {
+  caseStore.updateRestoration({ ...currentRestoration(), ...changes, qc: report }, { ...caseStore.getDocument().history.at(-1)!, id: crypto.randomUUID(), name: 'test' });
 }
 
 function opsNamed(name: string): number {
@@ -1659,6 +1666,7 @@ describe('crownDesign controller — the milling choice (ADR-028)', () => {
     await runToQc();
     const toolAccess = { radiusMm: 0.4, approach: 'axisParallel', marginReliefClipped: false };
     expect(lastPayload('runQc')['toolAccess']).toEqual(toolAccess);
+    replaceReport();
     await crownDesignEngine.acknowledgeGate('minWallThickness');
     expect(lastPayload('runQc')).toMatchObject({ toolAccess, acknowledgedGates: ['minWallThickness'] });
     expect(crownDesignEngine.exportQcContext(restorationId)!.toolAccess).toEqual(toolAccess);
@@ -1675,6 +1683,7 @@ describe('crownDesign controller — the milling choice (ADR-028)', () => {
     const cementGap = { ...gaps, overcutMm: lastOp('crown-inner-surface').params['maxOvercutMm'] };
     expect(cementGap.overcutMm).toBe(0.1);
     expect(lastPayload('runQc')['cementGap']).toEqual(cementGap);
+    replaceReport();
     await crownDesignEngine.acknowledgeGate('minWallThickness');
     expect(lastPayload('runQc')).toMatchObject({ cementGap, acknowledgedGates: ['minWallThickness'] });
     expect(crownDesignEngine.exportQcContext(restorationId)!.cementGap).toEqual(cementGap);
@@ -1786,7 +1795,10 @@ describe('crownDesign controller — a result that comes too late (ADR-028, r1 I
     ['shell', 'constructShell', () => crownDesignEngine.constructShell()],
     ['freeform', 'applySculptStroke', () => crownDesignEngine.applySculptStroke({ center: [0, 0, 0], radiusMm: 1, strength: 0.1, brush: 'add' })],
     ['qc', 'runQc', () => crownDesignEngine.runQc()],
-    ['qc', 'runQc', () => crownDesignEngine.acknowledgeGate('minWallThickness')],
+    ['qc', 'runQc', () => {
+      replaceReport(); // else no job runs
+      return crownDesignEngine.acknowledgeGate('minWallThickness');
+    }],
   ];
 
   async function runBefore(index: number): Promise<void> {
@@ -1992,5 +2004,108 @@ describe('crownDesign controller — a result that comes too late (ADR-028, r1 I
     expect(crownDesignEngine.exportQcContext(restorationId)).toBeNull();
     await expect(crownDesignEngine.runQc()).rejects.toBeInstanceOf(CrownNoSessionError);
     expect(fake.calls.some((c) => c.job === 'runQc')).toBe(false);
+  });
+});
+
+describe('crownDesign controller — an acknowledgment repeats QC only if something changed', () => {
+  const qcRuns = () => fake.calls.filter((c) => c.job === 'runQc').length;
+  const acknowledge = () => crownDesignEngine.acknowledgeGate('minWallThickness');
+
+  beforeEach(async () => {
+    crownDesignEngine.start(restorationId);
+    await crownDesignEngine.runPrepDie();
+    await crownDesignEngine.runInnerSurface({ pitchMm: 0.1 });
+    await crownDesignEngine.placeAnatomy(anatomyInput());
+    await crownDesignEngine.runMorph();
+    await crownDesignEngine.constructShell();
+    await crownDesignEngine.runQc();
+  });
+
+  it('unchanged: no job, and the report and the journal entry are those of a rerun', async () => {
+    const before = currentRestoration().qc!;
+    const outcome = () => {
+      const { params, inputHashes, outputHashes, name } = caseStore.getDocument().history.at(-1)!;
+      return { qc: currentRestoration().qc, shown: useCrownStore.getState().qc, params, inputHashes, outputHashes, name };
+    };
+    await acknowledge();
+    expect(qcRuns()).toBe(1);
+    expect(useCrownStore.getState().busyStage).toBeNull();
+    const reused = outcome();
+    replaceReport(structuredClone(before));
+    await acknowledge();
+    expect(qcRuns()).toBe(2);
+    expect(reused).toEqual(outcome());
+    expect(reused).toMatchObject({ name: 'crown-qc-ack', qc: { passed: true } });
+  });
+
+  it('a second acknowledgment builds on the first, without a job', async () => {
+    await acknowledge();
+    await acknowledge();
+    expect(qcRuns()).toBe(1);
+    expect(currentRestoration().qc!.passed).toBe(true);
+  });
+
+  it.each([
+    ['the shell', async () => {
+      const { qc } = currentRestoration();
+      await crownDesignEngine.applySculptStroke({ center: [0, 0, 0], radiusMm: 1, strength: 0.1, brush: 'add' });
+      replaceReport(qc!);
+    }],
+    ['the material', () => {
+      const { qc } = currentRestoration();
+      caseStore.setMaterialProfile(EMAX_LITHIUM_DISILICATE_PROFILE.id);
+      replaceReport(qc!);
+    }],
+    ['the milling choice', () => replaceReport(currentRestoration().qc!, { manufacturing: { method: 'notMilled' } })],
+    ['the kernel version', () => replaceReport({ ...currentRestoration().qc!, kernelVersion: '0.0.1' })],
+    ['the profile version', () => replaceReport({ ...currentRestoration().qc!, profileVersion: '0.0.1' })],
+    ['the hash in the report', () => replaceReport({ ...currentRestoration().qc!, journalHash: 'other' })],
+  ] as const)('%s changed: QC runs again', async (_, change) => {
+    await change();
+    await acknowledge();
+    expect(qcRuns()).toBe(2);
+    expect(currentRestoration().qc!.gates[1]).toMatchObject({ gate: 'minWallThickness', acknowledged: true });
+  });
+});
+
+describe('crownDesign controller — a long QC run', () => {
+  /** Runs QC on a pool whose job reports progress by hand and ends when told to,
+   * or with JobCancelledError on the abort signal, as the real pool's does. */
+  async function longQc(): Promise<{ opts: RunJobOptions; ended: Promise<unknown> }> {
+    crownDesignEngine.start(restorationId);
+    await crownDesignEngine.runPrepDie();
+    await crownDesignEngine.runInnerSurface({ pitchMm: 0.1 });
+    await crownDesignEngine.placeAnatomy(anatomyInput());
+    await crownDesignEngine.runMorph();
+    await crownDesignEngine.constructShell();
+    let opts!: RunJobOptions;
+    crownDesignEngine.__setPoolForTests({
+      run: (_job: string, _payload: unknown, given: RunJobOptions) => {
+        opts = given;
+        return new Promise((_, reject) => given.signal!.addEventListener('abort', () => reject(new JobCancelledError())));
+      },
+    } as unknown as RunnablePool);
+    const ended = crownDesignEngine.runQc().catch((error: unknown) => error);
+    return { opts, ended };
+  }
+
+  it('publishes its progress', async () => {
+    const { opts } = await longQc();
+    opts.onProgress!(0.42);
+    expect(useCrownStore.getState()).toMatchObject({ busyStage: 'qc', progress: 0.42 });
+    expect(opts.signal!.aborted).toBe(false);
+  });
+
+  it.each([
+    ['the crown is closed', () => crownDesignEngine.clear()],
+    ['the crown is opened again', () => crownDesignEngine.start(restorationId)],
+    ['the material changes', () => caseStore.setMaterialProfile(EMAX_LITHIUM_DISILICATE_PROFILE.id)],
+  ])('is cancelled when %s, and its progress is not shown', async (_, discard) => {
+    const { opts, ended } = await longQc();
+    discard();
+    opts.onProgress!(0.42);
+    expect(opts.signal!.aborted).toBe(true);
+    expect(useCrownStore.getState().progress).not.toBe(0.42);
+    expect(await ended).toMatchObject({ name: 'CrownDesignChangedError', stage: 'qc' });
   });
 });

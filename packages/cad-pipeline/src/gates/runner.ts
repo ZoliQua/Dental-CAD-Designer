@@ -143,6 +143,32 @@ export class DuplicateGateNameError extends Error {
   }
 }
 
+/** The acknowledgment rule for one result; see the module doc.
+ * @throws {HardGateAcknowledgmentError} for a failed hard gate. */
+function withAcknowledgment(result: QcGateResult, acknowledged: ReadonlySet<string>): QcGateResult {
+  const isAcknowledged = !result.passed && acknowledged.has(result.gate);
+  // Rejected loudly, never bypassed (CLAUDE.md invariant 4). Naming a hard gate
+  // that passed stays the documented no-op.
+  if (isAcknowledged && NON_ACKNOWLEDGEABLE_GATES.has(result.gate)) throw new HardGateAcknowledgmentError(result.gate);
+  return { ...result, acknowledged: isAcknowledged };
+}
+
+/** The overall verdict; see the module doc. */
+const allPassOrAcknowledged = (gates: readonly QcGateResult[]): boolean => gates.every((r) => r.passed || r.acknowledged);
+
+/**
+ * `report` as a full rerun with these `acknowledgedGates` would give it, without
+ * measuring again. The names replace the earlier ones. Only valid while everything
+ * the report was computed from is unchanged, which the caller must know.
+ *
+ * @throws {HardGateAcknowledgmentError} for a failed hard gate, as a rerun does.
+ */
+export function acknowledgeInReport(report: QcReport, acknowledgedGates: readonly string[]): QcReport {
+  const acknowledged = new Set(acknowledgedGates);
+  const gates = report.gates.map((result) => withAcknowledgment(result, acknowledged));
+  return { ...report, gates, passed: allPassOrAcknowledged(gates) };
+}
+
 /**
  * Runs every gate in `gates`, in array order, against `context`, and
  * assembles the `QcReport` — see this file's module doc for the full
@@ -172,22 +198,12 @@ export function runQcGates<C>(
       throw new DuplicateGateNameError(raw.gate);
     }
     seen.add(raw.gate);
-    // A HARD structural gate can NEVER be acknowledged past — reject the attempt
-    // loudly rather than silently honouring a bypass of an unmanufacturable mesh
-    // (CLAUDE.md invariant 4). Only a genuine FAILURE that is being acknowledged
-    // is rejected (acknowledging a PASSING gate stays the documented no-op).
-    if (!raw.passed && acknowledged.has(raw.gate) && NON_ACKNOWLEDGEABLE_GATES.has(raw.gate)) {
-      throw new HardGateAcknowledgmentError(raw.gate);
-    }
-    const isAcknowledged = !raw.passed && acknowledged.has(raw.gate);
-    return { ...raw, acknowledged: isAcknowledged };
+    return withAcknowledgment(raw, acknowledged);
   });
-
-  const passed = results.every((r) => r.passed || r.acknowledged);
 
   return {
     gates: results,
-    passed,
+    passed: allPassOrAcknowledged(results),
     kernelVersion: options.kernelVersion,
     profileVersion: options.profileVersion,
     journalHash: options.journalHash,

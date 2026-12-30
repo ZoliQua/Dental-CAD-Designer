@@ -41,6 +41,7 @@ import {
   detHypot,
   effectiveToolRadiusMm,
   toolReliefErrorBoundMm,
+  acknowledgeInReport,
   KERNEL_VERSION,
   cervicalEmergenceOffsetMm,
   type JobName,
@@ -190,7 +191,11 @@ function neighbourProvenanceOf(input: AnatomyPlacementInput): GeometryProvenance
 }
 
 /** Waits for a part of a stage's work; see `watchDesign`. */
-type Still = <T>(work: Promise<T>) => Promise<T>;
+interface Still {
+  <T>(work: Promise<T>): Promise<T>;
+  /** Is the design the stage started from gone? */
+  isOver(): boolean;
+}
 
 /** What a stage works on, of what can be replaced while it runs: by an earlier
  * stage, or by a neighbour capture. The scan, margin, axis and parameters belong
@@ -387,6 +392,8 @@ interface Session {
   heightDatumSource: 'antagonist' | 'neighbours' | 'uniform' | null;
   /** The outer surface the shell actually stitched (from the shell job). */
   shellOuterUsed: IndexedBuffers | null;
+  /** The last QC report of this session and what it was computed from (`qcInputs`). */
+  qcBasis: { report: QcReport; inputs: readonly unknown[] } | null;
   /** Neighbour / antagonist regions captured from the case's scans this
    * session (or replayed from the journal). */
   captures: Partial<Record<CaptureRole, CapturedNeighbour>>;
@@ -565,6 +572,7 @@ class CrownDesignEngine {
       cervicalFit: null,
       heightDatumSource: null,
       shellOuterUsed: null,
+      qcBasis: null,
       captures: {},
     };
     caseStore.setSelectedRestorationId(restorationId);
@@ -644,23 +652,22 @@ class CrownDesignEngine {
       caseStore.getDocument().restorations.find((r) => r.id === session.restorationId)?.manufacturing;
     const material = (): unknown => caseStore.getDocument().settings;
     const [choiceAtStart, materialAtStart, inputsAtStart] = [choice(), material(), inputs(session)];
+    const isOver = (): boolean =>
+      this.session !== session ||
+      (reads !== 'session' && choice() !== choiceAtStart) ||
+      (reads === 'choiceAndMaterial' && material() !== materialAtStart) ||
+      inputs(session).some((input, i) => input !== inputsAtStart[i]);
     const check = (): void => {
-      if (
-        this.session !== session ||
-        (reads !== 'session' && choice() !== choiceAtStart) ||
-        (reads === 'choiceAndMaterial' && material() !== materialAtStart) ||
-        inputs(session).some((input, i) => input !== inputsAtStart[i])
-      ) {
-        throw new CrownDesignChangedError(stage);
-      }
+      if (isOver()) throw new CrownDesignChangedError(stage);
     };
-    return async (work) => {
+    const still = async <T>(work: Promise<T>): Promise<T> => {
       try {
         return await work;
       } finally {
         check(); // also instead of an error of the work: it is about the old design
       }
     };
+    return Object.assign(still, { isOver });
   }
 
   /** Publishes a job's progress while its session is the current one. */
@@ -1911,7 +1918,7 @@ class CrownDesignEngine {
     if (!session.morphPlanId) {
       throw new CrownStageOrderError('morph', 'anatomyIncomplete');
     }
-    this.publish({ strengths, busyStage: 'morph', error: null, errorStage: null });
+    this.publish({ strengths, busyStage: 'morph', progress: 0, error: null, errorStage: null });
     const still = this.watchDesign(session, 'morph');
     try {
       const result = await still(this.pool().run(
@@ -2113,51 +2120,8 @@ class CrownDesignEngine {
     // and leave the click a silent no-op.
     try {
       this.assertRunnable('qc');
-      if (!session.shell || !session.inner || !session.innerCementGap || !session.morphOuter || !session.die) {
-        throw new CrownStageOrderError('qc', 'shellIncomplete');
-      }
-      const document = caseStore.getDocument();
-      const profileVersion = resolveProfileVersion(document);
-      // The SELECTED material profile (Feature #3) — its occlusal minimum,
-      // connector target and margin-exclusion band drive the gates, so choosing
-      // e.max runs e.max's thresholds. Falls back to zirconia for the
-      // empty/unset-material default (bit-identical to the pre-picker behavior).
-      const profile = resolveFullMaterialProfile(document);
-      const { report } = await still(this.pool().run('runQc', {
-        crownPositions: session.shell.positions,
-        crownIndices: session.shell.indices,
-        innerPositions: session.inner.positions,
-        innerIndices: session.inner.indices,
-        outerPositions: this.qcOuter(session).positions,
-        outerIndices: this.qcOuter(session).indices,
-        // Seating is measured against the PREPARED DIE (ADR-023): the
-        // prep alone, never the arch with its proximal contacts.
-        diePositions: session.die.positions,
-        dieIndices: session.die.indices,
-        marginLoop: session.marginLoopFlat,
-        insertionAxis: session.insertionAxis,
-        minWallThicknessMm: session.params.minWallThicknessMm,
-        occlusalMinWallThicknessMm: profile.occlusalMinWallThicknessMm,
-        connectorAreaTargetMm2: profile.connectorAreaMm2.anteriorMm2,
-        // P4 carry-in (closing docs/demos/phase-4.md's open item): the finish-line
-        // feather band is excluded from the min-wall gate so it measures the wall
-        // bulk, not the marginal feather (governed by marginFit). Sourced from the
-        // material profile — the crown's 0.2 mm finish-line feather (invariant 7,
-        // never hardcoded in pipeline code); the cavity path uses its own, larger
-        // cavosurface-convergence band (see engine/cavityDesign.ts).
-        marginExclusionMm: profile.marginExclusionMm,
-        contacts: session.morphContacts,
-        contactClampWarning: session.morphContacts.some((c) => c.clampBound),
-        // The journaled morph→shell heal @errorBound — SUMMED onto each contact
-        // residual so the gate is honest; the export re-validation gets the same
-        // value. `null` (no heal) ⇒ undefined ⇒ 0 ⇒ pre-heal-identical.
-        healErrorBoundMm: session.shellHealErrorBoundMm ?? undefined,
-        cementGap: session.innerCementGap,
-        ...(session.innerToolAccess ? { toolAccess: session.innerToolAccess } : {}),
-        kernelVersion: KERNEL_VERSION,
-        profileVersion,
-        journalHash: session.shell.contentHash,
-      }));
+      const report = await this.measureQc(session, still);
+      session.qcBasis = { report, inputs: this.qcInputs(session) };
       this.commitQc(report, 'crown-qc', { passed: report.passed, gateCount: report.gates.length });
       this.publish({ busyStage: null, progress: 1, qc: report });
       this.refreshGates();
@@ -2169,60 +2133,26 @@ class CrownDesignEngine {
 
   /**
    * Acknowledges a FAILING gate (journaled, never a silent bypass — CLAUDE.md
-   * invariant 4). Re-runs QC with the gate added to `acknowledgedGates` so the
-   * report's `acknowledged` flag is set by the gate runner itself (not
-   * hand-patched). One coalesced `crown-qc-ack` op.
+   * invariant 4). The gate runner's own rule sets the `acknowledged` flag, on the
+   * report at hand while it still holds, else in a new QC run. One coalesced
+   * `crown-qc-ack` op.
    */
   async acknowledgeGate(gate: string): Promise<void> {
     const session = this.requireSession();
-    this.publish({ busyStage: 'qc', error: null, errorStage: null });
+    this.publish({ busyStage: 'qc', progress: 0, error: null, errorStage: null });
     const still = this.watchDesign(session, 'qc', 'choiceAndMaterial');
     // Same defense as runQc (P7-T1): no pre-try synchronous escape.
     try {
       const restoration = this.restoration();
-      if (restoration.qc === null || !session.shell || !session.inner || !session.innerCementGap || !session.morphOuter || !session.die) {
-        throw new CrownStageOrderError('qc', 'shellIncomplete');
-      }
+      if (restoration.qc === null) throw new CrownStageOrderError('qc', 'shellIncomplete');
       const alreadyAck = restoration.qc.gates.filter((g) => g.acknowledged).map((g) => g.gate);
       const acknowledgedGates = Array.from(new Set([...alreadyAck, gate]));
-      const document = caseStore.getDocument();
-      const profileVersion = resolveProfileVersion(document);
-      const profile = resolveFullMaterialProfile(document);
-      const { report } = await still(this.pool().run('runQc', {
-        crownPositions: session.shell.positions,
-        crownIndices: session.shell.indices,
-        innerPositions: session.inner.positions,
-        innerIndices: session.inner.indices,
-        outerPositions: this.qcOuter(session).positions,
-        outerIndices: this.qcOuter(session).indices,
-        // Seating is measured against the PREPARED DIE (ADR-023): the
-        // prep alone, never the arch with its proximal contacts.
-        diePositions: session.die.positions,
-        dieIndices: session.die.indices,
-        marginLoop: session.marginLoopFlat,
-        insertionAxis: session.insertionAxis,
-        minWallThicknessMm: session.params.minWallThicknessMm,
-        occlusalMinWallThicknessMm: profile.occlusalMinWallThicknessMm,
-        connectorAreaTargetMm2: profile.connectorAreaMm2.anteriorMm2,
-        // P4 carry-in (closing docs/demos/phase-4.md's open item): the finish-line
-        // feather band is excluded from the min-wall gate so it measures the wall
-        // bulk, not the marginal feather (governed by marginFit). Sourced from the
-        // material profile — the crown's 0.2 mm finish-line feather (invariant 7,
-        // never hardcoded in pipeline code); the cavity path uses its own, larger
-        // cavosurface-convergence band (see engine/cavityDesign.ts).
-        marginExclusionMm: profile.marginExclusionMm,
-        contacts: session.morphContacts,
-        contactClampWarning: session.morphContacts.some((c) => c.clampBound),
-        // Same journaled heal @errorBound as runQc — re-supplied on the ack
-        // re-run so the acknowledged report's contact residual is unchanged.
-        healErrorBoundMm: session.shellHealErrorBoundMm ?? undefined,
-        cementGap: session.innerCementGap,
-        ...(session.innerToolAccess ? { toolAccess: session.innerToolAccess } : {}),
-        kernelVersion: KERNEL_VERSION,
-        profileVersion,
-        journalHash: session.shell.contentHash,
-        acknowledgedGates,
-      }));
+      // Nothing the report was computed from has changed: only the flags do. The
+      // export and the server measure everything again.
+      const report = this.qcStillHolds(session, restoration.qc)
+        ? acknowledgeInReport(restoration.qc, acknowledgedGates)
+        : await this.measureQc(session, still, acknowledgedGates);
+      session.qcBasis = { report, inputs: this.qcInputs(session) };
       this.commitQc(report, 'crown-qc-ack', { acknowledgedGate: gate, acknowledgedGates });
       this.publish({ busyStage: null, qc: report });
       this.refreshGates();
@@ -2230,6 +2160,78 @@ class CrownDesignEngine {
       this.failStage(session, 'qc', error);
       throw error;
     }
+  }
+
+  /** Everything a QC report is computed from that can change in a session, for
+   * comparison by reference. The kernel version cannot; the profile version is
+   * part of the settings, the report's hash is the shell's. */
+  private qcInputs(session: Session): readonly unknown[] {
+    return [...STAGE_INPUTS.qc(session), caseStore.getDocument().settings, this.restoration().manufacturing];
+  }
+
+  /** Is `report` the one this session made, and would QC give it again? */
+  private qcStillHolds(session: Session, report: QcReport): boolean {
+    const { qcBasis } = session;
+    return qcBasis?.report === report && this.qcInputs(session).every((input, i) => input === qcBasis.inputs[i]);
+  }
+
+  /** Runs the QC job on the session's crown; refuses if a surface it needs is not
+   * in the session, as after a reload. Once the design has changed, the job
+   * is cancelled at its next progress report. */
+  private async measureQc(session: Session, still: Still, acknowledgedGates?: readonly string[]): Promise<QcReport> {
+    if (!session.shell || !session.inner || !session.innerCementGap || !session.morphOuter || !session.die) {
+      throw new CrownStageOrderError('qc', 'shellIncomplete');
+    }
+    const document = caseStore.getDocument();
+    const profileVersion = resolveProfileVersion(document);
+    // The SELECTED material profile (Feature #3) — its occlusal minimum,
+    // connector target and margin-exclusion band drive the gates, so choosing
+    // e.max runs e.max's thresholds. Falls back to zirconia for the
+    // empty/unset-material default (bit-identical to the pre-picker behavior).
+    const profile = resolveFullMaterialProfile(document);
+    const discarded = new AbortController();
+    const show = this.progressOf(session);
+    const onProgress = (fraction: number): void => {
+      if (still.isOver()) discarded.abort();
+      else show(fraction);
+    };
+    const { report } = await still(this.pool().run('runQc', {
+      crownPositions: session.shell.positions,
+      crownIndices: session.shell.indices,
+      innerPositions: session.inner.positions,
+      innerIndices: session.inner.indices,
+      outerPositions: this.qcOuter(session).positions,
+      outerIndices: this.qcOuter(session).indices,
+      // Seating is measured against the PREPARED DIE (ADR-023): the
+      // prep alone, never the arch with its proximal contacts.
+      diePositions: session.die.positions,
+      dieIndices: session.die.indices,
+      marginLoop: session.marginLoopFlat,
+      insertionAxis: session.insertionAxis,
+      minWallThicknessMm: session.params.minWallThicknessMm,
+      occlusalMinWallThicknessMm: profile.occlusalMinWallThicknessMm,
+      connectorAreaTargetMm2: profile.connectorAreaMm2.anteriorMm2,
+      // P4 carry-in (closing docs/demos/phase-4.md's open item): the finish-line
+      // feather band is excluded from the min-wall gate so it measures the wall
+      // bulk, not the marginal feather (governed by marginFit). Sourced from the
+      // material profile — the crown's 0.2 mm finish-line feather (invariant 7,
+      // never hardcoded in pipeline code); the cavity path uses its own, larger
+      // cavosurface-convergence band (see engine/cavityDesign.ts).
+      marginExclusionMm: profile.marginExclusionMm,
+      contacts: session.morphContacts,
+      contactClampWarning: session.morphContacts.some((c) => c.clampBound),
+      // The journaled morph→shell heal @errorBound — SUMMED onto each contact
+      // residual so the gate is honest; the export re-validation gets the same
+      // value. `null` (no heal) ⇒ undefined ⇒ 0 ⇒ pre-heal-identical.
+      healErrorBoundMm: session.shellHealErrorBoundMm ?? undefined,
+      cementGap: session.innerCementGap,
+      ...(session.innerToolAccess ? { toolAccess: session.innerToolAccess } : {}),
+      kernelVersion: KERNEL_VERSION,
+      profileVersion,
+      journalHash: session.shell.contentHash,
+      ...(acknowledgedGates ? { acknowledgedGates } : {}),
+    }, { onProgress, signal: discarded.signal }));
+    return report;
   }
 
   private commitQc(report: QcReport, opName: string, params: Record<string, unknown>): void {

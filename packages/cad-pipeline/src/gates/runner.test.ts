@@ -7,7 +7,7 @@
 // detection, purity/determinism), never exported from this package.
 import { describe, expect, it } from 'vitest';
 import type { QcGateResult } from '@dqcad/shared-types';
-import { DuplicateGateNameError, HardGateAcknowledgmentError, NON_ACKNOWLEDGEABLE_GATES, runQcGates, type QcGate } from './runner.ts';
+import { acknowledgeInReport, DuplicateGateNameError, HardGateAcknowledgmentError, NON_ACKNOWLEDGEABLE_GATES, runQcGates, type QcGate } from './runner.ts';
 import { WATERTIGHT_GATE_NAME, MANIFOLD_GATE_NAME } from './watertight.ts';
 import { SELF_INTERSECTION_GATE_NAME } from './selfIntersection.ts';
 
@@ -164,6 +164,38 @@ describe('runQcGates — HARD gates cannot be acknowledged (structural, non-manu
     const report = runQcGates({ value: 1 }, [alwaysFailGate], { ...baseOptions, acknowledgedGates: ['alwaysFail'] });
     expect(report.gates[0]!.acknowledged).toBe(true);
     expect(report.passed).toBe(true);
+  });
+});
+
+describe('acknowledgeInReport — the report a full rerun would give', () => {
+  const named = (gate: string, passed: boolean): QcGate<TrivialContext> => () =>
+    ({ gate, passed, acknowledged: false, value: null, threshold: null, unit: null, message: gate, provenance: 'scan' }) as QcGateResult;
+  const gates = [named(WATERTIGHT_GATE_NAME, true), alwaysPassGate, alwaysFailGate, named('otherFail', false)];
+  const run = (acknowledgedGates: readonly string[] = [], of = gates) => runQcGates({ value: 1 }, of, { ...baseOptions, acknowledgedGates });
+
+  it.each([[['alwaysFail']], [['alwaysFail', 'otherFail']], [['alwaysPass', WATERTIGHT_GATE_NAME, 'unknown']], [[]]])('%j', (names) => {
+    const before = run();
+    expect(acknowledgeInReport(before, names)).toEqual(run(names));
+    expect(before).toEqual(run()); // not changed in place
+  });
+
+  it('one after the other, as the panel does', () => {
+    const first = acknowledgeInReport(run(), ['alwaysFail']);
+    expect(first.passed).toBe(false);
+    expect(acknowledgeInReport(first, ['alwaysFail', 'otherFail'])).toEqual(run(['alwaysFail', 'otherFail']));
+  });
+
+  it('a name that is no longer given is no longer acknowledged', () => {
+    expect(acknowledgeInReport(run(['alwaysFail']), ['otherFail'])).toEqual(run(['otherFail']));
+  });
+
+  it.each([...NON_ACKNOWLEDGEABLE_GATES])('a failed %s is refused, as in a rerun', (hard) => {
+    const withHard = [named(hard, false), alwaysFailGate];
+    expect(() => run([hard], withHard)).toThrow(HardGateAcknowledgmentError);
+    expect(() => acknowledgeInReport(run([], withHard), [hard])).toThrow(HardGateAcknowledgmentError);
+    // Another gate beside it can be acknowledged; the report still fails.
+    expect(acknowledgeInReport(run([], withHard), ['alwaysFail'])).toEqual(run(['alwaysFail'], withHard));
+    expect(acknowledgeInReport(run([], withHard), ['alwaysFail']).passed).toBe(false);
   });
 });
 

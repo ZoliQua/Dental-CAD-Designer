@@ -317,7 +317,9 @@ never passes on a sentinel value.
 
 **Gates block export.** The structural gates (`watertight`, `manifold`,
 `selfIntersection`) can never be acknowledged. A soft gate can be
-acknowledged with a warning. The acknowledgment is journaled and printed in
+acknowledged with a warning. For a crown this does not measure again while the
+crown, the material and the milling choice are unchanged; the export and the
+server always do. The acknowledgment is journaled and printed in
 the report, and a load-bearing acknowledgment must be bounded, localized and
 causation-tested ([ADR-010](adr/010-bounded-localized-qc-acknowledgment.md)).
 

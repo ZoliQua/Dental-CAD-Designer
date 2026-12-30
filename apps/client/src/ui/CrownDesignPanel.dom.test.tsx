@@ -478,6 +478,19 @@ describe('CrownDesignPanel — browser-lane critical path (real WorkerPool, synt
       expect(screen.queryByTestId('crown-milling-access-hint')).toBeNull();
     });
 
+    it('shows how far a running stage is, once it reports it', async () => {
+      await open((r) => ({ ...r, stages: { prepDie: 'die', innerSurface: 'i', anatomyPlacement: 'a', morphState: 'm', finalMesh: 'shell' } }));
+      const show = (partial: Parameters<ReturnType<typeof useCrownStore.getState>['apply']>[0]) => act(() => useCrownStore.getState().apply(partial));
+      show({ busyStage: 'qc', progress: 0 });
+      expect(screen.getByTestId('crown-qc-busy')).toBeTruthy();
+      expect(screen.queryByTestId('crown-qc-progress')).toBeNull();
+      show({ progress: 0.42 });
+      expect(screen.getByTestId('crown-qc-progress').textContent).toBe(' 42%');
+      expect(screen.queryByTestId('crown-shell-progress')).toBeNull();
+      show({ busyStage: null, progress: 1 });
+      expect(screen.queryByTestId('crown-qc-progress')).toBeNull();
+    });
+
     it.each([
       [0.29, 'a finer one helps'],
       [null, 'could not be checked'],

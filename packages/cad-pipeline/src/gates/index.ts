@@ -5,6 +5,7 @@
 // Phase 4 Task 4/7/9.
 export {
   runQcGates,
+  acknowledgeInReport,
   DuplicateGateNameError,
   HardGateAcknowledgmentError,
   NON_ACKNOWLEDGEABLE_GATES,
