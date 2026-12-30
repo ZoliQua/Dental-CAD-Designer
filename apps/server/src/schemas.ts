@@ -778,6 +778,10 @@ export const crownValidateQcBodySchema = {
     // Rides into the export context too (NOT in EXPORT_CONTEXT_FORBIDDEN_KNOBS).
     // Absent ⇒ 0.
     healErrorBoundMm: { type: 'number', minimum: 0 },
+    // The outer surface was cut along a fitted cervical ring: minWallThickness
+    // then leaves out the margin-band seam. Rides into the export context too,
+    // where export-cervical-trim.ts checks it.
+    cervicalRingTrim: { type: 'boolean' },
     // The gap the intaglio was built for and its overcut (ADR-029): the
     // cementGap gate. Rides into the export context too, where
     // export-cement-gap.ts checks every value.

@@ -74,6 +74,9 @@ export interface FitRegionJson {
 
 export interface CrownExportQcContext {
   innerSurfaceMesh: MeshDataJson;
+  /** The shell was cut along a fitted cervical ring; the server checks it against
+   * the journal. */
+  cervicalRingTrim: boolean;
   dieSolid: MeshDataJson;
   marginResampledPoints: number[][];
   insertionAxis: number[];

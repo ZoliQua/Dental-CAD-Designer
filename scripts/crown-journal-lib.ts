@@ -511,6 +511,9 @@ export async function assembleCrown(variant: CrownVariant): Promise<AssembledCro
   const qcReport = await runCrownQc({
     crownSolid: sculpt.mesh!,
     innerSurfaceMesh: inner.mesh!,
+    // The standin's outer stands a wall's thickness outside the margin, as a
+    // fitted template does.
+    cervicalRingTrim: true,
     dieSolid: die(),
     marginResampledPoints: FIT_MARGIN.resampledPoints,
     insertionAxis: AXIS,

@@ -11,7 +11,7 @@ import type { FastifyInstance } from 'fastify';
 import { PrismaClient } from '@prisma/client';
 import { runCrownQc, type RunCrownQcInput } from '@dqcad/cad-pipeline';
 import { applySculptGesture, computeShellLock, type SculptStroke } from '@dqcad/kernel';
-import type { QcReport } from '@dqcad/shared-types';
+import { CROWN_SHELL_OP, type Operation, type QcReport } from '@dqcad/shared-types';
 import { STANDARD_ZIRCONIA_PROFILE } from '@dqcad/clinical-profiles';
 import { buildApp } from './app.js';
 import { buildCrownQcInput, toValidateQcBody, TOOTH } from './crown-qc-fixture.testutil.js';
@@ -58,7 +58,7 @@ describe('POST /api/restorations/:id/export — the wall of a sculpted crown', (
     return { ...unsculpted, crownSolid: mesh, journalHash: hashMesh(mesh) };
   };
 
-  const exportCrown = async (input: RunCrownQcInput, clientReport: QcReport, format: 'stl' | 'ply') => {
+  const exportCrown = async (input: RunCrownQcInput, clientReport: QcReport, format: 'stl' | 'ply', mutateHistory?: (history: Operation[]) => Operation[]) => {
     const { body, restorationId } = await buildExportHarness({
       app,
       restorationType: 'crown',
@@ -67,6 +67,7 @@ describe('POST /api/restorations/:id/export — the wall of a sculpted crown', (
       clientReport,
       qcContext: toExportQcContext(toValidateQcBody(input), 'crownSolid'),
       format,
+      ...(mutateHistory ? { mutateHistory } : {}),
     });
     return app.inject({ method: 'POST', url: `/api/restorations/${restorationId}/export`, payload: body });
   };
@@ -100,5 +101,12 @@ describe('POST /api/restorations/:id/export — the wall of a sculpted crown', (
     expect(report.passed).toBe(true);
     const response = await exportCrown(sound, report, format);
     expect(response.statusCode, response.body).toBe(200);
+  }, 300_000);
+
+  it('refuses a crown said to be cut along a fitted ring when its shell op does not say so', async () => {
+    const report = await runCrownQc(unsculpted);
+    const response = await exportCrown(unsculpted, report, 'stl', (history) => history.filter((op) => op.name !== CROWN_SHELL_OP));
+    expect(response.statusCode).toBe(409);
+    expect(response.json()).toMatchObject({ error: 'export-cervical-trim-mismatch' });
   }, 300_000);
 });

@@ -172,6 +172,7 @@ async function crown(fit: boolean, tooth: FdiTooth = TOOTH): Promise<{ report: Q
   const report = await runCrownQc({
     crownSolid: shell.mesh,
     innerSurfaceMesh: inner.mesh,
+    cervicalRingTrim: fit,
     dieSolid: die,
     marginResampledPoints: margin,
     insertionAxis: AXIS,

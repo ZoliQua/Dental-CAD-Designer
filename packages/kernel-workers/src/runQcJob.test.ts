@@ -41,7 +41,7 @@ async function buildPayload() {
   const shell = await constructShell(outer, inner, { insertionAxis: AXIS, marginLoop: marginPts });
   return {
     crownPositions: shell.mesh.positions, crownIndices: shell.mesh.indices,
-    innerPositions: inner.positions, innerIndices: inner.indices,
+    innerPositions: inner.positions, innerIndices: inner.indices, cervicalRingTrim: true,
     diePositions: die.positions, dieIndices: die.indices,
     marginLoop: marginFlatArr, insertionAxis: AXIS,
     minWallThicknessMm: 0.5, occlusalMinWallThicknessMm: 0.5, connectorAreaTargetMm2: 7,

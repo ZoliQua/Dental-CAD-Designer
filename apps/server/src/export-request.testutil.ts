@@ -23,7 +23,7 @@ import { STANDARD_ZIRCONIA_PROFILE, type MaterialProfile } from '@dqcad/clinical
 import { encodeFinalMeshContainer, exportPlyBinary, exportStlBinary, writeStlBinary } from '@dqcad/io';
 import { indexedToSoup, KERNEL_VERSION, type IndexedMesh } from '@dqcad/kernel';
 import { hashCaseJournal } from '@dqcad/kernel-workers/journal-hash';
-import { BRIDGE_ABUTMENT_SURFACES_OP, BRIDGE_PONTIC_OP, CROWN_DIE_EXTRACT_OP } from '@dqcad/shared-types';
+import { BRIDGE_ABUTMENT_SURFACES_OP, BRIDGE_PONTIC_OP, CROWN_DIE_EXTRACT_OP, CROWN_SHELL_OP } from '@dqcad/shared-types';
 import type {
   CaseDocument,
   ExportAcknowledgment,
@@ -322,6 +322,17 @@ export async function buildExportHarness(options: ExportHarnessOptions): Promise
       },
       inputHashes: [TRACED_CROWN_CASE.scanMeshId],
       outputHashes: [crownDieHash!],
+      kernelVersion: KERNEL_VERSION,
+      timestamp: OP_TIMESTAMP,
+    });
+  }
+  if (qcContext['cervicalRingTrim'] === true) {
+    caseBuildOps.push({
+      id: nextOpId('crown-shell-op'),
+      name: CROWN_SHELL_OP,
+      params: { restorationId, cervicalRingTrim: true },
+      inputHashes: [],
+      outputHashes: [],
       kernelVersion: KERNEL_VERSION,
       timestamp: OP_TIMESTAMP,
     });

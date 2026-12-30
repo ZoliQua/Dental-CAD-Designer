@@ -287,6 +287,8 @@ export async function buildCrownQcInput(
   return {
     crownSolid: shell.result.mesh!,
     innerSurfaceMesh: shell.inner,
+    // An open dome a full wall wider than the margin, as a fitted template is.
+    cervicalRingTrim: true,
     dieSolid: preparedCrownDie(),
     marginResampledPoints: MARGIN.resampledPoints,
     insertionAxis: AXIS,
@@ -317,6 +319,7 @@ export function toValidateQcBody(
   return {
     crownSolid: mesh(input.crownSolid),
     innerSurfaceMesh: mesh(input.innerSurfaceMesh),
+    ...(input.cervicalRingTrim !== undefined ? { cervicalRingTrim: input.cervicalRingTrim } : {}),
     dieSolid: mesh(input.dieSolid),
     marginResampledPoints: input.marginResampledPoints.map((p) => [...p]),
     insertionAxis: [...input.insertionAxis],

@@ -23,9 +23,18 @@
 // of the right intaglio is not noticed here; `measureIntaglioBinding`'s module doc
 // says where it is.)
 //
-// Like the surface the shell stitched (`ConstructShellResult.outerUsedMesh`), the
-// result leaves out the seam: it feathers to nothing at the margin, and
-// `marginFit` judges it.
+// ## The seam
+//
+// The seam runs from the margin out to the outer surface's rim. Its distance to the
+// intaglio is never more than its distance to the margin, so any crown whose seam
+// is measured has less than the minimum wall just outside the margin band.
+//
+// The caller says what to do. A template whose cervix was FITTED has its rim on the
+// emergence loop, a full wall's thickness from the margin (ADR-023 Decision 2). Its
+// seam is the planned underside of that wall: `'omitted'`, which gives the surface the
+// shell stitched (`ConstructShellResult.outerUsedMesh`). For any other crown nothing
+// says that the seam is sound: `'included'`. Such a crown fails the wall gate, as it
+// did when the closed template was measured.
 //
 // @errorBound The result has the crown's vertices rounded to Float32: relative
 // ≤ 2^-24, below 0.008 µm under 256 mm. A crown straight from the shell has Float32
@@ -46,7 +55,7 @@ function float32Key(positions: Float64Array, vertex: number): string {
  * An open mesh, compacted in the order of the crown's triangles, so it does not
  * depend on how the crown's vertices are numbered. Deterministic.
  */
-export function extractCrownOuterSurface(crown: IndexedMesh, intaglio: IndexedMesh): IndexedMesh {
+export function extractCrownOuterSurface(crown: IndexedMesh, intaglio: IndexedMesh, seam: 'included' | 'omitted'): IndexedMesh {
   const intaglioKeys = new Set<string>();
   for (let v = 0; v < intaglio.positions.length / 3; v++) intaglioKeys.add(float32Key(intaglio.positions, v));
   const rimKeys = new Set<string>();
@@ -69,7 +78,7 @@ export function extractCrownOuterSurface(crown: IndexedMesh, intaglio: IndexedMe
   const indices: number[] = [];
   for (let t = 0; t < crown.indices.length; t += 3) {
     const corners = [crown.indices[t]!, crown.indices[t + 1]!, crown.indices[t + 2]!];
-    if (corners.every((v) => onIntaglio[v] === 1) || corners.some((v) => onRim[v] === 1)) continue;
+    if (corners.every((v) => onIntaglio[v] === 1) || (seam === 'omitted' && corners.some((v) => onRim[v] === 1))) continue;
     for (const v of corners) {
       if (remap[v] === -1) {
         remap[v] = positions.length / 3;

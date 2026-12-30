@@ -91,6 +91,10 @@
 //     overcut in the context are those of the saved
 //     case and its journal (export-cement-gap.ts)  → 409 export-cement-gap-mismatch
 //     (+ PERSISTED ExportDiagnostic bundle)
+//  8.7 crown only: `cervicalRingTrim` in the context
+//     only if the crown's shell op journaled it
+//     (export-cervical-trim.ts)                   → 409 export-cervical-trim-mismatch
+//     (+ PERSISTED ExportDiagnostic bundle)
 //  9. delivered STL header vs journaled
 //     headerText (N1)                             → 400 export-header-mismatch
 // 10. parse + intake + cleanliness                → 400 (two codes)
@@ -215,6 +219,7 @@ import {
 import { readFinalMesh } from './final-mesh-storage.js';
 import { assertTraceableProvenance } from './export-provenance.js';
 import { verifyCrownExportDie } from './export-die.js';
+import { verifyCrownExportCervicalTrim } from './export-cervical-trim.js';
 import { verifyCrownExportCementGap, type RidingCementGap } from './export-cement-gap.js';
 import { verifyCrownExportTool, type RidingToolAccess } from './export-milling.js';
 import { renderTraceabilityHtml, type TraceabilityLocale } from '@dqcad/traceability';
@@ -258,6 +263,9 @@ import {
 
 export interface CrownExportQcContext {
   innerSurfaceMesh: MeshDataInput;
+  /** The shell was cut along a fitted cervical ring; never trusted, see
+   * export-cervical-trim.ts. */
+  cervicalRingTrim?: boolean;
   dieSolid: MeshDataInput;
   marginResampledPoints: number[][];
   insertionAxis: number[];
@@ -481,6 +489,8 @@ async function runExportQc(
   const input: RunCrownQcInput = {
     crownSolid: reimport.mesh,
     innerSurfaceMesh: toIndexedMesh(k.innerSurfaceMesh),
+    // True only if the journal says so (verifyCrownExportCervicalTrim).
+    cervicalRingTrim: k.cervicalRingTrim,
     dieSolid: toIndexedMesh(k.dieSolid),
     marginResampledPoints: toLoop(k.marginResampledPoints),
     insertionAxis: toVec3(k.insertionAxis),
@@ -550,6 +560,7 @@ const CROWN_INPUT_MISMATCH_REASON: Partial<Record<ExportRejectionCode, string>> 
   'export-intaglio-mismatch': 'intaglio-mismatch',
   'export-tool-mismatch': 'tool-mismatch',
   'export-cement-gap-mismatch': 'cement-gap-mismatch',
+  'export-cervical-trim-mismatch': 'cervical-trim-mismatch',
 };
 
 /** Persists the diagnostic bundle of a crown-input mismatch and returns the
@@ -742,9 +753,10 @@ export function registerExportRoutes(app: FastifyInstance, deps: ExportRouteDeps
         // below are only as good as the tool, gap and overcut they are given.
         if (exportRequest.restorationType === 'crown') {
           try {
-            const { toolAccess, cementGap } = qcContext as CrownExportQcContext;
+            const { toolAccess, cementGap, cervicalRingTrim } = qcContext as CrownExportQcContext;
             verifyCrownExportTool(document, restoration, profile, toolAccess);
             verifyCrownExportCementGap(document, restoration, cementGap);
+            verifyCrownExportCervicalTrim(document, restoration, cervicalRingTrim);
           } catch (error) {
             throw await withCrownInputDiagnostic(prisma, exportRequest, error);
           }

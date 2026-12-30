@@ -28,6 +28,8 @@ export interface RunQcPayload {
   /** Crown inner (intaglio) surface. */
   innerPositions: Float64Array;
   innerIndices: Uint32Array;
+  /** Was the outer surface cut along a fitted cervical ring? See `RunCrownQcInput`. */
+  cervicalRingTrim?: boolean;
   /** Prep die (watertight) for the seating simulation. */
   diePositions: Float64Array;
   dieIndices: Uint32Array;
@@ -90,6 +92,7 @@ export const runQcJob = async (payload: RunQcPayload, ctx: JobContext): Promise<
     {
       crownSolid: { positions: payload.crownPositions, indices: payload.crownIndices },
       innerSurfaceMesh: { positions: payload.innerPositions, indices: payload.innerIndices },
+      cervicalRingTrim: payload.cervicalRingTrim,
       dieSolid: { positions: payload.diePositions, indices: payload.dieIndices },
       marginResampledPoints: rebuildLoop(payload.marginLoop),
       insertionAxis: payload.insertionAxis,

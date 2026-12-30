@@ -91,6 +91,7 @@ export type ExportRejectionCode =
   | 'export-enlargement-factor-out-of-range'
   | 'export-tool-mismatch'
   | 'export-cement-gap-mismatch'
+  | 'export-cervical-trim-mismatch'
   | 'export-gates-failing'
   | 'export-not-found'
   | 'export-storage-integrity'

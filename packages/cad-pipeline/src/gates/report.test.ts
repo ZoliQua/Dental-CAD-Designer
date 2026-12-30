@@ -143,7 +143,8 @@ async function buildQcInput(outer: IndexedMesh, overrides?: Partial<RunCrownQcIn
   const shell = await runShellStage(shellContext(), TOOTH, { outerAnatomyMesh: handle('morph-11', outer), innerSurfaceMesh: handle('inner-11', inner), hashMesh });
   const { contacts, contactClampWarning } = realContactResiduals();
   return {
-    crownSolid: shell.mesh!, innerSurfaceMesh: inner, dieSolid: die(),
+    // The domes stand a wall's thickness outside the margin, as a fitted template does.
+    crownSolid: shell.mesh!, innerSurfaceMesh: inner, cervicalRingTrim: true, dieSolid: die(),
     marginResampledPoints: MARGIN.resampledPoints, insertionAxis: AXIS,
     minWallThicknessMm: PROFILE.restorationParams.minWallThicknessMm, occlusalMinWallThicknessMm: PROFILE.occlusalMinWallThicknessMm,
     connectorAreaTargetMm2: PROFILE.connectorAreaMm2.anteriorMm2,
@@ -232,6 +233,16 @@ describe('runCrownQc — minWallThickness measures the delivered crown (Phase 15
     expect(gate.value!).toBeLessThanOrEqual(realWall + 1e-6);
     expect(gate.value!).toBeGreaterThan(0);
     expect(report.passed).toBe(false);
+  }, 180000);
+
+  it('without a fitted cervical ring the margin-band seam counts too, and fails the gate', async () => {
+    const fitted = await buildQcInput(outerDome(0.7), { marginExclusionMm: 0.2 });
+    expect((await wallGate(fitted)).gate.passed).toBe(true);
+    for (const cervicalRingTrim of [false, undefined]) {
+      const { gate } = await wallGate({ ...fitted, cervicalRingTrim });
+      expect(gate.passed).toBe(false);
+      expect(gate.value!).toBeLessThan(0.3);
+    }
   }, 180000);
 
   it('an add stroke on a crown that is too thin on top raises the measured wall', async () => {

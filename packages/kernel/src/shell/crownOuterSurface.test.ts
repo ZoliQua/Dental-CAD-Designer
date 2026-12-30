@@ -81,13 +81,21 @@ describe('extractCrownOuterSurface', () => {
   }, 120_000);
 
   it('is the surface the shell stitched, for an open dome and for a closed tooth cut at the margin', async () => {
-    expect(triangles(extractCrownOuterSurface(shell.mesh, inner))).toEqual(triangles(shell.outerUsedMesh));
+    expect(triangles(extractCrownOuterSurface(shell.mesh, inner, 'omitted'))).toEqual(triangles(shell.outerUsedMesh));
     const tooth = await constructShell(frustum(MARGIN_R + 0.7, TOP_R + 0.7, TOP_Z + 0.7, true, -1), inner, shellParams);
-    expect(triangles(extractCrownOuterSurface(tooth.mesh, inner))).toEqual(triangles(tooth.outerUsedMesh));
+    expect(triangles(extractCrownOuterSurface(tooth.mesh, inner, 'omitted'))).toEqual(triangles(tooth.outerUsedMesh));
   }, 60_000);
 
+  it('with the seam: every triangle of the crown that is not the intaglio, and a wall below the margin band\'s width', () => {
+    const outer = extractCrownOuterSurface(shell.mesh, inner, 'included');
+    expect(outer.indices.length / 3).toBe((shell.mesh.indices.length - inner.indices.length) / 3);
+    expect(outer.indices.length).toBeGreaterThan(shell.outerUsedMesh.indices.length);
+    expect(wall(inner, outer)).toBeLessThan(0.3);
+    expect(wall(inner, shell.outerUsedMesh)).toBeGreaterThan(0.6);
+  });
+
   it('gives the wall of an unsculpted crown to within the Float32 step', () => {
-    const fromCrown = wall(inner, extractCrownOuterSurface(shell.mesh, inner));
+    const fromCrown = wall(inner, extractCrownOuterSurface(shell.mesh, inner, 'omitted'));
     expect(Math.abs(fromCrown - wall(inner, shell.outerUsedMesh))).toBeLessThan(1e-6);
   });
 
@@ -95,10 +103,10 @@ describe('extractCrownOuterSurface', () => {
     const { locked } = computeShellLock(shell.mesh, { innerMesh: inner, marginLoop: margin });
     const stroke = { center: [0, 0, TOP_Z + 0.7] as Vec3, radiusMm: 1, strength: 0.6, brush: 'remove' as const };
     const crown = applySculptGesture(shell.mesh, [stroke], locked).mesh;
-    const outer = extractCrownOuterSurface(crown, inner);
+    const outer = extractCrownOuterSurface(crown, inner, 'omitted');
     expect(outer.indices.length).toBe(shell.outerUsedMesh.indices.length);
     expect(wall(inner, outer)).toBeLessThan(0.06);
-    expect(extractCrownOuterSurface({ positions: crown.positions.map(Math.fround), indices: crown.indices }, inner)).toEqual(outer);
+    expect(extractCrownOuterSurface({ positions: crown.positions.map(Math.fround), indices: crown.indices }, inner, 'omitted')).toEqual(outer);
   });
 
   it('does not depend on how the crown numbers its vertices', () => {
@@ -106,7 +114,7 @@ describe('extractCrownOuterSurface', () => {
     const positions = new Float64Array(shell.mesh.positions.length);
     for (let v = 0; v < count; v++) positions.set(shell.mesh.positions.subarray(v * 3, v * 3 + 3), (count - 1 - v) * 3);
     const renumbered = { positions, indices: shell.mesh.indices.map((v) => count - 1 - v) };
-    expect(extractCrownOuterSurface(renumbered, inner)).toEqual(extractCrownOuterSurface(shell.mesh, inner));
+    expect(extractCrownOuterSurface(renumbered, inner, 'omitted')).toEqual(extractCrownOuterSurface(shell.mesh, inner, 'omitted'));
   });
 
   it('keeps an outer vertex that was pushed exactly onto the intaglio: the wall there is 0', () => {
@@ -118,11 +126,11 @@ describe('extractCrownOuterSurface', () => {
     };
     const target = highest(inner) * 3;
     positions.set(inner.positions.subarray(target, target + 3), highest(shell.mesh) * 3);
-    expect(wall(inner, extractCrownOuterSurface({ positions, indices: shell.mesh.indices }, inner))).toBeLessThan(1e-6);
+    expect(wall(inner, extractCrownOuterSurface({ positions, indices: shell.mesh.indices }, inner, 'omitted'))).toBeLessThan(1e-6);
   });
 
   it('with an intaglio that is not the crown\'s, the wall reads 0 and not a passing value', () => {
     const shifted = { positions: inner.positions.map((c, i) => (i % 3 === 2 ? c + 0.0005 : c)), indices: inner.indices };
-    expect(wall(shifted, extractCrownOuterSurface(shell.mesh, shifted))).toBeLessThan(0.001);
+    expect(wall(shifted, extractCrownOuterSurface(shell.mesh, shifted, 'omitted'))).toBeLessThan(0.001);
   });
 });

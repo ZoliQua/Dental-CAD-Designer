@@ -108,7 +108,9 @@ coordinate, which is zero for a scan imported from STL.
 measured once, at extraction, against the protected prism. The intaglio at a
 given gap and pitch needs a clearance of the larger gap plus four pitches, and
 a protected band at least its own crop band. The `innerSurface` job refuses
-an intaglio the die does not cover, before any work.
+an intaglio the die does not cover, before any work. *Amended 2026-12-30: since
+kernel 0.47.0 (ADR-029) the clearance is the larger gap plus eight pitches,
+because the field also reads below the margin.*
 
 **Dual validation stays dual.** The server does not trust the client's
 `dieSolid`. At export it re-extracts the die from the saved case's scan
@@ -183,7 +185,8 @@ Decision 5.
   this surface is trimmed along the ring; the morph outer still carries the
   cervix below it. *Amended 2026-12-30 (kernel 0.48.0): QC reads the outer surface
   off the delivered crown instead. Before any sculpting it is the same surface;
-  after it, the surface the shell used is out of date.*
+  after it, the surface the shell used is out of date. The margin-band seam is left out
+  only for a crown cut along the ring; the server checks that against the shell op.*
 - **Placeholder neighbour boxes.** With no captured neighbours, the
   synthetic boxes flank the emergence outline instead of the margin. Otherwise
   they sit inside the fitted crown's cervix and the morph drives the contacts

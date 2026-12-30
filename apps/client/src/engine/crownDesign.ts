@@ -60,6 +60,7 @@ import {
   ANTAGONIST_CONFIRM_OP,
   CROWN_DIE_EXTRACT_OP,
   CROWN_INNER_SURFACE_OP,
+  CROWN_SHELL_OP,
   NEIGHBOUR_CAPTURE_OP,
   type FdiTooth,
   type GeometryProvenance,
@@ -950,7 +951,7 @@ class CrownDesignEngine {
   /**
    * Runs the inner-surface (intaglio) stage on the PREPARED DIE: builds its
    * BVH (once), then the cement-gap offset surface. The job first checks the
-   * die's certificate covers this intaglio (the larger gap plus four pitches
+   * die's certificate covers this intaglio (the larger gap plus eight pitches
    * — kernel `assertPrepDieCoversInnerSurface`). Default pitch = the clinical
    * 20 µm (`DEFAULT_OFFSET_VOXEL_PITCH_MM`); a coarser pitch may be passed
    * (it is a journaled parameter — CLAUDE.md). For a milled crown it is opened
@@ -1981,7 +1982,7 @@ class CrownDesignEngine {
         'shell',
         'finalMesh',
         contentHash,
-        'crown-shell',
+        CROWN_SHELL_OP,
         {
           autoThicken,
           watertight: result.watertight,
@@ -2184,6 +2185,7 @@ class CrownDesignEngine {
       crownIndices: session.shell.indices,
       innerPositions: session.inner.positions,
       innerIndices: session.inner.indices,
+      cervicalRingTrim: session.cervicalRing !== null,
       // Seating is measured against the PREPARED DIE (ADR-023): the
       // prep alone, never the arch with its proximal contacts.
       diePositions: session.die.positions,
@@ -2284,6 +2286,7 @@ class CrownDesignEngine {
     const profile = resolveFullMaterialProfile(caseStore.getDocument());
     return {
       innerSurfaceMesh: meshJson(session.inner.positions, session.inner.indices),
+      cervicalRingTrim: session.cervicalRing !== null,
       // The prepared die — the server re-extracts it from the saved scan and
       // refuses an export whose die differs (ADR-023, invariant 6).
       dieSolid: meshJson(session.die.positions, session.die.indices),

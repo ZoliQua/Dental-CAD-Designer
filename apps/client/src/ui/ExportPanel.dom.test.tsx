@@ -55,6 +55,7 @@ function qcReport(gates: QcGateResult[]): QcReport {
 }
 
 const CROWN_CTX: CrownExportQcContext = {
+  cervicalRingTrim: true,
   innerSurfaceMesh: { positions: [0, 0, 0], indices: [0] },
   dieSolid: { positions: [0, 0, 0], indices: [0] },
   marginResampledPoints: [[0, 0, 0]],

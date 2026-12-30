@@ -436,6 +436,11 @@ export const CROWN_MANUFACTURING_OP = 'crown-manufacturing';
  */
 export const CROWN_INNER_SURFACE_OP = 'crown-inner-surface';
 
+/** The op that builds a crown's shell. `params.cervicalRingTrim` is `true` when the
+ * outer surface was cut along a fitted template's cervical ring; the server reads
+ * it at the export. */
+export const CROWN_SHELL_OP = 'crown-shell';
+
 export interface QcGateResult {
   gate: string;
   passed: boolean;

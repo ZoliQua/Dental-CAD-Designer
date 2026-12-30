@@ -27,6 +27,7 @@
 // heal and the auto-thicken. The caller has no outer surface to pass in: until
 // kernel 0.48.0 it passed the one from before the sculpting, and a crown ground
 // down to 0.05 mm passed.
+// `cervicalRingTrim` says whether the margin-band seam is part of that surface.
 //
 // ## Determinism (CLAUDE.md invariant 2)
 //
@@ -68,6 +69,11 @@ export interface RunCrownQcInput {
   /** The crown INNER (intaglio) surface — for margin-fit + min-wall. Must be
    * the one inside `crownSolid` (see `runCrownQc`'s `@throws`). */
   readonly innerSurfaceMesh: IndexedMesh;
+  /** `true` if the outer surface was cut along a FITTED template's cervical ring
+   * (ADR-023): then `minWallThickness` leaves out the margin-band seam, which is the
+   * planned underside of the wall. Absent or `false`: the seam counts as outer
+   * surface — see `extractCrownOuterSurface`. */
+  readonly cervicalRingTrim?: boolean;
   /** The prep die (watertight) — for the seating simulation. */
   readonly dieSolid: IndexedMesh;
   /** Confirmed margin dense on-surface polyline (`resampledPoints`). */
@@ -251,7 +257,7 @@ export async function runCrownQc(
     stats,
     seating,
     selfIntersection,
-    outerSurface: extractCrownOuterSurface(input.crownSolid, input.innerSurfaceMesh),
+    outerSurface: extractCrownOuterSurface(input.crownSolid, input.innerSurfaceMesh, input.cervicalRingTrim === true ? 'omitted' : 'included'),
   };
   const report = runQcGates(context, gates, {
     kernelVersion: input.kernelVersion,
