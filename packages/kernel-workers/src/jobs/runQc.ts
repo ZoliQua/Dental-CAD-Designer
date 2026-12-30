@@ -28,9 +28,6 @@ export interface RunQcPayload {
   /** Crown inner (intaglio) surface. */
   innerPositions: Float64Array;
   innerIndices: Uint32Array;
-  /** Crown outer (trimmed) surface. */
-  outerPositions: Float64Array;
-  outerIndices: Uint32Array;
   /** Prep die (watertight) for the seating simulation. */
   diePositions: Float64Array;
   dieIndices: Uint32Array;
@@ -93,7 +90,6 @@ export const runQcJob = async (payload: RunQcPayload, ctx: JobContext): Promise<
     {
       crownSolid: { positions: payload.crownPositions, indices: payload.crownIndices },
       innerSurfaceMesh: { positions: payload.innerPositions, indices: payload.innerIndices },
-      outerSurfaceMesh: { positions: payload.outerPositions, indices: payload.outerIndices },
       dieSolid: { positions: payload.diePositions, indices: payload.dieIndices },
       marginResampledPoints: rebuildLoop(payload.marginLoop),
       insertionAxis: payload.insertionAxis,

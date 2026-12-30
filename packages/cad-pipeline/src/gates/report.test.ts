@@ -15,7 +15,18 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import type { FdiTooth, Vec3 } from '@dqcad/shared-types';
-import { buildInnerSurface, analyzeMesh, IntaglioBindingError, KERNEL_VERSION, type IndexedMesh } from '@dqcad/kernel';
+import {
+  analyzeMesh,
+  applySculptGesture,
+  buildBvh,
+  buildInnerSurface,
+  computeShellLock,
+  IntaglioBindingError,
+  KERNEL_VERSION,
+  raycast,
+  type IndexedMesh,
+  type SculptStroke,
+} from '@dqcad/kernel';
 import type { PipelineContext, PipelineMaterialProfile, PipelineMeshHandle } from '../pipeline/context.ts';
 import { runShellStage } from '../stages/shell.ts';
 import { runMorphingStage } from '../stages/morphing.ts';
@@ -132,7 +143,7 @@ async function buildQcInput(outer: IndexedMesh, overrides?: Partial<RunCrownQcIn
   const shell = await runShellStage(shellContext(), TOOTH, { outerAnatomyMesh: handle('morph-11', outer), innerSurfaceMesh: handle('inner-11', inner), hashMesh });
   const { contacts, contactClampWarning } = realContactResiduals();
   return {
-    crownSolid: shell.mesh!, innerSurfaceMesh: inner, outerSurfaceMesh: outer, dieSolid: die(),
+    crownSolid: shell.mesh!, innerSurfaceMesh: inner, dieSolid: die(),
     marginResampledPoints: MARGIN.resampledPoints, insertionAxis: AXIS,
     minWallThicknessMm: PROFILE.restorationParams.minWallThicknessMm, occlusalMinWallThicknessMm: PROFILE.occlusalMinWallThicknessMm,
     connectorAreaTargetMm2: PROFILE.connectorAreaMm2.anteriorMm2,
@@ -191,6 +202,45 @@ describe('runCrownQc — deliberately-thin crown BLOCKS on thickness', () => {
     expect(thickness.passed).toBe(false);
     expect(thickness.value! + 0).toBeLessThan(0.5);
     expect(report.passed).toBe(false);
+  }, 180000);
+});
+
+describe('runCrownQc — minWallThickness measures the delivered crown (Phase 15 final review, C1)', () => {
+  /** The occlusal wall over the die's centre, measured along the axis. */
+  const wallOverCentre = (crown: IndexedMesh, inner: IndexedMesh): number => {
+    const down = (m: IndexedMesh): number => raycast(m, buildBvh(m), [0.001, 0.0013, 9], [0, 0, -1])!.point[2];
+    return down(crown) - down(inner);
+  };
+  const sculpted = (input: RunCrownQcInput, stroke: SculptStroke): RunCrownQcInput => {
+    const { locked } = computeShellLock(input.crownSolid, { innerMesh: input.innerSurfaceMesh, marginLoop: MARGIN.resampledPoints });
+    return { ...input, crownSolid: applySculptGesture(input.crownSolid, [stroke], locked).mesh };
+  };
+  const wallGate = async (input: RunCrownQcInput) => {
+    const report = await runCrownQc(input);
+    return { report, gate: report.gates.find((g) => g.gate === 'minWallThickness')! };
+  };
+
+  it('one remove stroke that leaves 0.05 mm of occlusal wall fails the gate', async () => {
+    const before = await buildQcInput(outerDome(0.7), { marginExclusionMm: 0.2 });
+    expect((await wallGate(before)).gate.passed).toBe(true);
+    const after = sculpted(before, { center: [0, 0, 2.7], radiusMm: 1.0, strength: 0.6, brush: 'remove' });
+    const realWall = wallOverCentre(after.crownSolid, after.innerSurfaceMesh);
+    expect(realWall).toBeGreaterThan(0.04);
+    expect(realWall).toBeLessThan(0.06);
+    const { report, gate } = await wallGate(after);
+    expect(gate.passed).toBe(false);
+    expect(gate.value!).toBeLessThanOrEqual(realWall + 1e-6);
+    expect(gate.value!).toBeGreaterThan(0);
+    expect(report.passed).toBe(false);
+  }, 180000);
+
+  it('an add stroke on a crown that is too thin on top raises the measured wall', async () => {
+    const thin = await buildQcInput(buildFrustum(MARGIN_R + 1, TOP_R + 1, MARGIN_Z, TOP_Z + 0.4, 96, true, false), { marginExclusionMm: 0.2 });
+    const before = (await wallGate(thin)).gate;
+    // The dome's top has one inner vertex, so the stroke moves the wall there only.
+    const after = (await wallGate(sculpted(thin, { center: [0, 0, 2.4], radiusMm: 2.5, strength: 0.5, brush: 'add' }))).gate;
+    expect(before.passed).toBe(false);
+    expect(after.value!).toBeGreaterThan(before.value!);
   }, 180000);
 });
 
@@ -308,7 +358,7 @@ describe('runCrownQc — toolAccess (ADR-028)', () => {
   it('extra fields in the payload replace nothing the gate measures', async () => {
     const input = await buildQcInput(outerDome(1.0), { toolAccess: TOOL_ACCESS, marginExclusionMm: 0.2 });
     // What an unchecked JSON payload could carry.
-    const extra: object = { marginExclusionMm: 5, insertionAxis: [0, 0, -1], innerSurfaceMesh: input.outerSurfaceMesh };
+    const extra: object = { marginExclusionMm: 5, insertionAxis: [0, 0, -1], innerSurfaceMesh: input.dieSolid };
     const report = await runCrownQc({ ...input, toolAccess: { ...TOOL_ACCESS, ...extra } });
     expect(report.gates.at(-1)).toEqual((await runCrownQc(input)).gates.at(-1));
   }, 180000);

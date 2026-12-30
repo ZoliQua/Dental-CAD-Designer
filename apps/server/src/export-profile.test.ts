@@ -95,7 +95,6 @@ const meshStub = { positions: [], indices: [] };
 describe('verifyProfileThresholds — crown', () => {
   const ctx = (over?: Partial<CrownExportQcContext>): CrownExportQcContext => ({
     innerSurfaceMesh: meshStub,
-    outerSurfaceMesh: meshStub,
     dieSolid: meshStub,
     marginResampledPoints: [],
     insertionAxis: [0, 0, 1],

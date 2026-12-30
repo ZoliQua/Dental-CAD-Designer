@@ -381,8 +381,7 @@ interface Session {
   shellHealErrorBoundMm: number | null;
   /** The fitted library template's cervical ring (Phase 10 Task 5): vertex
    * indices into `placed`/`morphOuter` (the morph keeps the topology). The
-   * shell trims along it, and QC then measures `shellOuterUsed`. `null` for
-   * the built-in template. */
+   * shell trims along it. `null` for the built-in template. */
   cervicalRing: readonly number[] | null;
   cervicalFit: CervicalFitSummary | null;
   /** ADR-027: which datum set the placed crown's height. The proximal
@@ -390,8 +389,6 @@ interface Session {
    * `neighbours`): a fraction of a height no datum set locates nothing.
    * `null` before a placement. */
   heightDatumSource: 'antagonist' | 'neighbours' | 'uniform' | null;
-  /** The outer surface the shell actually stitched (from the shell job). */
-  shellOuterUsed: IndexedBuffers | null;
   /** The last QC report of this session and what it was computed from (`qcInputs`). */
   qcBasis: { report: QcReport; inputs: readonly unknown[] } | null;
   /** Neighbour / antagonist regions captured from the case's scans this
@@ -571,7 +568,6 @@ class CrownDesignEngine {
       cervicalRing: null,
       cervicalFit: null,
       heightDatumSource: null,
-      shellOuterUsed: null,
       qcBasis: null,
       captures: {},
     };
@@ -795,7 +791,6 @@ class CrownDesignEngine {
         if (session) {
           session.shell = null;
           session.shellThicknessHeatmap = null;
-          session.shellOuterUsed = null;
         }
         storePatch.shell = null;
         storePatch.sculpt = null;
@@ -1975,7 +1970,6 @@ class CrownDesignEngine {
       }));
       const contentHash = await still(this.hashMesh(result.positions, result.indices));
       session.shell = { positions: result.positions, indices: result.indices, contentHash };
-      session.shellOuterUsed = { positions: result.outerUsedPositions, indices: result.outerUsedIndices };
       session.shellThicknessHeatmap = result.thicknessHeatmap;
       // The morph→shell heal @errorBound (mm) when the outer was healed —
       // captured here, journaled on the shell op, and SUMMED onto every contact
@@ -2020,16 +2014,6 @@ class CrownDesignEngine {
       this.failStage(session, 'shell', error);
       throw error;
     }
-  }
-
-  /** The outer surface QC measures: for a fitted library template the one
-   * the shell actually stitched (trimmed along the cervical ring — the
-   * morph outer still carries the cervix below it), else the morph outer
-   * (Phase 10 Task 5). */
-  private qcOuter(session: Session): IndexedBuffers {
-    if (session.cervicalRing !== null && session.shellOuterUsed !== null) return session.shellOuterUsed;
-    if (!session.morphOuter) throw new CrownStageOrderError('qc', 'shellIncomplete');
-    return session.morphOuter;
   }
 
   // ---- stage 5: freeform sculpt ----------------------------------------
@@ -2200,8 +2184,6 @@ class CrownDesignEngine {
       crownIndices: session.shell.indices,
       innerPositions: session.inner.positions,
       innerIndices: session.inner.indices,
-      outerPositions: this.qcOuter(session).positions,
-      outerIndices: this.qcOuter(session).indices,
       // Seating is measured against the PREPARED DIE (ADR-023): the
       // prep alone, never the arch with its proximal contacts.
       diePositions: session.die.positions,
@@ -2302,7 +2284,6 @@ class CrownDesignEngine {
     const profile = resolveFullMaterialProfile(caseStore.getDocument());
     return {
       innerSurfaceMesh: meshJson(session.inner.positions, session.inner.indices),
-      outerSurfaceMesh: meshJson(this.qcOuter(session).positions, this.qcOuter(session).indices),
       // The prepared die — the server re-extracts it from the saved scan and
       // refuses an export whose die differs (ADR-023, invariant 6).
       dieSolid: meshJson(session.die.positions, session.die.indices),

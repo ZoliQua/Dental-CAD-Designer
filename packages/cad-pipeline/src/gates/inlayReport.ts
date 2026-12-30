@@ -38,8 +38,8 @@
 // was welded into the shell) against the cavity outline; the seam-dihedral gate
 // measures the PATCH (the exact adapted occlusal surface) against the tooth.
 // Neither is routed through the assembled shell's manifold-3d Float32 cleanup —
-// the SAME split `runCrownQc` uses (it measures the inner/outer surfaces, not
-// the cleaned solid). Because `constructInlayShell` welds COPIES and never
+// the SAME split `runCrownQc` uses for the margin fit (it measures the intaglio,
+// not the cleaned solid). Because `constructInlayShell` welds COPIES and never
 // mutates its inputs (and the weld keeps every vertex at its exact Float64
 // leader position), the Task-3 margin fit and Task-4 seam dihedral are carried
 // into the assembled-shell QC run byte-for-byte.

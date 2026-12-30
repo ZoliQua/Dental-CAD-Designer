@@ -20,6 +20,14 @@
 // runner executes in deterministic array order — so the runner stays synchronous
 // and every acknowledgment/dedup rule in `runner.ts` applies unchanged.
 //
+// ## The wall is measured on the delivered crown
+//
+// `minWallThickness` measures from the intaglio to the outer surface of
+// `crownSolid` (`extractCrownOuterSurface`), so it sees every sculpt stroke, the
+// heal and the auto-thicken. The caller has no outer surface to pass in: until
+// kernel 0.48.0 it passed the one from before the sculpting, and a crown ground
+// down to 0.05 mm passed.
+//
 // ## Determinism (CLAUDE.md invariant 2)
 //
 // The report is a pure function of its inputs + params + kernel/manifold-3d
@@ -41,7 +49,7 @@
 //
 // DOM/Three-free (invariant 6) — callable identically from the client worker
 // (`kernel-workers` runQc job) and the Node server's export re-validation.
-import { analyzeMesh, IntaglioBindingError, measureIntaglioBinding, type IndexedMesh, type ToolApproach, type Vec3 } from '@dqcad/kernel';
+import { analyzeMesh, extractCrownOuterSurface, IntaglioBindingError, measureIntaglioBinding, type IndexedMesh, type ToolApproach, type Vec3 } from '@dqcad/kernel';
 import type { QcReport } from '@dqcad/shared-types';
 import { runQcGates, type QcGate } from './runner.ts';
 import { watertightGate, manifoldGate } from './watertight.ts';
@@ -60,8 +68,6 @@ export interface RunCrownQcInput {
   /** The crown INNER (intaglio) surface — for margin-fit + min-wall. Must be
    * the one inside `crownSolid` (see `runCrownQc`'s `@throws`). */
   readonly innerSurfaceMesh: IndexedMesh;
-  /** The crown OUTER surface (shell's trimmed outer) — for min-wall. */
-  readonly outerSurfaceMesh: IndexedMesh;
   /** The prep die (watertight) — for the seating simulation. */
   readonly dieSolid: IndexedMesh;
   /** Confirmed margin dense on-surface polyline (`resampledPoints`). */
@@ -120,6 +126,8 @@ interface CrownQcContext {
   readonly stats: ReturnType<typeof analyzeMesh>;
   readonly seating: SeatingMeasurement;
   readonly selfIntersection: SelfIntersectionMeasurement;
+  /** The outer surface of `crownSolid` itself, for min-wall. */
+  readonly outerSurface: IndexedMesh;
 }
 
 /**
@@ -203,7 +211,7 @@ export async function runCrownQc(
     (c) =>
       minWallThicknessGate({
         innerSurfaceMesh: c.input.innerSurfaceMesh,
-        outerSurfaceMesh: c.input.outerSurfaceMesh,
+        outerSurfaceMesh: c.outerSurface,
         minWallThicknessMm: c.input.minWallThicknessMm,
         occlusalMinWallThicknessMm: c.input.occlusalMinWallThicknessMm,
         insertionAxis: c.input.insertionAxis,
@@ -238,7 +246,13 @@ export async function runCrownQc(
     return result;
   });
 
-  const context: CrownQcContext = { input, stats, seating, selfIntersection };
+  const context: CrownQcContext = {
+    input,
+    stats,
+    seating,
+    selfIntersection,
+    outerSurface: extractCrownOuterSurface(input.crownSolid, input.innerSurfaceMesh),
+  };
   const report = runQcGates(context, gates, {
     kernelVersion: input.kernelVersion,
     profileVersion: input.profileVersion,

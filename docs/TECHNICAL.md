@@ -305,7 +305,7 @@ never passes on a sentinel value.
 | `watertight` | boundary edges of the solid | none |
 | `manifold` | edge degree and connected components | every edge shared by exactly two faces, one component |
 | `selfIntersection` | BVH-accelerated exact triangle–triangle scan, and manifold-3d acceptance | 0 intersecting non-adjacent face pairs (bound: exact; 1e-9 mm on-plane snap for near-coplanar pairs) |
-| `minWallThickness` | inner↔outer closest-surface distance, sampled on both surfaces (a lower bound on the true wall) | sampled minimum **minus the sample spacing** ≥ the profile minimum, axial and occlusal |
+| `minWallThickness` | inner↔outer closest-surface distance, sampled on both surfaces (a lower bound on the true wall). For a crown the outer surface is read off the finished solid, so sculpting counts | sampled minimum **minus the sample spacing** ≥ the profile minimum, axial and occlusal |
 | `marginFit` | the intaglio's margin boundary loop vs the dense margin spline | maximum ≤ 10 µm |
 | `cementGap` (crowns) | how far the intaglio lies from the preparation plus the intended gap, draft-closed along the axis. Sampled, at most 0.1 mm apart; nothing within 0.2 mm of the margin | every sample within ±25 µm; on the wide side plus the overcut for the milling tool |
 | `toolAccess` (milled crowns) | the material the chosen ball-end tool would leave on the intaglio, plus the check's own error bound; for `axisParallel` also whether the shank is blocked. Nothing within 0.2 mm of the margin | ≤ 25 µm, shank free |

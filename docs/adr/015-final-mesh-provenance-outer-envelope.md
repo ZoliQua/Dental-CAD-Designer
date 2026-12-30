@@ -26,6 +26,10 @@ by the always-on `moved-vertex → 409` test in `export-outer-envelope.test.ts`:
 the step-10.5 block is the SOLE source of the `export-outer-envelope-mismatch`
 code, so that green test fails the instant the block is removed.
 
+*Note 2026-12-30 (kernel 0.48.0): for crowns no outer surface rides along any
+more; `minWallThickness` reads it off the delivered bytes. An outward move still
+thickens the wall and passes, so this decision stands.*
+
 ## Decision
 
 1. **Persist the final-mesh bytes, content-addressed.** A new lossless container

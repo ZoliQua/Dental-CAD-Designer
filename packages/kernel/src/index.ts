@@ -469,8 +469,12 @@
  * 0.47.0 (Phase 15 Task 10, ADR-029): `buildInnerSurface` cuts the offset
  * surface at a constant distance from the margin instead of at one plane, so
  * the intaglio follows a wavy margin. Every crown and bridge intaglio changes;
- * inlays and onlays do not. See docs/CHANGELOG-kernel.md's `[0.47.0]` entry. */
-export const KERNEL_VERSION = '0.47.0';
+ * inlays and onlays do not. See docs/CHANGELOG-kernel.md's `[0.47.0]` entry.
+ *
+ * 0.48.0 (Phase 15 final review): `extractCrownOuterSurface`. The crown's wall gate
+ * measures the delivered crown with it, so reports of crowns change. No geometry
+ * changes. See docs/CHANGELOG-kernel.md's `[0.48.0]` entry. */
+export const KERNEL_VERSION = '0.48.0';
 
 export type { IndexedMesh } from './mesh/types.ts';
 export { detSin, detCos, detAtan, detAtan2, detAsin, detAcos, detExp, detPow, detHypot } from './math/detMath.ts';
@@ -931,6 +935,8 @@ export {
   measureIntaglioBinding,
   type IntaglioBinding,
 } from './shell/intaglioBinding.ts';
+
+export { extractCrownOuterSurface } from './shell/crownOuterSurface.ts';
 
 export {
   solveDense,

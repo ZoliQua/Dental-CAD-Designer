@@ -743,7 +743,6 @@ export const crownValidateQcBodySchema = {
   required: [
     'crownSolid',
     'innerSurfaceMesh',
-    'outerSurfaceMesh',
     'dieSolid',
     'marginResampledPoints',
     'insertionAxis',
@@ -762,7 +761,6 @@ export const crownValidateQcBodySchema = {
     restorationType: { type: 'string', enum: ['crown'] },
     crownSolid: meshDataInputSchema,
     innerSurfaceMesh: meshDataInputSchema,
-    outerSurfaceMesh: meshDataInputSchema,
     dieSolid: meshDataInputSchema,
     marginResampledPoints: { type: 'array', items: vec3Schema },
     insertionAxis: vec3Schema,

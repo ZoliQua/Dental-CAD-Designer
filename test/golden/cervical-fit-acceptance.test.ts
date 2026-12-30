@@ -172,9 +172,6 @@ async function crown(fit: boolean, tooth: FdiTooth = TOOTH): Promise<{ report: Q
   const report = await runCrownQc({
     crownSolid: shell.mesh,
     innerSurfaceMesh: inner.mesh,
-    // The outer surface the shell actually used (for the fit: cut along the
-    // ring; without it: the plane-trimmed dome).
-    outerSurfaceMesh: shell.outerUsedMesh,
     dieSolid: die,
     marginResampledPoints: margin,
     insertionAxis: AXIS,

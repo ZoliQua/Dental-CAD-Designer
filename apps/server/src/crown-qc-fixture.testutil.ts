@@ -287,7 +287,6 @@ export async function buildCrownQcInput(
   return {
     crownSolid: shell.result.mesh!,
     innerSurfaceMesh: shell.inner,
-    outerSurfaceMesh: shell.outer,
     dieSolid: preparedCrownDie(),
     marginResampledPoints: MARGIN.resampledPoints,
     insertionAxis: AXIS,
@@ -318,7 +317,6 @@ export function toValidateQcBody(
   return {
     crownSolid: mesh(input.crownSolid),
     innerSurfaceMesh: mesh(input.innerSurfaceMesh),
-    outerSurfaceMesh: mesh(input.outerSurfaceMesh),
     dieSolid: mesh(input.dieSolid),
     marginResampledPoints: input.marginResampledPoints.map((p) => [...p]),
     insertionAxis: [...input.insertionAxis],

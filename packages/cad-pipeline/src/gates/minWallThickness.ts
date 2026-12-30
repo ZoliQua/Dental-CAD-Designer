@@ -62,7 +62,8 @@ export const EXCLUDED_DOMINANCE_FRACTION = 0.5;
 export interface MinWallThicknessGateInput {
   /** The crown shell's INNER surface (intaglio). */
   readonly innerSurfaceMesh: IndexedMesh;
-  /** The crown shell's OUTER surface (morphed anatomy). */
+  /** The restoration's OUTER surface. For a crown: read off the delivered solid
+   * (`extractCrownOuterSurface`), never the anatomy from before the sculpting. */
   readonly outerSurfaceMesh: IndexedMesh;
   /** Axial minimum wall thickness (mm) — `restorationParams.minWallThicknessMm`
    * from the profile. REQUIRED (never defaulted here). */

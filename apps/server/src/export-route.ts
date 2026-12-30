@@ -17,9 +17,10 @@
 //    `RunInlayQcInput.inlaySolid`, `RunBridgeQcInput.assembledSolid` (the
 //    watertight/manifold stats, the self-intersection measurement, the
 //    seating boolean, and the bridge marginFit's fit-patch extraction all
-//    measure IT).
+//    measure IT). A crown's OUTER surface is read off it too, so the wall is
+//    measured on the delivered bytes.
 //  - RIDING (geometry-scoped, genuinely unrecoverable from mill bytes): the
-//    prep die(s), inner/outer/fit/patch/unit surfaces, the tooth-with-cavity
+//    prep die(s), inner/fit/patch/unit surfaces, the tooth-with-cavity
 //    solid, margin/outline polylines, seam edges, cavity triangle indices,
 //    insertion axes, and MEASURED values (contact residuals, connector
 //    minimum areas, the pontic-relief deviation scalar). Design-time
@@ -125,9 +126,9 @@
 // The F2 gap: a coordinated byte tamper that moves a welded vertex IDENTICALLY
 // across all its per-triangle soup occurrences, outward and away from the
 // die(s), welds cleanly, stays watertight/manifold/single-component, and left
-// EVERY gate value unchanged (thickness/marginFit measure the RIDING
-// inner/outer surfaces; the solid-consuming gates are insensitive to an outward
-// move) — so the server report matched the client report while the delivered
+// EVERY gate verdict unchanged (marginFit measures the RIDING intaglio; an
+// outward move only thickens the wall; the other solid-consuming gates are
+// insensitive to it) — so the server report matched the client report while the delivered
 // bytes carried moved geometry. It RELEASED. The step-10.5 assertion below is
 // the SOLE source of the `export-outer-envelope-mismatch` code, so the
 // always-on `moved-vertex → 409` regression (export-outer-envelope.test.ts)
@@ -257,7 +258,6 @@ import {
 
 export interface CrownExportQcContext {
   innerSurfaceMesh: MeshDataInput;
-  outerSurfaceMesh: MeshDataInput;
   dieSolid: MeshDataInput;
   marginResampledPoints: number[][];
   insertionAxis: number[];
@@ -481,7 +481,6 @@ async function runExportQc(
   const input: RunCrownQcInput = {
     crownSolid: reimport.mesh,
     innerSurfaceMesh: toIndexedMesh(k.innerSurfaceMesh),
-    outerSurfaceMesh: toIndexedMesh(k.outerSurfaceMesh),
     dieSolid: toIndexedMesh(k.dieSolid),
     marginResampledPoints: toLoop(k.marginResampledPoints),
     insertionAxis: toVec3(k.insertionAxis),

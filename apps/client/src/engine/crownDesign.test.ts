@@ -932,7 +932,7 @@ describe('crownDesign controller — anatomy from the tooth library (Phase 9 Tas
     expect(lastCall<{ outerCervicalRing?: number[] }>('constructShell').outerCervicalRing).toEqual([0, 3, 1, 2]);
   });
 
-  it('the shell trims along the fitted ring, and QC measures the outer surface the shell used', async () => {
+  it('the shell trims along the fitted ring', async () => {
     crownDesignEngine.__setToothLibraryFetchForTests(libraryFetch);
     crownDesignEngine.start(restorationId);
     await toAnatomy();
@@ -943,9 +943,6 @@ describe('crownDesign controller — anatomy from the tooth library (Phase 9 Tas
     await crownDesignEngine.constructShell();
     expect(lastCall<{ outerCervicalRing?: number[] }>('constructShell').outerCervicalRing).toEqual([0, 1, 2]);
     expect(lastOp('crown-shell').params).toMatchObject({ cervicalRingTrim: true });
-    await crownDesignEngine.runQc();
-    expect(lastCall<{ outerPositions: Float64Array }>('runQc').outerPositions[0]).toBe(7);
-    expect(crownDesignEngine.exportQcContext(restorationId)?.outerSurfaceMesh.positions[0]).toBe(7);
   });
 
   it('opting out is one journaled op that invalidates anatomy onward and survives a reload; the built-in template then shells with the plane trim', async () => {
@@ -967,8 +964,6 @@ describe('crownDesign controller — anatomy from the tooth library (Phase 9 Tas
     expect(lastCall<{ fixedVertexIndices?: number[] }>('morphAnatomy').fixedVertexIndices).toBeUndefined();
     await crownDesignEngine.constructShell();
     expect(lastCall<{ outerCervicalRing?: number[] }>('constructShell').outerCervicalRing).toBeUndefined();
-    await crownDesignEngine.runQc();
-    expect(lastCall<{ outerPositions: Float64Array }>('runQc').outerPositions[0]).toBe(4); // the morph outer
   });
 
   it('with no captured neighbours, the placeholder boxes flank the fitted template emergence outline, not the margin', async () => {
@@ -1507,6 +1502,23 @@ describe('crownDesign controller — QC is tied to the crown\'s own intaglio (Ph
     expect(useCrownStore.getState().sculpt!.movedVertexCount).toBeGreaterThan(0);
     await crownDesignEngine.runQc();
     expect(qcOf(id)!.gates).toHaveLength(9);
+  }, 120_000);
+
+  it('QC measures the wall of the crown as it is after a stroke, and hands the server no other outer surface (C1)', async () => {
+    const id = await buildRealShell();
+    // This small crown is thinnest at its locked cervical rim, so the gate's value
+    // stays; its message gives the occlusal wall.
+    const occlusalWallUm = async () => {
+      await crownDesignEngine.runQc();
+      const { message } = qcOf(id)!.gates.find((g) => g.gate === 'minWallThickness')!;
+      return Number(/occlusal (\d+) µm/.exec(message)![1]);
+    };
+    const before = await occlusalWallUm();
+    // One stroke that lowers the whole outer surface by about 30 µm.
+    await crownDesignEngine.applySculptStroke({ center: [0, 0, 1], radiusMm: 3, strength: 0.05, brush: 'remove' });
+    expect(useCrownStore.getState().sculpt!.peakDisplacementMm).toBeGreaterThan(0.03);
+    expect(await occlusalWallUm()).toBeLessThan(before - 15);
+    expect(crownDesignEngine.exportQcContext(id)).not.toHaveProperty('outerSurfaceMesh');
   }, 120_000);
 
   it('QC refuses after an unlocked fit-surface stroke; rebuilding the shell clears it', async () => {

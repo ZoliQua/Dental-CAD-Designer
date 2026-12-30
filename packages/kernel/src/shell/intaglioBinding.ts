@@ -2,8 +2,9 @@
 //
 // Phase 15 Task 1 (ADR-028 Decision 4) — is this intaglio the crown's own?
 //
-// `marginFit` and `minWallThickness` measure the intaglio as a separate
-// surface, not the delivered crown. Their result is worth nothing if that
+// `marginFit`, `minWallThickness` and other gates measure the intaglio as a
+// separate surface beside the delivered crown (the wall runs from it to the
+// crown's outer surface). Their result is worth nothing if that
 // surface is not the one inside the crown: after a sculpt stroke with the fit
 // surface unlocked, or with a tampered export request.
 //
@@ -15,11 +16,9 @@
 // ## What it does NOT prove: that the intaglio is complete
 //
 // A PART of the crown's intaglio also lies on the crown, so it is bound too.
-// The reverse distance (crown vertex → intaglio ∪ outer) would catch a missing
-// part, but it cannot be used: the outer surface QC holds is the morphed one,
-// from before the auto-thicken, the heal and the sculpt, so a legitimate crown
-// is far from it. Measured on the frustum crown: 800 µm after an auto-thicken,
-// 50 µm after a heal, 300 µm after a 0.3 mm locked stroke. A missing part is
+// The reverse distance (crown vertex → intaglio ∪ outer) cannot catch a missing
+// part either: QC has no outer surface of its own. It reads the outer surface
+// off the crown (`extractCrownOuterSurface`), as what is not intaglio. A missing part is
 // caught at the export instead: the server requires the submitted intaglio to
 // hash to the case's `stages.innerSurface`.
 //

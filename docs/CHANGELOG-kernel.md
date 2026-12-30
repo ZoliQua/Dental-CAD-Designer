@@ -59,6 +59,29 @@ flag — investigate, don't regenerate").
    see that script's module doc), review the diff, then commit the refreshed
    file together with the `KERNEL_VERSION` bump and this changelog entry.
 
+## [0.48.0] — Phase 15 final review: the wall gate measures the delivered crown
+
+**No geometry changes. Every geometry pin is BYTE-IDENTICAL. One report moved in value:
+the standin crown's `crown-standin-qc`. The cavity and bridge `*-qc` pins, the pin
+files and the server traceability golden advance by their version string only
+(verified: the new code gives the old hashes at version `0.47.0`).**
+
+- **The defect.** The crown gate `minWallThickness` measured from the intaglio to the
+  outer surface the shell was built from. Freeform sculpting changes the crown
+  afterwards. A crown ground down to 0.05 mm passed in the client, and the server
+  released the export.
+- **New `extractCrownOuterSurface(crown, intaglio)`**: the crown's triangles that are
+  neither intaglio nor margin-band seam, found by exact Float32 vertex matching. The
+  same bytes come out of the Float64 crown and of a re-imported STL or PLY. Error
+  bound: one Float32 rounding, below 0.008 µm within 256 mm.
+- **`runCrownQc` no longer takes an `outerSurfaceMesh`**; it reads the surface off
+  `crownSolid`. An export request that still sends one is refused.
+- **Values.** Unsculpted crowns whose shell was cut along a fitted ring keep their value.
+  An unsculpted crown from the built-in template can read slightly more: its
+  outer surface used to include the part below the margin that the shell cuts away
+  (0.1221 → 0.1262 mm on the test frustum, same verdict). The standin crown is
+  sculpted: 0.99913 → 1.00038 mm, same verdict.
+
 ## [0.47.0] — Phase 15 Task 10: the intaglio follows a wavy margin
 
 **A deliberate change of every crown and bridge intaglio (ADR-029), approved by

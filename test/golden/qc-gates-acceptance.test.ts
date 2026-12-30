@@ -135,12 +135,9 @@ describe.skipIf(!RUN)('QC gate suite — REAL arch-case-01 tooth 11 [RUN_QC_REAL
 
     // T7 shell (may fail on the real morphed outer — reported if so).
     let shell: IndexedMesh | null = null;
-    let outerUsed: IndexedMesh | null = null;
     try {
       const shellRes = await runShellStage(morphCtx, TOOTH, { outerAnatomyMesh: handle(morph.meshContentHash!, morph.mesh!), innerSurfaceMesh: handle('inner', inner), hashMesh });
       shell = shellRes.mesh!;
-      // outerUsed not exposed by the stage — pass the morphed outer for min-wall.
-      outerUsed = morph.mesh!;
       console.log(`[QC REAL #11] shell built: watertight=${analyzeMesh(shell).watertight} tris=${shell.indices.length / 3}`);
     } catch (e) {
       console.log(`[QC REAL #11] shell construction FAILED (expected-possible on real): ${(e as Error).name}: ${(e as Error).message}`);
@@ -150,13 +147,13 @@ describe.skipIf(!RUN)('QC gate suite — REAL arch-case-01 tooth 11 [RUN_QC_REAL
     // The T4-locked inner marginFit must hold on the real case.
     expect(innerMarginFitMm).toBeLessThanOrEqual(0.010);
 
-    if (!shell || !outerUsed) {
+    if (!shell) {
       console.log('[QC REAL #11] shell unavailable → reporting inner marginFit + morph residuals only (see above). NOT a gate defect — upstream input-quality limitation.');
       return;
     }
 
     const report = await runCrownQc({
-      crownSolid: shell, innerSurfaceMesh: inner, outerSurfaceMesh: outerUsed, dieSolid: die,
+      crownSolid: shell, innerSurfaceMesh: inner, dieSolid: die,
       marginResampledPoints: marginPts, insertionAxis,
       minWallThicknessMm: PROFILE.restorationParams.minWallThicknessMm, occlusalMinWallThicknessMm: PROFILE.occlusalMinWallThicknessMm,
       connectorAreaTargetMm2: PROFILE.connectorAreaMm2.anteriorMm2,

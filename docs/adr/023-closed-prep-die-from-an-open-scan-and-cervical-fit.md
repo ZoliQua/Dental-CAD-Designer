@@ -181,7 +181,9 @@ Decision 5.
   shoulder that is enough to make the die penetrate the crown.
 - **QC measures the outer surface the shell used.** For a fitted template
   this surface is trimmed along the ring; the morph outer still carries the
-  cervix below it.
+  cervix below it. *Amended 2026-12-30 (kernel 0.48.0): QC reads the outer surface
+  off the delivered crown instead. Before any sculpting it is the same surface;
+  after it, the surface the shell used is out of date.*
 - **Placeholder neighbour boxes.** With no captured neighbours, the
   synthetic boxes flank the emergence outline instead of the margin. Otherwise
   they sit inside the fitted crown's cervix and the morph drives the contacts

@@ -56,7 +56,6 @@ function qcReport(gates: QcGateResult[]): QcReport {
 
 const CROWN_CTX: CrownExportQcContext = {
   innerSurfaceMesh: { positions: [0, 0, 0], indices: [0] },
-  outerSurfaceMesh: { positions: [0, 0, 0], indices: [0] },
   dieSolid: { positions: [0, 0, 0], indices: [0] },
   marginResampledPoints: [[0, 0, 0]],
   insertionAxis: [0, 0, 1],

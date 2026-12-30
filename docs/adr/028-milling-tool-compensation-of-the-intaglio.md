@@ -176,7 +176,10 @@ edge, choose a smaller tool, or acknowledge the failure.
   verified and handled as its own task before this gate relies on it.
 
 No existing threshold changes. `minWallThickness` already measures the final
-intaglio, so it sees the thinning. The ADR-027 floor also uses the compensated
+intaglio, so it sees the thinning. *Amended 2026-12-30 (kernel 0.48.0): the
+outer side of that measurement was the surface from before the sculpting, so a
+crown ground thin with a stroke passed. The gate now reads the outer surface off
+the delivered crown, and the server does the same with the exported file.* The ADR-027 floor also uses the compensated
 intaglio, because the intaglio is built first.
 
 ### 5. Data

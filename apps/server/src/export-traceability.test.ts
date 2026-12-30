@@ -550,7 +550,7 @@ describe('QC traceability document — server generation, storage, routes', () =
     // Pin preconditions — the pinned values are kernel-derived; a bump moves
     // them ONLY with a deliberate KERNEL_VERSION change + changelog entry
     // (the golden discipline).
-    expect(KERNEL_VERSION).toBe('0.47.0');
+    expect(KERNEL_VERSION).toBe('0.48.0');
     expect(installedManifoldVersion()).toBe('3.5.1');
 
     // Fixed identity/journal constants isolate the pin to the DETERMINISTIC
@@ -757,8 +757,13 @@ describe('QC traceability document — server generation, storage, routes', () =
     // coarse one), so its mesh, bytes and journal hashes moved. The kernel's
     // geometry did not change: the golden stage hashes are byte-identical.
     // Previous: c4c197f04819d65e8927858fbdda2aa15c002f624faa2149614227257766cae4.
+    //
+    // MOVED at KERNEL_VERSION 0.47.0 → 0.48.0 (Phase 15 final review, C1):
+    // VERSION-ONLY (proof: the document with its two "0.48.0" strings replaced by
+    // "0.47.0" hashes to the previous pin). Previous (0.47.0):
+    // 6ae8f6f3d867d2e161871af9b04b4c5b57745dd19a2ee333ebd976150983a5ca.
     expect(sha256Hex(json)).toBe(
-      '6ae8f6f3d867d2e161871af9b04b4c5b57745dd19a2ee333ebd976150983a5ca',
+      '20ea7590503a0ec8215c6f0c6351043d630dcf75239b59fec33ab0f510d273da',
     );
   });
 });

@@ -511,7 +511,6 @@ export async function assembleCrown(variant: CrownVariant): Promise<AssembledCro
   const qcReport = await runCrownQc({
     crownSolid: sculpt.mesh!,
     innerSurfaceMesh: inner.mesh!,
-    outerSurfaceMesh: shellOuter,
     dieSolid: die(),
     marginResampledPoints: FIT_MARGIN.resampledPoints,
     insertionAxis: AXIS,

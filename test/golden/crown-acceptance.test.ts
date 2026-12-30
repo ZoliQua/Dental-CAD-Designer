@@ -107,7 +107,7 @@ const µm = (mm: number): string => `${(mm * 1000).toFixed(3)} µm`;
 // proof this qc diff is the version string alone, not numerical drift (the same
 // mechanical churn documented at 0.16.0-0.19.0). See docs/CHANGELOG-kernel.md's
 // [0.20.0] entry.
-const EXPECTED_KERNEL_VERSION = '0.47.0';
+const EXPECTED_KERNEL_VERSION = '0.48.0';
 const EXPECTED_MANIFOLD_VERSION = '3.5.1';
 function installedManifoldVersion(): string {
   const pkg = JSON.parse(readFileSync(join(repoRoot, 'node_modules', 'manifold-3d', 'package.json'), 'utf8')) as {
@@ -295,7 +295,11 @@ const PINNED_STAGE_HASHES: Readonly<Record<string, string>> = {
   // Moved within 0.47.0 (Phase 15 Task 11, ADR-029): DELIBERATE — the report has the new gate
   // cementGap; every geometry stage pin above is BYTE-IDENTICAL. Old hash:
   // 0487662e8da3db9a34ee1a16ac42eb3caaa098acf39e86d302ce7bd27b7ae6e3.
-  'crown-standin-qc': '0e45768cb9c085c7428f41fabdd4deb145f2d80cd8374fa4386a71591a6dfdc3',
+  // Advanced 0.47.0 → 0.48.0 (Phase 15 final review, C1): DELIBERATE — minWallThickness measures
+  // the delivered crown, and this crown is sculpted: 0.99913 → 1.00038 mm, same verdict. Every
+  // geometry stage pin above is BYTE-IDENTICAL. Old hash:
+  // 0e45768cb9c085c7428f41fabdd4deb145f2d80cd8374fa4386a71591a6dfdc3. See docs/CHANGELOG-kernel.md's [0.48.0] entry.
+  'crown-standin-qc': '8d804ceb93d2f0f7890d353aee18abc41309b48f8ceec0547cf899e0e37bbcc5',
 };
 
 const GATE_ORDER = ['watertight', 'manifold', 'selfIntersection', 'minWallThickness', 'marginFit', 'cementGap', 'seating', 'connectorCrossSection', 'contact'];

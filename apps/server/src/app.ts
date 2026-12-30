@@ -181,7 +181,6 @@ interface CrownValidateQcBody {
   restorationType?: 'crown';
   crownSolid: MeshDataInput;
   innerSurfaceMesh: MeshDataInput;
-  outerSurfaceMesh: MeshDataInput;
   dieSolid: MeshDataInput;
   marginResampledPoints: number[][];
   insertionAxis: number[];
@@ -313,7 +312,6 @@ function reconstructCrownQcInput(b: CrownValidateQcBody): RunCrownQcInput {
   return {
     crownSolid: toIndexedMesh(b.crownSolid),
     innerSurfaceMesh: toIndexedMesh(b.innerSurfaceMesh),
-    outerSurfaceMesh: toIndexedMesh(b.outerSurfaceMesh),
     dieSolid: toIndexedMesh(b.dieSolid),
     marginResampledPoints: toLoop(b.marginResampledPoints),
     insertionAxis: toVec3(b.insertionAxis),

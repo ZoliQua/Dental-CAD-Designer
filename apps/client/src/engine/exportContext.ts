@@ -4,8 +4,8 @@
 // endpoint (`POST /api/restorations/:id/export`, body `{ request, qcContext }`).
 //
 // `qcContext` is the RIDING geometry context the server re-validation needs but
-// CANNOT recover from the delivered mill bytes: the design-time inner/outer/fit
-// surfaces, dies, margin/outline polylines, seam edges, measured contacts, etc.
+// CANNOT recover from the delivered mill bytes: the design-time inner/fit
+// surfaces (and the outer one for bridges), dies, margin/outline polylines, seam edges, measured contacts, etc.
 // It is EXACTLY the matching validate-qc branch MINUS the restoration solid
 // (the server re-imports that from `request.bytesBase64` — the one place the
 // bytes are authoritative), MINUS the request-level metadata the route derives
@@ -74,7 +74,6 @@ export interface FitRegionJson {
 
 export interface CrownExportQcContext {
   innerSurfaceMesh: MeshDataJson;
-  outerSurfaceMesh: MeshDataJson;
   dieSolid: MeshDataJson;
   marginResampledPoints: number[][];
   insertionAxis: number[];

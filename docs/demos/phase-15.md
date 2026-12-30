@@ -157,8 +157,10 @@ Chromium 149 on an Apple M2 Max with 32 GB, development build, machine on mains 
    gate. They get the corrected surface, and the report says "tool access not checked".
 6. **Within 0.2 mm of the margin** neither new gate measures anything.
 7. `cementGap` samples the surface. It proves nothing between the samples.
-8. `minWallThickness` measures the outer surface as it was before freeform
-   sculpting. The fault is older than this phase and is not fixed here.
+8. **`contact` does not see sculpting or the auto-thicken.** It keeps the residuals the morph
+   measured. The server cannot recompute them, because it does not get the captured
+   neighbours. Check the contacts by eye after a stroke near them. (`minWallThickness` had a similar
+   fault. Since kernel 0.48.0 it measures the finished crown.)
 9. The ball is the only tool shape. For `tilting`, shank clearance is left to the CAM.
 10. The journal is written by the client. The server proves that tool, factor and
     geometry agree, not that the factor matches the blank.

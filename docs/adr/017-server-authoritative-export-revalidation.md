@@ -50,7 +50,8 @@ evidence, never the verdict.**
    - **riding (kept):** the design-time surfaces the mill bytes cannot
      reconstruct (dies, inner/outer/fit surfaces, polylines, seam edges, axes,
      contact residuals) — the same trust shape as the established validate-qc
-     precedent.
+     precedent. *Since kernel 0.48.0 a crown's outer surface is byte-derived: it is
+     read off the re-imported solid, and a request that sends one is refused.*
 
 3. **Server-resolved profile & threshold authority (T4-F1 — the most important
    invariant defense).** Before any gate runs the server (`export-profile.ts`):
