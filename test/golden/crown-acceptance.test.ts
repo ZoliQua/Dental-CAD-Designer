@@ -381,7 +381,8 @@ describe('crown acceptance — deliberately-thin variant BLOCKS on thickness', (
     const thin = await assembleCrown('thin');
     const thickness = thin.qcReport.gates.find((g) => g.gate === 'minWallThickness')!;
     console.log(`[CROWN ACCEPT thin] minWallThickness passed=${thickness.passed} value=${thickness.value?.toFixed(4)} mm (min ${thickness.threshold}) | report.passed=${thin.qcReport.passed}`);
-    expect(thickness.passed).toBe(false);
+    // cementGap for the coarse pitch, as in the standin above.
+    expect(thin.qcReport.gates.filter((g) => !g.passed).map((g) => g.gate)).toEqual(['minWallThickness', 'cementGap']);
     expect(thin.measured.minWallThicknessMm).toBeLessThan(0.5);
     expect(thin.qcReport.passed).toBe(false);
   }, 300_000);

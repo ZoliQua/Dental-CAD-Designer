@@ -479,7 +479,7 @@ describe('CrownDesignPanel — browser-lane critical path (real WorkerPool, synt
     });
 
     it.each([
-      [0.29, 'does not follow the preparation'],
+      [0.29, 'a finer one helps'],
       [null, 'could not be checked'],
     ])('a failed cementGap gate (%s) says what to do, until it is acknowledged', async (value, expected) => {
       const gate = { gate: 'cementGap', passed: false, acknowledged: false, value, threshold: 0.025, unit: 'mm', message: '' };

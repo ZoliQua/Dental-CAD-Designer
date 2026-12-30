@@ -54,8 +54,9 @@
 // L being the blend's slope (0.15 at the usual gaps). F(y) - (1 + L) w is used
 // where it is higher. It holds if the nearest die point moves no farther than w.
 //
-// @errorBound `CEMENT_GAP_RESOLUTION_MM`, 1 µm, for each of the two ends over the
-// samples: they read at most that much too high. Never too low, but for Float64
+// @errorBound For each of the two ends over the samples, the larger of
+// `CEMENT_GAP_RESOLUTION_MM` and (1 + L) `SHORTEST_HALF_MM`: 1.15 µm at the usual
+// gaps. They read at most that much too high. Never too low, but for Float64
 // rounding. One step is not proven: the second bound. Where the nearest die point
 // jumps near the blend, an end can read higher than that, by at most the
 // difference between the two gaps.
@@ -65,7 +66,7 @@
 // One unit is one signed-distance query, or one triangle or piece of one. Work is
 // counted and not time, so that client and server stop at the same place and their
 // reports stay equal. A measurement that stopped proves nothing, so the gate fails
-// on it.
+// on it. Getting that far would take some 5 to 12 minutes of CPU.
 //
 // The die must be a closed solid: the sign comes from its winding.
 import type { Vec3 } from '../bvh/geometry.ts';
@@ -76,7 +77,8 @@ import { signedClosestPoint } from '../sdf/signedDistance.ts';
 import { blendZoneLipschitz, distanceToClosedPolyline, twoZoneGapField, type InnerSurfaceGapParams } from './innerSurfaceOffset.ts';
 import { runStepsCooperatively, type StepHooks, type Steps } from './steps.ts';
 
-/** Each end is found to within this, mm; see `@errorBound`. */
+/** The rest of a column that could lower an end by no more than this is not looked
+ * at, mm; see `@errorBound`. */
 export const CEMENT_GAP_RESOLUTION_MM = 0.001;
 /** Triangles that reach farther from their centroid are cut, mm. */
 const MAX_REACH_MM = 0.03;
@@ -87,9 +89,10 @@ const SHORTEST_HALF_MM = 0.001;
 /** See "The work limit". The crowns measured so far need 0.7 to 9 million;
  * tall upright walls need the most. */
 export const CEMENT_GAP_WORK_LIMIT = 50_000_000;
-/** Work between two pauses: 0.1 to 0.3 s, so that a cancel is prompt. Not more
- * often: each pause reports progress, and the page redraws for each report. At 4096
- * units, 1340 reports kept a browser busy for minutes. */
+/** Work between two pauses, about 0.5 s of CPU on the teeth measured and 1 s on a
+ * die with a groove. A cancel waits that long. Not less: at each pause the worker
+ * asks the page whether to go on. At 4096 units, 1340 pauses, a QC run in the
+ * browser had not ended after 240 s; at this value it took 58 s. */
 const WORK_PER_PAUSE = 65_536;
 
 /** The parameters describe no gap, axis or margin. */
@@ -215,8 +218,12 @@ function* deviationSteps(inner: IndexedMesh, die: IndexedMesh, params: CementGap
    * the axis". */
   const leastWithin = ({ signedDistanceMm, footHeightMm }: Probe, reachMm: number): number => {
     const shift = 2 * (Math.abs(signedDistanceMm) + reachMm);
-    // The gap is monotone in the height, so its largest value is at an end.
-    const gap = Math.max(twoZoneGapField(footHeightMm - shift, gaps), twoZoneGapField(footHeightMm + shift, gaps));
+    // The gap is monotone in the height, so its largest value is at an end. Of a
+    // height above the blend only that is known: nearby, any gap may apply.
+    const gap =
+      footHeightMm === Infinity
+        ? largestGapMm
+        : Math.max(twoZoneGapField(footHeightMm - shift, gaps), twoZoneGapField(footHeightMm + shift, gaps));
     const proven = signedDistanceMm - reachMm - gap;
     return Math.max(proven, valueOf({ signedDistanceMm, footHeightMm }) - (1 + slope) * reachMm);
   };

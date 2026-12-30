@@ -8,10 +8,13 @@ import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
+import { buildBvh } from '../bvh/build.ts';
 import type { Vec3 } from '../bvh/geometry.ts';
 import { wavyDieMesh } from '../margin/marginRidge.test-fixtures.ts';
 import { detCos, detSin } from '../math/detMath.ts';
 import type { IndexedMesh } from '../mesh/types.ts';
+import { computePseudonormals } from '../sdf/pseudonormals.ts';
+import { signedClosestPoint } from '../sdf/signedDistance.ts';
 import {
   buildInnerSurface,
   CementGapInputError,
@@ -20,6 +23,7 @@ import {
   type CementGapDeviation,
   type CementGapDeviationParams,
 } from './index.ts';
+import { distanceToClosedPolyline } from './innerSurfaceOffset.ts';
 import { GAP, planeCutSurface, UP, vertexOf, WAVY_DIES, type Die } from './innerSurfaceSolid.test-fixtures.ts';
 
 /** Lets the worker report between long tests. */
@@ -79,7 +83,7 @@ const aroundDome = (extraMm: (latitude: number) => number): IndexedMesh =>
     return [r * detCos(a), r * detSin(a)];
   }), false);
 
-describe('measureCementGapDeviation, closed form', () => {
+describe('measureCementGapDeviation, closed form', { timeout: 60_000 }, () => {
   it.each([0, 0.05, -0.03])('a surface at the gap plus %f mm reads that', async (extraMm) => {
     const m = await measure(aroundDome(() => extraMm), dome());
     expect(m.sampleCount).toBeGreaterThan(5000);
@@ -124,6 +128,24 @@ describe('measureCementGapDeviation, closed form', () => {
     expect((await measure(sleeve(0.55), stump, { ...EVEN, insertionAxis: [0, 0, -7] })).maxMm).toBeLessThanOrEqual(0.002);
   });
 
+  it('a marginal gap wider than the cement gap, which the case schema allows: still the least value of the column', async () => {
+    // Bulges in the zone of the marginal gap and above the blend: from above it, the
+    // wider gap below must not be overlooked.
+    const bumpy: Die = {
+      mesh: revolved([[0.5, -0.5], [0.5, 0.02], [0.16, 0.17], [0.62, 0.32], [0.18, 0.5], [0.43, 0.62], [0.72, 0.96], [0.74, 1.08], [0.2, 1.4]], true),
+      marginLoop: circle(0.5),
+    };
+    const gaps = { marginalGapMm: 0.27, cementGapMm: 0.05, spacerStartMm: 0.49, blendWidthMm: 0.14 };
+    const m = await measure(revolved([[0.46, 0.23], [0.49, 0.29]], false), bumpy, { ...gaps, marginExclusionMm: 0 });
+    const [bvh, normals] = [buildBvh(bumpy.mesh), computePseudonormals(bumpy.mesh)];
+    const [x, y, z] = m.widestAtMm!;
+    const column = Array.from({ length: 1000 }, (_, i) => {
+      const { signedDistance, point } = signedClosestPoint(bumpy.mesh, bvh, normals, [x, y, z + i * 0.002]);
+      return signedDistance - twoZoneGapField(distanceToClosedPolyline(point, bumpy.marginLoop), gaps);
+    });
+    expect(m.maxMm).toBeLessThanOrEqual(Math.min(...column) + 0.0015);
+  });
+
   it('the result turns with the scene', async () => {
     const turn = ([x, y, z]: Vec3): Vec3 => [z + 10, x, y];
     const turned = (mesh: IndexedMesh): IndexedMesh => ({
@@ -138,7 +160,7 @@ describe('measureCementGapDeviation, closed form', () => {
   });
 });
 
-describe('measureCementGapDeviation, what it covers', () => {
+describe('measureCementGapDeviation, what it covers', { timeout: 60_000 }, () => {
   it('nothing nearer to the margin than the exclusion', async () => {
     const wideAtMargin = aroundDome((a) => (2 * RADIUS * detSin(a / 2) < 0.1 ? 0.1 : 0));
     expect((await measure(wideAtMargin, dome())).maxMm).toBeLessThan(0.002);
@@ -191,7 +213,7 @@ describe('measureCementGapDeviation, what it covers', () => {
     const progress: number[] = [];
     const m = await measureCementGapDeviation(inner, die.mesh, params, { onProgress: (f) => progress.push(f) });
     expect(progress.length).toBeGreaterThan(2);
-    // The page redraws for each report: thousands of them kept a browser busy for minutes.
+    // A pause costs a call to the page and back, so there must not be thousands.
     expect(progress.length).toBeLessThanOrEqual(m.workCount / 65_536);
     expect(progress).toEqual([...progress].sort((a, b) => a - b));
     expect(progress.at(-1)).toBeLessThanOrEqual(1);

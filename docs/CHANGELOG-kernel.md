@@ -119,7 +119,8 @@ verdict changed in any golden.**
 - **New measurement `measureCementGapDeviation`** (Task 11): how far a finished
   intaglio lies from the draft-closed gap surface, computed without the
   construction. It feeds the new crown gate `cementGap`. No geometry changes; the
-  report of every crown gains a gate, so hashes that contain one move.
+  report of every crown gains a gate, so hashes that contain one move. It also
+  holds for a marginal gap wider than the cement gap.
 - **The crown-height floor counts only reachable points** (Task 10b, ADR-027
   Decision 2, amended). The new intaglio has vertices a hair inside the
   template's outline. There the floor `(h + t) / H₁` has no limit: it was a
