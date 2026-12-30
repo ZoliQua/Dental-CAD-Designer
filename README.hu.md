@@ -1,6 +1,6 @@
 # 🦷 DenCAD - Dental CAD Designer
 
-**Böngészőben futó fogászati CAD. Szájszkennek (STL/PLY) megnyitására, valamint koronák, inlayek, onlayek és hidak tervezésére készült.**
+**Böngészőben futó fogászati CAD. Szájszkenek (STL/PLY) megnyitására, valamint koronák, inlayek, onlayek és hidak tervezésére készült.**
 
 🇬🇧 *English description: [README.md](README.md)*
 
@@ -15,7 +15,7 @@ A DenCAD a szerző saját munkájához és fogtechnikai laboroknak készül. A s
 **Betegmunkára még nem alkalmas.**
 
 - Még egyetlen vele tervezett koronát sem martak ki és próbáltak be. **Addig labor ne használja betegnél.** Lásd: [Marás előtt](#marás-előtt).
-- Valódi *preparált* fogon nincs igazolva. Az eredményei mesterséges tesztmodelleken bizonyítottak, és néhány preparálatlan fogon mértek.
+- Valódi *preparált* fogon nincs igazolva. Az eredményei mesterséges tesztmodelleken bizonyítottak, és néhány preparálatlan fogon mértük őket.
 - Nem minősített orvostechnikai eszköz. Lásd: [Jogi nyilatkozat](#jogi-nyilatkozat).
 
 Ma arra használható, hogy kipróbáld a munkamenetet, szkeneket nézz meg, mérj és javíts, vagy a programot teszteld és fejleszd.
@@ -70,6 +70,7 @@ Hogy melyik kapu pontosan mit mér, és mi a határértéke: [technikai dokument
 - A preparálatlan fogak az 1,0 mm-es maróval nem teljesítik a `toolAccess` 25 µm-es határát.
 - A `cementGap` és a `toolAccess` a margó 0,2 mm-es körzetében semmit sem mér.
 - Az onlayeknél megmaradt egy régi hiba: a margó közelében a belső felület egyes részei a fogon belül vannak, legfeljebb 0,27 mm mélyen.
+- Az onlayeknél a fedett csücsköket kijelölő sík még helyettesítő adat, nem a beteg fogából származik. Ezért a `cuspCoverageThickness` mindig elbukik, és csak tudomásul venni lehet. A csücskök feletti vastagságot ellenőrizd magad.
 - A hidaknál nincs `cementGap` kapu, nincs `toolAccess` kapu, és nincs kompenzáció a maróra.
 
 Részletek és számok: [docs/demos/phase-15.md](docs/demos/phase-15.md#known-limits) (angol).
@@ -113,7 +114,7 @@ npm run dev
 
 Ezután nyisd meg a `http://localhost:5173` címet. Az első indítás magától létrehozza az `apps/server/.env` beállításfájlt és az adatbázist.
 
-Az esetek és a szkenek a saját gépeden maradnak, az `apps/server/prisma/dev.db` adatbázisban és az `apps/server/data/` mappában. Nincsenek titkosítva, és biztonsági mentés sem készül róluk. Mielőtt betegadattal dolgoznál, olvasd el a [SECURITY.md](SECURITY.md#magyar-összefoglaló) fájlt.
+Az esetek és a szkenek a saját gépeden maradnak, az `apps/server/prisma/dev.db` adatbázisban és az `apps/server/data/` mappában. A nem mentett módosításokat tartalmazó esetről a böngésző is őriz egy másolatot, az eset nevével, de a szkenek nélkül. Ezek közül semmi sincs titkosítva, és biztonsági mentés sem készül róluk. Mielőtt betegadattal dolgoznál, olvasd el a [SECURITY.md](SECURITY.md#magyar-összefoglaló) fájlt.
 
 ## Telepítés webre, szerver nélkül
 
@@ -212,7 +213,7 @@ A DenCAD a DQ ökoszisztéma része, a React-Odontogram-Modul és a React-Dental
 
 ## Jogi nyilatkozat
 
-Ez a szoftver aktív fejlesztés alatt áll, és **nem minősített orvostechnikai eszköz** (sem az EU MDR 2017/745, sem az FDA, sem más hatóság szerint). Eredményei szintetikus fixture-ökön bizonyítottak, és néhány valódi szkenen mértek (lásd [a validáció állapotát](docs/TECHNICAL.md#9-validation-status-what-is-and-is-not-proven)).
+Ez a szoftver aktív fejlesztés alatt áll, és **nem minősített orvostechnikai eszköz** (sem az EU MDR 2017/745, sem az FDA, sem más hatóság szerint). Eredményei szintetikus fixture-ökön bizonyítottak, és néhány valódi szkenen mértük őket (lásd [a validáció állapotát](docs/TECHNICAL.md#9-validation-status-what-is-and-is-not-proven)).
 
 „Ahogy van” alapon, mindenféle garancia nélkül adjuk közre (Apache License 2.0, 7–8. pont). Aki klinikai vagy gyártási célra használja, ő felel azért, hogy:
 

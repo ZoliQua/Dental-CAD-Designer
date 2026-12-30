@@ -46,16 +46,18 @@ A wrong shape or a wrong measurement without an attacker is a normal bug. Please
 The server is made for **one user on one computer**.
 
 - It listens only on `localhost`, port 4100. Other computers cannot reach it there.
+- `npm run dev` also starts the page's own server on `localhost`, port 5173. It passes requests on to the first one, and serves only the program's own files. It refuses the token file, the database and the stored scans. **Never start it with `--host`:** that opens it to your network, and it is a development tool, not a protected server.
 - It answers only requests addressed to `localhost`, `127.0.0.1` or `[::1]`. This stops websites that point their own name at your computer (DNS rebinding).
 - Every request that changes something needs a random token. It is created at the first start and kept in `apps/server/data/auth-token`, readable only by your user account.
 - The token stops other websites from sending changes in your name (CSRF). It does not do more than that.
-- Files are read by strict parsers, which are tested with random and damaged input (`npm run test:fuzz`).
+- STL and PLY files are read by strict parsers, which are tested with random and damaged input (`npm run test:fuzz`). The reader for `.dqca` archives checks checksums and has its own tests, but no such random testing.
 - Before release, the server reads the exported bytes again and runs the QC gates itself. It cannot recalculate `contact`, `connectorCrossSection` and `ponticRelief`; the QC document marks them as attested by the browser.
 
 **What is not protected:**
 
 - **Other programs and other users on the same computer.** They can ask the server for the token, and reading needs no token at all: cases, scans and exported files are open to any local program.
 - **Data on the disk.** Scans, cases and exports are stored unencrypted, in `apps/server/data/` and in the database. Use disk encryption and a separate user account, and make your own backups.
+- **Unsaved work in the browser.** So that work survives a crash, the browser profile keeps an unencrypted copy of a case with unsaved changes: the case document and the case name, not the scans. Saving the case before you close the page removes it. If you close the page with unsaved changes, it stays, even if you save the case later, and the **Discard** button after a crash does not remove it either. To delete it, delete the site data of `localhost` in the browser's settings. This also deletes work that you have not saved.
 - **Case archives (`.dqca`).** They contain the patient's scans, unencrypted. Their checksums reveal damage, but there is no signature: they do not prove who made the archive. Releases that come from an archive are marked as imported and unverified.
 - **The shapes the server measures against.** The margin line, the inner surface and, for inlays, onlays and bridges, the prepared tooth come from the browser. For a crown the server compares the inner surface with the saved case and cuts the prepared tooth out of the stored scan again.
 - **The case journal.** The browser writes it. The server does not prove, for example, that the enlargement factor matches the real blank.
@@ -85,6 +87,6 @@ The program has no telemetry. A diagnostic file is made only when you ask for it
 - **Soha ne csatolj betegtől származó szkent,** esetarchívumot vagy valódi esetről készült képernyőképet, privát bejelentéshez sem. Használj mesterséges adatot.
 - **Biztonsági hibának számít** az is, ha egy fájl megkerüli a minőségellenőrzést vagy a szerver exportellenőrzését, és az is, ha egy ártó szándékú STL, PLY vagy `.dqca` fájl kárt okoz.
 - **A szerver egy gépre és egy felhasználónak készült. Soha ne tedd ki az internetre.** Aki eléri, megkapja a hozzáférési tokent és a szkeneket.
-- **Nem véd** az ugyanazon a gépen futó más programoktól és más felhasználóktól. Az adatok titkosítatlanul vannak a lemezen, és az esetarchívumban is.
+- **Nem véd** az ugyanazon a gépen futó más programoktól és más felhasználóktól. Az adatok titkosítatlanul vannak a lemezen, az esetarchívumban, és a nem mentett eset másolata a böngésző profiljában is. Ez utóbbit a `localhost` webhelyadatainak törlésével lehet eltávolítani.
 - **A szerver nélküli változatban** a szkenek a böngészőben maradnak, a program nem tölti fel őket.
 - A DenCAD **nem minősített orvostechnikai eszköz**. Lásd a [jogi nyilatkozatot](README.hu.md#jogi-nyilatkozat).

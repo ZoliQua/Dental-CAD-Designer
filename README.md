@@ -70,6 +70,7 @@ What each gate measures, and its limit: [technical documentation](docs/TECHNICAL
 - The unprepared teeth miss the 25 µm `toolAccess` limit with the 1.0 mm tool.
 - `cementGap` and `toolAccess` measure nothing within 0.2 mm of the margin.
 - Onlays keep an old fault: near the margin, parts of the inner surface lie inside the tooth, up to 0.27 mm deep.
+- For onlays, the plane that marks the covered cusps is still a stand-in, not taken from the patient's tooth. `cuspCoverageThickness` therefore always fails. You can only acknowledge it, so check the thickness over the cusps yourself.
 - Bridges have no `cementGap` gate, no `toolAccess` gate and no compensation for the tool.
 
 Details and numbers: [docs/demos/phase-15.md](docs/demos/phase-15.md#known-limits).
@@ -113,7 +114,7 @@ npm run dev
 
 Then open `http://localhost:5173`. The first start creates the settings file `apps/server/.env` and the database by itself.
 
-Your cases and scans stay on your computer, in the database `apps/server/prisma/dev.db` and in `apps/server/data/`. They are not encrypted and not backed up. Read [SECURITY.md](SECURITY.md) before you work with patient data.
+Your cases and scans stay on your computer, in the database `apps/server/prisma/dev.db` and in `apps/server/data/`. The browser also keeps a copy of a case with unsaved changes, with its name but without the scans. None of this is encrypted or backed up. Read [SECURITY.md](SECURITY.md) before you work with patient data.
 
 ## Client-only deployment
 
