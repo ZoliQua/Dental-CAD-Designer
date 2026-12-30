@@ -349,6 +349,35 @@ describe('CrownDesignPanel — browser-lane critical path (real WorkerPool, synt
       expect(restoration(id).manufacturing).toBeUndefined();
     });
 
+    it('says which choice still applies while another is entered, and shows no tool size for a factor that does not fit', async () => {
+      const { user, id } = await open((r) => ({ ...r, manufacturing: milled(1.25) }));
+      expect(screen.queryByTestId('crown-manufacturing-stored')).toBeNull();
+      const factor = screen.getByTestId('crown-milling-factor');
+      await user.clear(factor);
+      await user.type(factor, '0.8{Enter}');
+      expect(screen.getByTestId('crown-manufacturing-problem')).toBeTruthy();
+      expect(screen.queryByTestId('crown-milling-finished-size')).toBeNull();
+      const note = screen.getByTestId('crown-manufacturing-stored').textContent;
+      expect(note).toContain(KNOWN_MILLING_PROFILES[0]!.label);
+      expect(note).toContain('1.25');
+      expect(restoration(id).manufacturing).toEqual(milled(1.25));
+
+      // Above the material's range: stored, since the material can change, but it blocks the build.
+      await user.clear(factor);
+      await user.type(factor, '1.5');
+      expect(screen.queryByTestId('crown-milling-finished-size')).toBeNull();
+      expect(screen.getByTestId('crown-manufacturing-stored').textContent).toContain('1.25');
+      await user.tab();
+      expect(restoration(id).manufacturing).toEqual(milled(1.5));
+      expect(screen.queryByTestId('crown-manufacturing-stored')).toBeNull();
+      expect(screen.queryByTestId('crown-milling-finished-size')).toBeNull();
+
+      await user.clear(factor);
+      await user.type(factor, '1.3{Enter}');
+      expect(screen.queryByTestId('crown-manufacturing-stored')).toBeNull();
+      expect(screen.getByTestId('crown-milling-finished-size').textContent).toContain('0.77 mm');
+    });
+
     it('while a new choice is incomplete, nothing can be built for the old one', async () => {
       const { user, id } = await open((r) => ({ ...r, manufacturing: { method: 'notMilled' }, stages: { prepDie: 'die' } }));
       expect((screen.getByTestId('crown-inner-run') as HTMLButtonElement).disabled).toBe(false);

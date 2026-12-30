@@ -172,6 +172,39 @@ function lowestSkirtDistanceMm(mesh: IndexedMesh, skirtTriangleCount: number, si
   return lowest;
 }
 
+/** Lowest signed distance inside the skirt's triangles, so not on the margin line:
+ * at the centres of their parts, none longer than `spacingMm`. */
+function lowestInsideSkirtMm(mesh: IndexedMesh, skirtTriangleCount: number, spacingMm: number, signedDistance: SignedDistance): number {
+  const triangles = mesh.indices.subarray(mesh.indices.length - skirtTriangleCount * 3);
+  let lowest = Infinity;
+  for (let base = 0; base < triangles.length; base += 3) {
+    const [a, b, c] = [0, 1, 2].map((k) => vertexOf(mesh, triangles[base + k]!)) as [Vec3, Vec3, Vec3];
+    const longest = Math.max(
+      detHypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]),
+      detHypot(c[0] - b[0], c[1] - b[1], c[2] - b[2]),
+      detHypot(a[0] - c[0], a[1] - c[1], a[2] - c[2]),
+    );
+    const parts = Math.max(1, Math.ceil(longest / spacingMm));
+    // The centres lie at thirds of a part: at 1/3 in upright parts, at 2/3 in
+    // the inverted ones between them.
+    for (let i = 0; i < parts; i++) {
+      for (let j = 0; i + j < parts; j++) {
+        for (const third of i + j + 1 < parts ? [1 / 3, 2 / 3] : [1 / 3]) {
+          const u = (i + third) / parts;
+          const v = (j + third) / parts;
+          const p: Vec3 = [
+            a[0] + u * (b[0] - a[0]) + v * (c[0] - a[0]),
+            a[1] + u * (b[1] - a[1]) + v * (c[1] - a[1]),
+            a[2] + u * (b[2] - a[2]) + v * (c[2] - a[2]),
+          ];
+          lowest = Math.min(lowest, signedDistance(p).distanceMm);
+        }
+      }
+    }
+  }
+  return lowest;
+}
+
 function caught(run: () => unknown): MarginCutError {
   try {
     run();
@@ -507,7 +540,8 @@ describe('skirtAlongMargin', () => {
   it.each([0, 0.5, 1.5])('joins the cut to the exact margin on a cone, margin drop %d mm', (dropMm) => {
     const outline = marginOutline(wavyConeMargin(dropMm));
     const patch = clipAtMargin(coneIntaglio(), outline, CUT_MM);
-    const { mesh, skirtTriangleCount, intermediateRings, lowestSampleMm } = skirtOnCone(patch, outline);
+    const { mesh, skirtTriangleCount, intermediateRings } = skirtOnCone(patch, outline);
+    const lowestSampleMm = lowestInsideSkirtMm(mesh, skirtTriangleCount, CUT_MM / 3, coneDistance);
 
     expect(intermediateRings).toBe(0);
     expect(lowestSampleMm).toBeGreaterThan(0); // off the margin's own line, a clean die is clear
@@ -644,10 +678,10 @@ describe('skirtAlongMargin', () => {
     const die = toMesh(points, triangles);
     expect(analyzeMesh(die).signedVolumeMm3).toBeGreaterThan(0);
     const signedDistance = kernelDistance(die);
-    const { mesh, skirtTriangleCount, intermediateRings, lowestSampleMm, outline } =
+    const { mesh, skirtTriangleCount, intermediateRings, outline } =
       skirtOnRim((a) => 20 + 15 * detCos(a), COARSE_CUT_MM, signedDistance);
     expect(intermediateRings).toBe(2);
-    expect(lowestSampleMm).toBeGreaterThan(-1e-3);
+    expect(lowestInsideSkirtMm(mesh, skirtTriangleCount, COARSE_CUT_MM / 3, signedDistance)).toBeGreaterThan(-1e-3);
     expect(lowestSkirtDistanceMm(mesh, skirtTriangleCount, signedDistance)).toBeGreaterThan(-1e-3);
     expectCleanDisc(mesh);
     expectBoundaryIsMargin(mesh, outline);
@@ -918,9 +952,11 @@ describe('skirtAlongMargin', () => {
     expect(findSelfIntersections(mesh).intersectingPairCount).toBe(0);
   });
 
-  it('reports the penetration that intermediate rings do not remove', () => {
+  it('leaves a penetration between the two curves of the intermediate rings', () => {
     // Between the two curves, so the skirt stays plain and goes through it.
-    const { intermediateRings, lowestSampleMm } = skirtOnCircle(evenAngles, bead(1 / 2, 0.01));
+    const die = bead(1 / 2, 0.01);
+    const { mesh, skirtTriangleCount, intermediateRings } = skirtOnCircle(evenAngles, die);
+    const lowestSampleMm = lowestInsideSkirtMm(mesh, skirtTriangleCount, CUT_MM / 3, die);
     expect(intermediateRings).toBe(0);
     expect(lowestSampleMm).toBeLessThan(-0.001); // samples need not hit the deepest point
     expect(lowestSampleMm).toBeGreaterThanOrEqual(-0.01);

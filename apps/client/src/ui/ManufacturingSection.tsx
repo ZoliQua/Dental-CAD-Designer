@@ -115,6 +115,14 @@ export function ManufacturingSection({
   const { min, max } = material.enlargementFactorRange;
   const isOldCase = !stored && restoration.stages.innerSurface !== undefined;
   const reliefBoundMm = crownDesignEngine.toolReliefBoundAt(pitchMm);
+  const factorFits = !material.milledPresintered || (factor >= min && factor <= max);
+  const storedChoice =
+    stored?.method === 'milled'
+      ? t('crown.milling.storedMilled', {
+          tool: findMillingProfile(stored.millingProfile)?.label ?? stored.millingProfile.id,
+          factor: stored.enlargementFactor,
+        })
+      : t('crown.milling.notMilled');
 
   return (
     <>
@@ -189,7 +197,7 @@ export function ManufacturingSection({
                 </button>
               </p>
             )}
-            {profile && factor >= 1 && Number.isFinite(factor) && (
+            {profile && factorFits && (
               <p className="crown-stage__readout" data-testid="crown-milling-finished-size">
                 {t('crown.milling.finishedSize', { size: finishedToolDiameterMm(profile, factor).toFixed(2) })}
               </p>
@@ -215,6 +223,11 @@ export function ManufacturingSection({
       {problem && (
         <p className="crown-stage__blocked" data-testid="crown-manufacturing-problem">
           {t('crown.blocked', { reason: t(REASON_KEY[problem]) })}
+        </p>
+      )}
+      {pending && stored && (
+        <p className="crown-stage__note" data-testid="crown-manufacturing-stored">
+          {t('crown.milling.storedApplies', { choice: storedChoice })}
         </p>
       )}
       {!pending && reliefBoundMm !== null && reliefBoundMm > TOOL_ACCESS_GATE_THRESHOLD_MM && (

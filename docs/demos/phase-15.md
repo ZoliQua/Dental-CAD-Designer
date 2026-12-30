@@ -9,8 +9,8 @@ surface of a crown something a round tool can cut, and measures whether it is.
   the inner surface is widened only where the chosen ball-end tool cannot
   reach. The panel shows the largest extra gap and a heatmap of it.
 - **The inner surface follows a wavy margin** (kernel 0.47.0). It used to be cut
-  at one height and joined to the margin with a straight skirt, up to 0.4 mm
-  away from the tooth or inside it. This changes every new crown and bridge.
+  at one height and joined to the margin with a straight skirt, up to
+  0.45 mm away from the tooth, or up to 0.25 mm inside it. This changes every new crown and bridge.
 - **Two new gates.** `toolAccess` measures the material the tool would leave.
   `cementGap` measures how far the inner surface lies from the intended gap.
 - **QC refuses an inner surface that is not the crown's own.**
@@ -35,14 +35,14 @@ ADR-028:
 
 | # | Criterion | Status | Evidence |
 |---|---|---|---|
-| 1 | Overcut and run-down match the closed form | **Met** | `toolRelief.test.ts`, `innerSurfaceSolid.milling.test.ts`: 90° edge, three-face corner, 6° wall; the shoulderless die is clipped |
-| 2 | A die rounder than the tool is unchanged | **Met** | byte-identical for both approaches |
-| 3 | The compensated cavity contains the original | **Met** | property test over random boxes, tapers and radii |
-| 4 | `toolAccess` fails before and passes after compensation | **Met** | `toolAccess.test.ts` at 0.02 mm. The sharp die below passes with 11.3 and 11.1 µm |
-| 5 | Margin loop identical; `marginFit` and `seating` pass | **Met** | tests; the sharp die below: 0.00 µm and 0 mm³ |
-| 6 | A sharp die under a thin crown fails the wall gate | **Met** | `toolAccess.test.ts` |
+| 1 | Overcut and run-down match the closed form | **Met** | `toolRelief.test.ts`: "overcut against the closed form", "carries the relief down a 6° wall until the taper absorbs it". `innerSurfaceSolid.milling.test.ts`: "sharp die with a chamfer", "shoulderless die" (clipped). `toolAccess.test.ts`: "a clipped relief fails even where nothing is left" |
+| 2 | A die rounder than the tool is unchanged | **Met** | `innerSurfaceSolid.milling.test.ts`: "rounded die", byte-identical for both approaches |
+| 3 | The compensated cavity contains the original | **Met** | `toolRelief.test.ts`: "never shrinks the cavity, and is byte-identical on repeat", random boxes, tapers and radii |
+| 4 | `toolAccess` fails before and passes after compensation | **Met** | `toolAccess.test.ts` at 0.02 mm: "not compensated: fails for both approaches", "compensated for …: passes". The sharp die below passes with 11.3 and 11.1 µm |
+| 5 | Margin loop identical; `marginFit` and `seating` pass | **Met** | `innerSurfaceSolid.milling.test.ts`: "margin untouched, never inside the die". The gates: the sharp die below, 0.00 µm and 0 mm³ (one measured run, no test) |
+| 6 | A sharp die under a thin crown fails the wall gate | **Met** | `toolAccess.test.ts`: "under a thin occlusal wall the relief fails minWallThickness, which passed before" |
 | 7 | Goldens unchanged for `notMilled` and older cases | **Met for 0.46.0, then replaced** | ADR-029 changes every new inner surface, by the user's decision. Saved cases keep theirs |
-| 8 | The server refuses a changed tool or factor | **Met** | `export-milling.test.ts` |
+| 8 | The server refuses a changed tool or factor | **Met** | `export-milling.test.ts`: "is refused with … in the context", "is refused when the intaglio was journaled with …", "is refused when the journal does not hold the choice" |
 | 9 | At most twice the time at 20 µm on the real scan | **Met** | tooth 11: 192 s without a tool, 250 and 249 s with one |
 | 10 | Test crowns milled and seated | **Open** | needs the author's machine |
 
@@ -76,6 +76,8 @@ neighbours are captured, so `contact` fails closed in every run. All other gates
 
 The widened band is the height over which the extra gap is above 5 µm, taken per
 3° around the tooth. The difference between the two approaches is the run-down.
+Every time is from one run. The load average (1 min) at the start was 11.1, 3.2 and 2.2 in
+Node, 7.5 in the browser with a GPU, and 3.7 and 10.7 with software drawing.
 
 ## Real tooth 11 with the 1.0 mm tool at 1.25
 
@@ -104,6 +106,8 @@ neighbours, through the client's own controller in Node.
 | `seating` | **fail**, 0.367 mm³ | **fail**, 0.367 mm³ | **fail**, 0.367 mm³ |
 | `toolAccess` | not checked | **fail**, 53.4 µm | **fail**, 53.4 µm, and a ledge blocks the shank |
 
+Every time is from one run. The load average (1 min) at the start was 10.1, 2.6 and 3.5.
+
 **Why they fail.**
 
 - `minWallThickness` and `seating` fail with and without a tool, by the same
@@ -125,16 +129,25 @@ Chromium 149 on an Apple M2 Max with 32 GB, development build, machine on mains 
 | Peak memory of the page's process | 1.6 GB | 2.2 GB |
 | Inner surface / QC, software drawing | 116 / 75 s | 864 / 187 s (neighbours captured first) |
 
-- With a GPU the page stays usable. On tooth 11 a frame takes 8 ms and a click 17 to 31 ms during the build and QC.
+Every time is from one run. The load average (1 min) at the start was 7.5 for the sharp die and
+5.3 for tooth 11 with a GPU (1.6 for the 257 s run), and 10.7 and 8.2 with software drawing.
+`tilting` was not timed in the browser on tooth 11: that run was stopped.
+
+**The crown of tooth 11 in the browser is not the one in the table above.** The inner surface has the same extra
+gap and volume as in Node, but it sits in another, higher crown, because the neighbours picked there
+give a cut-off peak. `contact` fails there (0.120 mm). `minWallThickness` fails too: 0.627 mm measured,
+too little once the sampling margin is taken off. `seating` fails with 0.739 mm³.
+
+- With a GPU the page stays usable. On tooth 11 a frame takes 8 ms and a click 17 to 32 ms during the build and QC.
 - The panel shows a percentage from the first seconds to the end, for the inner
   surface and for QC.
 - **It stops once per stage for 0.8 to 2.3 s**, longer than the project's own limit of
   50 ms. The cause was not examined.
-- In QC of tooth 11 the percentage hardly moves for the last 100 s.
+- In QC of tooth 11 the percentage is slow at the end: 87 % after 46 s, 94 % after 155 s.
 - **Capturing the neighbours first makes the build of tooth 11 three times slower**:
   771 instead of 257 s, with the same result bit for bit. In Node it is 390 instead of
-  249 s. The cause is open. Until it is fixed, build the inner surface before you
-  capture the neighbours.
+  249 s. The cause is open. Until it is known, build the inner surface before you
+  capture the neighbours. This advice rests on one run per case.
 - Without a GPU the page is hard to use: a frame of the finished crown takes 0.6 to
   0.9 s, and a click up to 13 s.
 
@@ -174,10 +187,13 @@ Chromium 149 on an Apple M2 Max with 32 GB, development build, machine on mains 
 |---|---|
 | `npm run lint` | 0 errors (2 pre-existing warnings), exit 0 |
 | `npm run typecheck` / `npm run build` | clean, exit 0 / exit 0 |
-| `npm test` | 393 files / 4540 passed, 42 skipped, exit 0 |
+| `npm test` | 396 files / 4565 passed, 42 skipped, exit 0 |
 | `npm run test:real-scan` | 9 files / 37 passed, exit 0 |
 | `RUN_INNER_SURFACE_ACCEPTANCE=1` kernel lane `innerSurfaceSolid.follow` (0.02 mm) | 36 passed, exit 0 |
 | `DQCAD_E2E_PORT=5187 npm run test:e2e` | 72 passed, 1 skipped (`perf.spec.ts`, env-gated as before), exit 0 (14.6 min) |
+
+The last two rows are from kernel 0.47.0, before the final review's fixes. On 0.48.0 the e2e specs of phases 4, 5,
+6, 7, 9, 10 and 15 were run again: 47 passed, exit 0.
 
 ## Needed from the author
 

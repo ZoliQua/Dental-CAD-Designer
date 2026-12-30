@@ -129,8 +129,8 @@
 //    tightest place, if R >= l²/g: 0.027 mm for the default cut and a 0.02 mm
 //    gap. The two strips above have at least g/2 at either end and need less.
 // A push can fall short: in a hollow, where moving off one part of the die moves
-// towards another, or where the direction is undefined. The result is measured,
-// not assumed; see `lowestSampleMm`.
+// towards another, or where the direction is undefined. What is left in the die is
+// found by the `seating` gate, which intersects the whole crown with the die.
 //
 // @errorBound
 //  * Boundary: none. The last vertices of the result are the margin points,
@@ -147,12 +147,9 @@
 //  * Skirt against the die: NOT bounded a priori. Between the margin and the cut
 //    the surface is ruled, not the cement-gap surface. On a flat die its distance
 //    rises from 0 to the marginal gap; over a hollow or an undercut it is
-//    larger, over a bulge smaller, and it can be negative. `lowestSampleMm` is
-//    the lowest distance sampled on the finished skirt, at most a third of the
-//    cut length apart (0.023 mm for the default cut). Sampling misses what fits
-//    between the samples: a bead of up to about half that spacing in radius
-//    (12 µm) can pass through the skirt unseen, by the rule and by this value.
-//    A larger one is seen, but may be deeper than the value says.
+//    larger, over a bulge smaller, and it can be negative. The rule samples the
+//    straight skirt, so a bead of up to about 12 µm in radius can pass through it
+//    unseen. The `seating` gate computes that volume.
 import type { Vec3 } from '../bvh/geometry.ts';
 import { buildHalfedge } from '../halfedge/build.ts';
 import { destinationVertex, findBoundaryLoops } from '../halfedge/iterate.ts';
@@ -653,10 +650,6 @@ export interface MarginSkirtResult {
   /** The last triangles of `mesh`. */
   readonly skirtTriangleCount: number;
   readonly intermediateRings: 0 | 2;
-  /** The lowest signed distance to the die found on the finished skirt, mm,
-   * sampled inside its triangles (not on the margin line) at most a third of
-   * the cut length apart. Negative: the skirt enters the die. */
-  readonly lowestSampleMm: number;
 }
 
 /** Longest edge of a surface that was extracted on a grid, in cut lengths: a
@@ -909,44 +902,6 @@ function plainSkirtEntersDie(
   });
 }
 
-/** Lowest signed distance at the centres of the parts of each triangle, when it
- * is divided until no part is longer than `spacingMm`. */
-function lowestDistance(
-  positions: readonly number[],
-  triangles: readonly number[],
-  spacingMm: number,
-  signedDistance: MarginSkirtOptions['signedDistance'],
-): number {
-  const at = (v: number): Vec3 => [positions[v * 3]!, positions[v * 3 + 1]!, positions[v * 3 + 2]!];
-  let lowest = Infinity;
-  for (let base = 0; base < triangles.length; base += 3) {
-    const [a, b, c] = [at(triangles[base]!), at(triangles[base + 1]!), at(triangles[base + 2]!)];
-    const longest = Math.max(
-      detHypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]),
-      detHypot(c[0] - b[0], c[1] - b[1], c[2] - b[2]),
-      detHypot(a[0] - c[0], a[1] - c[1], a[2] - c[2]),
-    );
-    const parts = Math.max(1, Math.ceil(longest / spacingMm));
-    // The centres lie at thirds of a part: at 1/3 in upright parts, at 2/3 in
-    // the inverted ones between them.
-    for (let i = 0; i < parts; i++) {
-      for (let j = 0; i + j < parts; j++) {
-        for (const third of i + j + 1 < parts ? [1 / 3, 2 / 3] : [1 / 3]) {
-          const u = (i + third) / parts;
-          const v = (j + third) / parts;
-          const p: Vec3 = [
-            a[0] + u * (b[0] - a[0]) + v * (c[0] - a[0]),
-            a[1] + u * (b[1] - a[1]) + v * (c[1] - a[1]),
-            a[2] + u * (b[2] - a[2]) + v * (c[2] - a[2]),
-          ];
-          lowest = Math.min(lowest, signedDistance(p).distanceMm);
-        }
-      }
-    }
-  }
-  return lowest;
-}
-
 /** `p` moved away from the die until it is `clearanceMm` from it; unchanged if
  * it is that far already, and possibly short of it in a hollow. `above` is the
  * cut's vertex over `p`. */
@@ -1077,6 +1032,5 @@ export function skirtAlongMargin(patch: IndexedMesh, outline: MarginOutline, opt
     mesh: { positions: Float64Array.from(positions), indices },
     skirtTriangleCount: skirt.length / 3,
     intermediateRings,
-    lowestSampleMm: lowestDistance(positions, skirt, cutMm / 3, signedDistance),
   };
 }

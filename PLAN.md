@@ -313,7 +313,7 @@ Open items: [docs/demos/phase-14.md](docs/demos/phase-14.md).
 
 **Status:** complete in software (2026-12-30). **Not proven on a machine**: the author mills test crowns before labs use it.
 - **Tasks 1–7 (kernel 0.46.0).** On a sharp synthetic die with a 1.5 mm margin drop, the 1.0 mm tool at factor 1.25 needs 0.137 mm of extra gap at most, and `toolAccess` passes with 11 µm for both approaches.
-- **Tasks 9–11 (kernel 0.47.0).** The old skirt lay up to 0.45 mm from the tooth, or 0.24 mm inside it. On teeth 11, 12 and 21 it now lies 0 to 65 µm from it. The geometry goldens of crowns and bridges moved, by the user's decision.
+- **Tasks 9–11 (kernel 0.47.0).** The old skirt lay up to 0.45 mm from the tooth, or up to 0.25 mm inside it. On teeth 11, 12 and 21 it now lies 0 to 65 µm from it. The geometry goldens of crowns and bridges moved, by the user's decision.
 - **Real tooth 11 (unprepared).** `toolAccess` fails with 53 µm and a clipped relief; wall and seating fail as before, because there is no room for a crown. No real prepared tooth was available.
 - **Time at 20 µm.** The sharp die takes about 85 s in Node and in the browser. Tooth 11 takes 249 s in Node and 257 s in the browser, but 771 s there if the neighbours were captured first; the cause is open.
 

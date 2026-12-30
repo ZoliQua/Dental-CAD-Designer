@@ -11,14 +11,16 @@
 // `constructShell` stitches the intaglio into the crown verbatim, and
 // auto-thicken and the locked sculpt move only the outer surface. So every
 // intaglio vertex lies on the crown's surface, up to the Float32 step of the
-// manifold round trip. `measureIntaglioBinding` checks exactly that.
+// manifold round trip. `measureIntaglioBinding` checks that, and no more.
 //
-// ## What it does NOT prove: that the intaglio is complete
+// ## What it does NOT prove: that the surface is the crown's whole intaglio
 //
-// A PART of the crown's intaglio also lies on the crown, so it is bound too.
+// Only vertices are checked, not triangles. ANY surface whose vertices all lie on
+// the crown is bound: a part of the intaglio, a piece of the outer surface, or
+// the right vertices joined by other triangles.
 // The reverse distance (crown vertex → intaglio ∪ outer) cannot catch a missing
 // part either: QC has no outer surface of its own. It reads the outer surface
-// off the crown (`extractCrownOuterSurface`), as what is not intaglio. A missing part is
+// off the crown (`extractCrownOuterSurface`), as what is not intaglio. All of these are
 // caught at the export instead: the server requires the submitted intaglio to
 // hash to the case's `stages.innerSurface`.
 //

@@ -590,6 +590,8 @@
       "noFactorNeeded": "Este material se fresa a su tamaño final y no necesita factor de ampliación.",
       "useChoice": "Usar esta fresa",
       "finishedSize": "Tamaño de la fresa en la corona terminada: {{size}} mm",
+      "storedApplies": "La nueva elección no está guardada. Esta corona sigue usando: {{choice}}.",
+      "storedMilled": "{{tool}}, factor de ampliación {{factor}}",
       "pitchHint": "Con este paso de vóxel, la comprobación del acceso de la fresa puede fallar: en el peor de los casos quedan hasta {{bound}} µm de material y el límite es {{limit}} µm. Un paso más fino es más seguro.",
       "overcut": "Mayor espacio adicional: {{gap}} mm",
       "overcutToggle": "Mostrar el espacio adicional en el modelo (azul: 0, rojo: {{gap}} mm)",

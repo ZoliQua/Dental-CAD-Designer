@@ -590,6 +590,8 @@
       "noFactorNeeded": "Dieses Material wird in Endgröße gefräst und braucht keinen Vergrößerungsfaktor.",
       "useChoice": "Dieses Werkzeug verwenden",
       "finishedSize": "Werkzeuggröße in der fertigen Krone: {{size}} mm",
+      "storedApplies": "Die neue Wahl ist nicht gespeichert. Für diese Krone gilt weiterhin: {{choice}}.",
+      "storedMilled": "{{tool}}, Vergrößerungsfaktor {{factor}}",
       "pitchHint": "Bei dieser Voxel-Auflösung kann die Prüfung der Zugänglichkeit fehlschlagen: Im ungünstigsten Fall bleiben bis zu {{bound}} µm Material stehen, die Grenze ist {{limit}} µm. Eine feinere Auflösung ist sicherer.",
       "overcut": "Größter zusätzlicher Spalt: {{gap}} mm",
       "overcutToggle": "Zusätzlichen Spalt am Modell anzeigen (blau: 0, rot: {{gap}} mm)",

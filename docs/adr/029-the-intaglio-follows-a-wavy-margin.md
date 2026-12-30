@@ -121,7 +121,8 @@ ADR-028, so `toolAccess` fails on wavy margins.
 ## Known limits
 
 - The unprepared teeth 11 and 21 still fail `toolAccess` (47 and 45 µm) in the
-  spike; the cause is not isolated. No real **prepared** tooth was available.
+  spike. On tooth 11 the relief is clipped at the zone near the margin that it must not
+  touch ([phase-15.md](../demos/phase-15.md)). No real **prepared** tooth was available.
 - Tooth 12 overhangs its own margin by 54 µm along its axis. No cut fixes that.
 - A preparation that bulges out past the footprint mask is refused:
   `MarginCutError` with the reason `notAtTheCut` and the place. How far it may

@@ -590,6 +590,8 @@
       "noFactorNeeded": "Ezt az anyagot végleges méretben marják, ezért nem kell hozzá nagyítási tényező.",
       "useChoice": "Legyen ez a maró",
       "finishedSize": "Számított maróméret kész állapotban: {{size}} mm",
+      "storedApplies": "Az új választás nincs eltárolva. Ez a korona továbbra is ezt használja: {{choice}}.",
+      "storedMilled": "{{tool}}, nagyítási tényező: {{factor}}",
       "pitchHint": "Ennél a voxelfelbontásnál a marófej hozzáférésének ellenőrzése sikertelen lehet: legrosszabb esetben {{bound}} µm anyag marad, a határ pedig {{limit}} µm. A finomabb felbontás biztosabb.",
       "overcut": "Legnagyobb többletrés: {{gap}} mm",
       "overcutToggle": "Többletrés mutatása a modellen (kék: 0, piros: {{gap}} mm)",

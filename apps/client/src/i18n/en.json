@@ -590,6 +590,8 @@
       "noFactorNeeded": "This material is milled at its final size, so it needs no enlargement factor.",
       "useChoice": "Use this tool",
       "finishedSize": "Tool size in the finished crown: {{size}} mm",
+      "storedApplies": "The new choice is not stored. This crown still uses: {{choice}}.",
+      "storedMilled": "{{tool}}, enlargement factor {{factor}}",
       "pitchHint": "At this voxel pitch the tool access check may fail: in the worst case up to {{bound}} µm of material remains, and the limit is {{limit}} µm. A finer pitch is safer.",
       "overcut": "Largest extra gap: {{gap}} mm",
       "overcutToggle": "Show extra gap on the model (blue: 0, red: {{gap}} mm)",
