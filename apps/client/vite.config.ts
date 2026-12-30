@@ -11,10 +11,15 @@ export default defineConfig({
   server: {
     port: Number(process.env['DQCAD_CLIENT_PORT'] ?? 5173),
     strictPort: true,
+    // Vite would let a page from any other localhost port read this server,
+    // `/@fs/` included, and so the token file and the stored scans.
+    cors: false,
     proxy: {
       '/api': {
         target: 'http://localhost:4100',
-        changeOrigin: true,
+        // The API checks the browser's own Host (ADR-020, amendment). Rewriting
+        // it here would hide a foreign name from that check.
+        changeOrigin: false,
       },
     },
   },

@@ -64,6 +64,7 @@ import {
   ToothLibraryStorageIntegrityError,
 } from './tooth-library-storage.js';
 import { resolveAuthConfig, registerAuthGate } from './auth.js';
+import { registerHostGuard } from './host-guard.js';
 import {
   authBootstrapResponseSchema,
   caseIdParamsSchema,
@@ -475,6 +476,9 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   if (options.onRoute) {
     app.addHook('onRoute', options.onRoute);
   }
+
+  // First of all request hooks: no other hook or route sees a foreign Host.
+  registerHostGuard(app);
 
   // Phase 8 Task 6 — resolve + install the local single-user auth gate (ADR-020).
   // Registered here so the `onRequest` hook precedes every route (incl. the

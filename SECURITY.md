@@ -46,6 +46,7 @@ A wrong shape or a wrong measurement without an attacker is a normal bug. Please
 The server is made for **one user on one computer**.
 
 - It listens only on `localhost`, port 4100. Other computers cannot reach it there.
+- It answers only requests addressed to `localhost`, `127.0.0.1` or `[::1]`. This stops websites that point their own name at your computer (DNS rebinding).
 - Every request that changes something needs a random token. It is created at the first start and kept in `apps/server/data/auth-token`, readable only by your user account.
 - The token stops other websites from sending changes in your name (CSRF). It does not do more than that.
 - Files are read by strict parsers, which are tested with random and damaged input (`npm run test:fuzz`).
@@ -54,7 +55,6 @@ The server is made for **one user on one computer**.
 **What is not protected:**
 
 - **Other programs and other users on the same computer.** They can ask the server for the token, and reading needs no token at all: cases, scans and exported files are open to any local program.
-- **DNS rebinding.** The server does not check the `Host` header. A hostile website that uses this trick is not stopped by the server itself. Do not visit websites you do not trust while the server runs.
 - **Data on the disk.** Scans, cases and exports are stored unencrypted, in `apps/server/data/` and in the database. Use disk encryption and a separate user account, and make your own backups.
 - **Case archives (`.dqca`).** They contain the patient's scans, unencrypted. Their checksums reveal damage, but there is no signature: they do not prove who made the archive. Releases that come from an archive are marked as imported and unverified.
 - **The shapes the server measures against.** The margin line, the inner surface and, for inlays, onlays and bridges, the prepared tooth come from the browser. For a crown the server compares the inner surface with the saved case and cuts the prepared tooth out of the stored scan again.
@@ -85,6 +85,6 @@ The program has no telemetry. A diagnostic file is made only when you ask for it
 - **Soha ne csatolj betegtől származó szkent,** esetarchívumot vagy valódi esetről készült képernyőképet, privát bejelentéshez sem. Használj mesterséges adatot.
 - **Biztonsági hibának számít** az is, ha egy fájl megkerüli a minőségellenőrzést vagy a szerver exportellenőrzését, és az is, ha egy ártó szándékú STL, PLY vagy `.dqca` fájl kárt okoz.
 - **A szerver egy gépre és egy felhasználónak készült. Soha ne tedd ki az internetre.** Aki eléri, megkapja a hozzáférési tokent és a szkeneket.
-- **Nem véd** az ugyanazon a gépen futó más programoktól és más felhasználóktól, sem a DNS rebinding nevű támadástól. Az adatok titkosítatlanul vannak a lemezen, és az esetarchívumban is.
+- **Nem véd** az ugyanazon a gépen futó más programoktól és más felhasználóktól. Az adatok titkosítatlanul vannak a lemezen, és az esetarchívumban is.
 - **A szerver nélküli változatban** a szkenek a böngészőben maradnak, a program nem tölti fel őket.
 - A DenCAD **nem minősített orvostechnikai eszköz**. Lásd a [jogi nyilatkozatot](README.hu.md#jogi-nyilatkozat).

@@ -1,6 +1,6 @@
 # ADR-020 — Local single-user auth for the DenCAD server
 
-**Status:** Accepted (Phase 8 Task 6)
+**Status:** Accepted (Phase 8 Task 6); amended 2026-12-30 (Host check, at the end)
 **Date:** 2026-07
 **Supersedes / relates:** ADR-017 (server-authoritative export re-validation) — the
 auth gate *wraps* that logic, it never alters it.
@@ -194,5 +194,35 @@ works").
   so any deliberate local caller can obtain the token via the bootstrap and the
   gate is CSRF-only against them (the `0600` file is defense-in-depth, not that
   boundary); (c) a 401 may lack CORS headers (N3).
-</content>
-</invoke>
+
+## Amendment (2026-12-30): the `Host` check
+
+**What was wrong.** Threat 2 and section 3 say that a foreign page can never read
+the bootstrap response. That holds only while the page keeps its own address. With
+**DNS rebinding** a website points its own name at `127.0.0.1`. The browser then
+sees page and server as one origin, so CORS does not apply. The page could read the
+token, and with it read and change every case. The loopback bind does not help,
+because the request comes from the user's own browser.
+
+**Decision.**
+
+1. `registerHostGuard` (`apps/server/src/host-guard.ts`) is the first `onRequest`
+   hook. It refuses every request, reads, health check and preflight included, with
+   `403 host-not-allowed` unless `Host` is exactly `localhost`, `127.0.0.1` or
+   `[::1]`, with or without a port. A missing, repeated or malformed `Host` is
+   refused too. It does not depend on the token gate, so `NODE_ENV=test` does not
+   switch it off.
+2. The list is fixed, because the bind address is fixed (`localhost` in
+   `index.ts`). There is no option. Whoever makes the address configurable must
+   extend the list on purpose.
+3. The Vite dev server passes the browser's own `Host` on (`changeOrigin: false`).
+   Vite refuses most foreign names itself, but it accepts `*.localhost` and every IP
+   address, and rewriting the header hid these from the API.
+4. The Vite dev server sends no CORS headers of its own (`cors: false`). By default
+   it let a page from any other `localhost` port read its files, which include
+   the token file and the stored scans (`/@fs/…`).
+
+**Not changed.** Any program on this computer can still send `Host: localhost` and
+get the token and the data. The limits listed above for local callers stay.
+
+Tests: `apps/server/src/host-guard.test.ts`, `e2e/local-only.spec.ts`.
