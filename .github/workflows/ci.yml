@@ -25,9 +25,8 @@ jobs:
     # job still runs then too, which is harmless/cheap and keeps a
     # scheduled/manual run's normal test suite results visible as well).
     runs-on: ubuntu-latest
-    # 60: the unit suite (~17 min, golden lane included), the golden step
-    # (~8 min) and the whole e2e suite (~10 min) on a hosted runner exceed 30
-    # — first seen once the unit suite passed on Linux (kernel 0.35.0).
+    # 60: the unit suite (~21 min) and the golden step (~20 min) on a hosted
+    # runner (phase 15). The e2e suite is the `e2e` job below.
     timeout-minutes: 60
     steps:
       - name: Checkout (with Git LFS)
@@ -179,7 +178,53 @@ jobs:
         # tsconfig.json's `include` covers `test/`).
         run: npm run test:golden
 
-      - name: E2E tests (smoke + phase1)
+  e2e:
+    # A job of its own since phase 15: behind the unit and golden steps of `ci`
+    # (about 21 and 20 min on a hosted runner) it ran into that job's 60-minute
+    # limit. Same triggers, same specs.
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout (with Git LFS)
+        uses: actions/checkout@v4
+        with:
+          lfs: true
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Generate Prisma client
+        # Belt-and-suspenders: apps/server's own postinstall already runs
+        # `prisma generate`, but the client is a generated artifact that
+        # other workspaces' typecheck/test steps depend on, so don't rely
+        # on npm's workspace postinstall ordering here.
+        run: npx prisma generate --schema apps/server/prisma/schema.prisma
+
+      - name: Get Playwright version
+        # Keys the cache below on the exact installed browser-driver
+        # version (from node_modules, post `npm ci`) rather than e.g.
+        # hashing package-lock.json, so a lockfile change that doesn't
+        # touch @playwright/test's resolved version doesn't needlessly
+        # bust the cache, and a version bump always does.
+        id: playwright-version
+        run: echo "version=$(npx playwright --version | awk '{print $2}')" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Playwright browsers
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.playwright-version.outputs.version }}
+
+      - name: Install Playwright browsers
+        run: npx playwright install --with-deps chromium
+
+      - name: E2E tests (all specs)
         # playwright.config.ts's webServer boots `npm run dev` (client +
         # server) itself, including the server's own DB migration step
         # (apps/server/package.json's predev/dev scripts) — no separate
