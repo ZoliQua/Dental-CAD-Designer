@@ -66,7 +66,7 @@ Layer rule (lint-enforced): `ui → engine → kernel-workers → kernel`. `kern
 - `kernel/`, `io/`, `cad-pipeline/`: ≥ 90% line coverage; PRs that lower it need justification.
 - Every bug fix adds a regression fixture (mesh + expected output hash) to `test-fixtures/`.
 - Parser changes: run the fuzz corpus (`npm run test:fuzz`).
-- Golden hashes change ONLY with a deliberate kernel version bump + changelog entry explaining the numerical difference. A "small numeric diff" in golden files is a red flag — investigate, don't regenerate.
+- Golden hashes change ONLY with a deliberate kernel version bump + changelog entry explaining the numerical difference. A "small numeric diff" in golden files is a red flag — investigate, don't regenerate. One exception: a change of the exported header text without a geometry change re-pins the export goldens and needs a changelog entry, but no kernel bump.
 
 ## Frontend conventions
 
@@ -98,7 +98,7 @@ margin line (finish line), prep/die, insertion axis, undercut, cement gap / spac
 
 1. Tests written and green (`npm test`), typecheck + lint clean
 2. Invariants above respected (esp. Float64, journaling, gates)
-3. Golden files unchanged, or changed with kernel version bump + changelog
+3. Golden files unchanged, or changed with kernel version bump + changelog (header-text exception: see the golden rule above)
 4. Error bounds documented for any approximation
 5. UI strings i18n'd in all 4 languages
 6. PLAN.md acceptance criteria for the current phase still pass
